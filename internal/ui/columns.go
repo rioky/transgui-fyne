@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -16,15 +17,40 @@ import (
 
 // Column IDs for the desktop table. Name is always visible.
 const (
-	colIDName       = "name"
-	colIDStatus     = "status"
-	colIDProgress   = "progress"
-	colIDDown       = "down"
-	colIDUp         = "up"
-	colIDETA        = "eta"
-	colIDSize       = "size"
-	colIDSeedsPeers = "seedsPeers"
+	colIDName         = "name"
+	colIDStatus       = "status"
+	colIDProgress     = "progress"
+	colIDDown         = "down"
+	colIDUp           = "up"
+	colIDETA          = "eta"
+	colIDSize         = "size"
+	colIDSeedsPeers   = "seedsPeers"
+	colIDAdded        = "added"
+	colIDDone         = "done"
+	colIDLastActivity = "lastActivity"
+	colIDRatio        = "ratio"
+	colIDDownloaded   = "downloaded"
+	colIDUploaded     = "uploaded"
+	colIDQueue        = "queue"
+	colIDPriority     = "priority"
+	colIDPrivate      = "private"
+	colIDLabels       = "labels"
+	colIDDownloadDir  = "downloadDir"
+	colIDPeers        = "peers"
+	colIDError        = "error"
 )
+
+// defaultVisibleColumns are the columns shown when no visibility
+// preference has been saved (M7: the extra columns are hidden by
+// default and only appear when enabled in the Columns dialog).
+var defaultVisibleColumns = []string{
+	colIDName, colIDStatus, colIDProgress, colIDDown, colIDUp,
+	colIDETA, colIDSize, colIDSeedsPeers,
+}
+
+func isDefaultVisibleColumn(id string) bool {
+	return slices.Contains(defaultVisibleColumns, id)
+}
 
 // columnDef describes one desktop table column.
 type columnDef struct {
@@ -65,6 +91,64 @@ var allColumns = []columnDef{
 	{ID: colIDSeedsPeers, TitleKey: i18n.KeyColSeedsPeers, Width: 110, cellText: func(t model.Torrent) string {
 		return fmt.Sprintf("%d/%d", t.Seeders, t.Leechers)
 	}},
+	// M7 extra columns: hidden by default (not in
+	// defaultVisibleColumns); shown only when enabled in the
+	// Columns dialog. Fields are already fetched by the poll
+	// (baseTorrentFields); downloadDir only on full-info fetches.
+	{ID: colIDAdded, TitleKey: i18n.KeyColAdded, Width: 130, cellText: func(t model.Torrent) string {
+		return formatTime(t.AddedDate)
+	}},
+	{ID: colIDDone, TitleKey: i18n.KeyColDone, Width: 130, cellText: func(t model.Torrent) string {
+		if t.DoneDate == 0 {
+			return "-"
+		}
+		return formatTime(t.DoneDate)
+	}},
+	{ID: colIDLastActivity, TitleKey: i18n.KeyColLastActivity, Width: 130, cellText: func(t model.Torrent) string {
+		return formatTime(t.ActivityDate)
+	}},
+	{ID: colIDRatio, TitleKey: i18n.KeyColRatio, Width: 70, cellText: func(t model.Torrent) string {
+		return fmt.Sprintf("%.2f", t.UploadRatio)
+	}},
+	{ID: colIDDownloaded, TitleKey: i18n.KeyColDownloaded, Width: 110, cellText: func(t model.Torrent) string {
+		return formatBytes(t.DownloadedEver)
+	}},
+	{ID: colIDUploaded, TitleKey: i18n.KeyColUploaded, Width: 110, cellText: func(t model.Torrent) string {
+		return formatBytes(t.UploadedEver)
+	}},
+	{ID: colIDQueue, TitleKey: i18n.KeyColQueue, Width: 70, cellText: func(t model.Torrent) string {
+		return fmt.Sprintf("%d", t.QueuePosition)
+	}},
+	{ID: colIDPriority, TitleKey: i18n.KeyColPriority, Width: 90, cellText: func(t model.Torrent) string {
+		return priorityName(t.BandwidthPriority)
+	}},
+	{ID: colIDPrivate, TitleKey: i18n.KeyColPrivate, Width: 70, cellText: func(t model.Torrent) string {
+		if t.IsPrivate {
+			return "yes"
+		}
+		return "no"
+	}},
+	{ID: colIDLabels, TitleKey: i18n.KeyColLabels, Width: 160, cellText: func(t model.Torrent) string {
+		if len(t.Labels) == 0 {
+			return "-"
+		}
+		return strings.Join(t.Labels, ", ")
+	}},
+	{ID: colIDDownloadDir, TitleKey: i18n.KeyColDownloadDir, Width: 200, cellText: func(t model.Torrent) string {
+		if t.DownloadDir == "" {
+			return "-"
+		}
+		return t.DownloadDir
+	}},
+	{ID: colIDPeers, TitleKey: i18n.KeyColPeers, Width: 100, cellText: func(t model.Torrent) string {
+		return fmt.Sprintf("%d/%d", t.PeersSendingToUs, t.PeersGettingFromUs)
+	}},
+	{ID: colIDError, TitleKey: i18n.KeyColError, Width: 200, cellText: func(t model.Torrent) string {
+		if t.ErrorString == "" {
+			return "-"
+		}
+		return truncate(t.ErrorString, 100)
+	}},
 }
 
 func isKnownColumn(id string) bool {
@@ -77,15 +161,12 @@ func isKnownColumn(id string) bool {
 }
 
 // parseVisibleColumns parses a comma-separated preference value into the
-// visible column IDs in canonical order. An empty value means all columns.
-// Unknown IDs are dropped and Name is always included.
+// visible column IDs in canonical order. An empty value means only the
+// default-visible columns (the original eight; M7 extra columns are
+// hidden by default). Unknown IDs are dropped and Name is always included.
 func parseVisibleColumns(s string) []string {
 	if strings.TrimSpace(s) == "" {
-		ids := make([]string, 0, len(allColumns))
-		for _, def := range allColumns {
-			ids = append(ids, def.ID)
-		}
-		return ids
+		return slices.Clone(defaultVisibleColumns)
 	}
 	set := make(map[string]bool)
 	for _, part := range strings.Split(s, ",") {
@@ -141,12 +222,87 @@ func columnDefsForVisible(ids []string) []columnDef {
 	return out
 }
 
-// showColumnsDialog lets the user toggle desktop table columns. Name is
-// disabled (always visible). On OK the visibility is persisted and the
+const (
+	minColumnWidth = 60
+	maxColumnWidth = 600
+)
+
+// clampColumnWidth clamps a column width to [minColumnWidth, maxColumnWidth].
+func clampColumnWidth(w int) int {
+	if w < minColumnWidth {
+		return minColumnWidth
+	}
+	if w > maxColumnWidth {
+		return maxColumnWidth
+	}
+	return w
+}
+
+// parseColumnWidths parses a "id:width,..." preference value into a
+// map of column ID to width. Unknown IDs and malformed entries are
+// dropped; widths are clamped. An empty value returns an empty map
+// (callers fall back to columnDef.Width).
+func parseColumnWidths(s string) map[string]int {
+	out := make(map[string]int)
+	if strings.TrimSpace(s) == "" {
+		return out
+	}
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, widthStr, ok := strings.Cut(part, ":")
+		if !ok {
+			continue
+		}
+		id = strings.TrimSpace(id)
+		if !isKnownColumn(id) {
+			continue
+		}
+		w, err := strconv.Atoi(strings.TrimSpace(widthStr))
+		if err != nil {
+			continue
+		}
+		out[id] = clampColumnWidth(w)
+	}
+	return out
+}
+
+// encodeColumnWidths returns the canonical "id:width,..." preference
+// value for the given widths, in canonical column order, with widths
+// clamped. Unknown IDs are dropped.
+func encodeColumnWidths(widths map[string]int) string {
+	out := make([]string, 0, len(widths))
+	for _, def := range allColumns {
+		if w, ok := widths[def.ID]; ok {
+			out = append(out, fmt.Sprintf("%s:%d", def.ID, clampColumnWidth(w)))
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+// columnWidthFor returns the effective width for def: the saved
+// override if present, otherwise the default from columnDef.Width.
+func (c *controller) columnWidthFor(def columnDef) float32 {
+	if c != nil && c.columnWidths != nil {
+		if w, ok := c.columnWidths[def.ID]; ok {
+			return float32(clampColumnWidth(w))
+		}
+	}
+	return def.Width
+}
+
+// showColumnsDialog lets the user toggle desktop table columns and edit
+// column widths. Name is disabled (always visible). Width entries are
+// in pixels (clamped 60..600); hidden columns can still have their
+// width edited. On OK visibility and widths are persisted and the
 // table is rebuilt.
 func (c *controller) showColumnsDialog() {
 	checks := make([]*widget.Check, len(allColumns))
-	items := make([]fyne.CanvasObject, 0, len(allColumns))
+	widthEntries := make([]*widget.Entry, len(allColumns))
+	rows := make([]fyne.CanvasObject, 0, len(allColumns)+1)
+	rows = append(rows, widget.NewLabel(i18n.T(i18n.KeyLabelColumnWidthsHint)))
 	for i, def := range allColumns {
 		checked := slices.Contains(c.visibleColumns, def.ID)
 		ch := widget.NewCheck(def.Title(), nil)
@@ -155,24 +311,47 @@ func (c *controller) showColumnsDialog() {
 			ch.Disable()
 		}
 		checks[i] = ch
-		items = append(items, ch)
+		entry := widget.NewEntry()
+		entry.SetText(strconv.Itoa(int(c.columnWidthFor(def))))
+		entry.Resize(fyne.NewSize(70, 32))
+		widthEntries[i] = entry
+		rows = append(rows, container.NewHBox(ch, widget.NewLabel("Width:"), entry, widget.NewLabel("px")))
 	}
-	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogColumns), i18n.T(i18n.KeyLabelOK), i18n.T(i18n.KeyLabelCancel), container.NewVBox(items...), func(confirmed bool) {
-		if !confirmed {
-			return
-		}
-		var ids []string
-		for i, def := range allColumns {
-			if checks[i].Checked {
-				ids = append(ids, def.ID)
+	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogColumns), i18n.T(i18n.KeyLabelOK), i18n.T(i18n.KeyLabelCancel),
+		container.NewVScroll(container.NewVBox(rows...)), func(confirmed bool) {
+			if !confirmed {
+				return
 			}
-		}
-		encoded := encodeVisibleColumns(ids)
-		c.visibleColumns = parseVisibleColumns(encoded)
-		c.app.Preferences().SetString(prefVisibleColumns, encoded)
-		c.rebuildTable()
-		c.requestRefresh()
-	}, c.window).Show()
+			var ids []string
+			for i, def := range allColumns {
+				if checks[i].Checked {
+					ids = append(ids, def.ID)
+				}
+			}
+			encoded := encodeVisibleColumns(ids)
+			c.visibleColumns = parseVisibleColumns(encoded)
+			c.app.Preferences().SetString(prefVisibleColumns, encoded)
+			widths := make(map[string]int, len(allColumns))
+			for i, def := range allColumns {
+				if w, err := strconv.Atoi(strings.TrimSpace(widthEntries[i].Text)); err == nil {
+					widths[def.ID] = clampColumnWidth(w)
+				} else {
+					widths[def.ID] = int(c.columnWidthFor(def))
+				}
+			}
+			c.columnWidths = widths
+			c.app.Preferences().SetString(prefColumnWidths, encodeColumnWidths(widths))
+			c.rebuildTable()
+			c.requestRefresh()
+		}, c.window)
+	// The dialog now lists 20 columns plus width entries, so it needs
+	// more room than the generic form-dialog size.
+	if !c.isMobile {
+		d.Resize(fyne.NewSize(560, 640))
+	} else {
+		d.Resize(c.dialogSize())
+	}
+	d.Show()
 }
 
 // rebuildTable recreates the desktop table with the current column

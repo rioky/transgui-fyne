@@ -11,11 +11,21 @@ import (
 
 func TestParseVisibleColumnsDefaultAll(t *testing.T) {
 	got := parseVisibleColumns("")
-	if len(got) != len(allColumns) {
-		t.Fatalf("empty pref: got %v, want all %d columns", got, len(allColumns))
+	// M7: empty pref returns only the default-visible (original eight)
+	// columns; the extra columns are hidden by default.
+	if len(got) != len(defaultVisibleColumns) {
+		t.Fatalf("empty pref: got %v, want default %v", got, defaultVisibleColumns)
 	}
 	if got[0] != colIDName {
 		t.Fatalf("first column = %q, want name", got[0])
+	}
+	for _, id := range got {
+		if !isDefaultVisibleColumn(id) {
+			t.Fatalf("non-default column %q in default set %v", id, got)
+		}
+	}
+	if len(allColumns) != 21 {
+		t.Fatalf("allColumns = %d, want 21 (8 original + 13 M7)", len(allColumns))
 	}
 }
 

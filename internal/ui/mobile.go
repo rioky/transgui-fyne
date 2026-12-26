@@ -153,21 +153,21 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 }
 
 // buildMobileDetail builds the pushed detail view for one torrent:
-// General/Peers/Files/Trackers tabs (read-only file list, unlike the
-// desktop wanted-toggle) plus Start/Stop/Verify/Remove actions by id.
-// Fetching reuses rpc.Client.GetGeneralInfo/GetPeers/GetFiles/
-// GetTrackers and the shared peerCellText/fileCellText/
+// General/Peers/Files/Trackers tabs (read-only collapsed file tree,
+// unlike the desktop wanted-toggle) plus Start/Stop/Verify/Remove
+// actions by id. Fetching reuses rpc.Client.GetGeneralInfo/GetPeers/
+// GetFiles/GetTrackers and the shared peerCellText/
 // trackerCellText/generalInfoText helpers from details.go.
 func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	id := t.ID
 	name := t.Name
 
 	var (
-		detailStatus *widget.Label
-		generalLabel *widget.Label
-		peerTable    *widget.Table
-		fileTable    *widget.Table
-		trackerTable *widget.Table
+		detailStatus   *widget.Label
+		generalLabel   *widget.Label
+		peerTable      *widget.Table
+		fileTreeHolder *fyne.Container
+		trackerTable   *widget.Table
 	)
 	var detailPeers []model.Peer
 	var detailFiles *model.TorrentFiles
@@ -202,8 +202,14 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 				if peerTable != nil {
 					peerTable.Refresh()
 				}
-				if fileTable != nil {
-					fileTable.Refresh()
+				if fileTreeHolder != nil && errFiles == nil {
+					var files []model.FileInfo
+					if detailFiles != nil {
+						files = detailFiles.Files
+					}
+					fileTreeHolder.RemoveAll()
+					fileTreeHolder.Add(buildFileTree(files, nil))
+					fileTreeHolder.Refresh()
 				}
 				if trackerTable != nil {
 					trackerTable.Refresh()
@@ -230,14 +236,14 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 
 	peerTable = widget.NewTable(
 		func() (int, int) { return len(detailPeers), len(peerHeaders()) },
-		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func() fyne.CanvasObject { return newTruncatedLabel() },
 		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
 			if label, ok := obj.(*widget.Label); ok && cellID.Row >= 0 && cellID.Row < len(detailPeers) {
 				label.SetText(peerCellText(detailPeers[cellID.Row], cellID.Col))
 			}
 		},
 	)
-	peerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
+	peerTable.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
 	peerTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
 		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(peerHeaders()) {
 			label.SetText(peerHeaders()[cellID.Col])
@@ -248,41 +254,18 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	peerTable.SetColumnWidth(2, 160)
 	peerTable.SetRowHeight(-1, 36)
 
-	fileTable = widget.NewTable(
-		func() (int, int) {
-			if detailFiles == nil {
-				return 0, len(fileHeaders())
-			}
-			return len(detailFiles.Files), len(fileHeaders())
-		},
-		func() fyne.CanvasObject { return widget.NewLabel("") },
-		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok && detailFiles != nil && cellID.Row >= 0 && cellID.Row < len(detailFiles.Files) {
-				label.SetText(fileCellText(detailFiles.Files[cellID.Row], cellID.Col))
-			}
-		},
-	)
-	fileTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
-	fileTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(fileHeaders()) {
-			label.SetText(fileHeaders()[cellID.Col])
-		}
-	}
-	fileTable.SetColumnWidth(0, 400)
-	fileTable.SetColumnWidth(1, 100)
-	fileTable.SetColumnWidth(2, 100)
-	fileTable.SetRowHeight(-1, 36)
+	fileTreeHolder = container.NewMax(buildFileTree(nil, nil))
 
 	trackerTable = widget.NewTable(
 		func() (int, int) { return len(detailTrackers), len(trackerHeaders()) },
-		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func() fyne.CanvasObject { return newTruncatedLabel() },
 		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
 			if label, ok := obj.(*widget.Label); ok && cellID.Row >= 0 && cellID.Row < len(detailTrackers) {
 				label.SetText(trackerCellText(detailTrackers[cellID.Row], cellID.Col))
 			}
 		},
 	)
-	trackerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
+	trackerTable.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
 	trackerTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
 		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(trackerHeaders()) {
 			label.SetText(trackerHeaders()[cellID.Col])
@@ -297,7 +280,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	tabs := container.NewAppTabs(
 		container.NewTabItem(i18n.T(i18n.KeyTabGeneral), container.NewVScroll(generalLabel)),
 		container.NewTabItem(i18n.T(i18n.KeyTabPeers), peerTable),
-		container.NewTabItem(i18n.T(i18n.KeyTabFiles), fileTable),
+		container.NewTabItem(i18n.T(i18n.KeyTabFiles), fileTreeHolder),
 		container.NewTabItem(i18n.T(i18n.KeyTabTrackers), trackerTable),
 	)
 	tabs.SetTabLocation(container.TabLocationTop)

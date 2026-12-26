@@ -104,14 +104,28 @@ const (
 	KeyLabelFilesToggleButton      = "label.files_toggle_button"
 	KeyLabelAboutText              = "label.about_text"
 
-	KeyColName       = "col.name"
-	KeyColStatus     = "col.status"
-	KeyColProgress   = "col.progress"
-	KeyColDown       = "col.down"
-	KeyColUp         = "col.up"
-	KeyColETA        = "col.eta"
-	KeyColSize       = "col.size"
-	KeyColSeedsPeers = "col.seeds_peers"
+	KeyColName               = "col.name"
+	KeyColStatus             = "col.status"
+	KeyColProgress           = "col.progress"
+	KeyColDown               = "col.down"
+	KeyColUp                 = "col.up"
+	KeyColETA                = "col.eta"
+	KeyColSize               = "col.size"
+	KeyColSeedsPeers         = "col.seeds_peers"
+	KeyColAdded              = "col.added"
+	KeyColDone               = "col.done"
+	KeyColLastActivity       = "col.last_activity"
+	KeyColRatio              = "col.ratio"
+	KeyColDownloaded         = "col.downloaded"
+	KeyColUploaded           = "col.uploaded"
+	KeyColQueue              = "col.queue"
+	KeyColPriority           = "col.priority"
+	KeyColPrivate            = "col.private"
+	KeyColLabels             = "col.labels"
+	KeyColDownloadDir        = "col.download_dir"
+	KeyColPeers              = "col.peers"
+	KeyColError              = "col.error"
+	KeyLabelColumnWidthsHint = "label.column_widths_hint"
 
 	KeySortName      = "sort.name"
 	KeySortID        = "sort.id"
@@ -238,6 +252,20 @@ var translations = map[string]map[string]string{
 		KeyColETA:                      "ETA",
 		KeyColSize:                     "Size",
 		KeyColSeedsPeers:               "Seeds/Peers",
+		KeyColAdded:                    "Added",
+		KeyColDone:                     "Done",
+		KeyColLastActivity:             "Last activity",
+		KeyColRatio:                    "Ratio",
+		KeyColDownloaded:               "Downloaded",
+		KeyColUploaded:                 "Uploaded",
+		KeyColQueue:                    "Queue",
+		KeyColPriority:                 "Priority",
+		KeyColPrivate:                  "Private",
+		KeyColLabels:                   "Labels",
+		KeyColDownloadDir:              "Download dir",
+		KeyColPeers:                    "Peers",
+		KeyColError:                    "Error",
+		KeyLabelColumnWidthsHint:       "Column widths are in pixels (60–600).",
 		KeySortName:                    "Name",
 		KeySortID:                      "ID",
 		KeySortStatus:                  "Status",
@@ -357,6 +385,20 @@ var translations = map[string]map[string]string{
 		KeyColETA:                      "ETA",
 		KeyColSize:                     "Размер",
 		KeyColSeedsPeers:               "Сиды/Пиры",
+		KeyColAdded:                    "Добавлено",
+		KeyColDone:                     "Завершено",
+		KeyColLastActivity:             "Последняя активность",
+		KeyColRatio:                    "Коэффициент",
+		KeyColDownloaded:               "Скачано",
+		KeyColUploaded:                 "Отдано",
+		KeyColQueue:                    "Очередь",
+		KeyColPriority:                 "Приоритет",
+		KeyColPrivate:                  "Приватный",
+		KeyColLabels:                   "Метки",
+		KeyColDownloadDir:              "Директория загрузки",
+		KeyColPeers:                    "Пиры",
+		KeyColError:                    "Ошибка",
+		KeyLabelColumnWidthsHint:       "Ширина колонок в пикселях (60–600).",
 		KeySortName:                    "Имя",
 		KeySortID:                      "ID",
 		KeySortStatus:                  "Статус",

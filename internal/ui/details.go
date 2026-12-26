@@ -23,13 +23,6 @@ func peerHeaders() []string {
 		i18n.T(i18n.KeyPeerFlags), i18n.T(i18n.KeyPeerDU),
 	}
 }
-func fileHeaders() []string {
-	return []string{
-		i18n.T(i18n.KeyFilePath), i18n.T(i18n.KeyFileSize),
-		i18n.T(i18n.KeyFileDownloaded), i18n.T(i18n.KeyFilePriority),
-		i18n.T(i18n.KeyFileWanted),
-	}
-}
 func trackerHeaders() []string {
 	return []string{
 		i18n.T(i18n.KeyTrackerAnnounce), i18n.T(i18n.KeyTrackerTier),
@@ -70,14 +63,14 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	// Peers tab.
 	c.peerTable = widget.NewTable(
 		func() (int, int) { return len(c.detailPeers), len(peerHeaders()) },
-		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func() fyne.CanvasObject { return newTruncatedLabel() },
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
 			if label, ok := obj.(*widget.Label); ok && id.Row >= 0 && id.Row < len(c.detailPeers) {
 				label.SetText(peerCellText(c.detailPeers[id.Row], id.Col))
 			}
 		},
 	)
-	c.peerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
+	c.peerTable.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
 	c.peerTable.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
 		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(peerHeaders()) {
 			label.SetText(peerHeaders()[id.Col])
@@ -93,55 +86,31 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.peerTable.SetColumnWidth(7, 60)
 	c.peerTable.SetRowHeight(-1, 28)
 
-	// Files tab: flat list, indented by path depth, with a wanted toggle.
-	c.fileTable = widget.NewTable(
-		func() (int, int) {
-			if c.detailFiles == nil {
-				return 0, len(fileHeaders())
-			}
-			return len(c.detailFiles.Files), len(fileHeaders())
-		},
-		func() fyne.CanvasObject { return widget.NewLabel("") },
-		func(id widget.TableCellID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok && c.detailFiles != nil && id.Row >= 0 && id.Row < len(c.detailFiles.Files) {
-				label.SetText(fileCellText(c.detailFiles.Files[id.Row], id.Col))
-			}
-		},
-	)
-	c.fileTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
-	c.fileTable.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(fileHeaders()) {
-			label.SetText(fileHeaders()[id.Col])
-		}
-	}
-	c.fileTable.SetColumnWidth(0, 600)
-	c.fileTable.SetColumnWidth(1, 110)
-	c.fileTable.SetColumnWidth(2, 110)
-	c.fileTable.SetColumnWidth(3, 90)
-	c.fileTable.SetColumnWidth(4, 80)
-	c.fileTable.SetRowHeight(-1, 28)
-	c.fileTable.OnSelected = func(id widget.TableCellID) {
-		c.selectedFileRow = id.Row
-	}
+	// Files tab: collapsed tree of files (see filetree.go), with a
+	// wanted toggle for the selected file.
+	c.fileTree = buildFileTree(nil, func(uid string) {
+		c.selectedFilePath = uid
+	})
+	c.fileTreeHolder = container.NewMax(c.fileTree)
 	filesContent := container.NewBorder(
 		container.NewHBox(
 			widget.NewLabel(i18n.T(i18n.KeyLabelFilesToggleHint)),
 			widget.NewButton(i18n.T(i18n.KeyLabelFilesToggleButton), c.toggleSelectedFileWanted),
 		),
-		nil, nil, nil, c.fileTable,
+		nil, nil, nil, c.fileTreeHolder,
 	)
 
 	// Trackers tab.
 	c.trackerTable = widget.NewTable(
 		func() (int, int) { return len(c.detailTrackers), len(trackerHeaders()) },
-		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func() fyne.CanvasObject { return newTruncatedLabel() },
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
 			if label, ok := obj.(*widget.Label); ok && id.Row >= 0 && id.Row < len(c.detailTrackers) {
 				label.SetText(trackerCellText(c.detailTrackers[id.Row], id.Col))
 			}
 		},
 	)
-	c.trackerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
+	c.trackerTable.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
 	c.trackerTable.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
 		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(trackerHeaders()) {
 			label.SetText(trackerHeaders()[id.Col])
@@ -213,7 +182,9 @@ func (c *controller) loadDetails(id int64) {
 				c.detailTrackers = trackers
 			}
 			c.peerTable.Refresh()
-			c.fileTable.Refresh()
+			if errFiles == nil {
+				c.refreshFileTree()
+			}
 			c.trackerTable.Refresh()
 			switch {
 			case errGeneral != nil:
@@ -301,15 +272,27 @@ func (c *controller) onPriorityChanged(name string) {
 }
 
 func (c *controller) toggleSelectedFileWanted() {
-	if c.detailFiles == nil || c.selectedFileRow < 0 || c.selectedFileRow >= len(c.detailFiles.Files) {
+	// The tree selection is a full path; a directory has no entry in
+	// detailFiles.Files, so a directory (or no selection) is an error.
+	fileIndex := -1
+	var file model.FileInfo
+	if c.detailFiles != nil && c.selectedFilePath != "" {
+		for i, f := range c.detailFiles.Files {
+			if f.Name == c.selectedFilePath {
+				fileIndex = i
+				file = f
+				break
+			}
+		}
+	}
+	if fileIndex < 0 {
 		dialog.ShowError(fmt.Errorf("select a file first"), c.window)
 		return
 	}
-	file := c.detailFiles.Files[c.selectedFileRow]
 	id := c.detailFiles.ID
 	newWanted := !file.Wanted
 	go func() {
-		if err := c.currentClient().TorrentSetWanted(id, c.selectedFileRow, newWanted); err != nil {
+		if err := c.currentClient().TorrentSetWanted(id, fileIndex, newWanted); err != nil {
 			fyne.Do(func() {
 				c.detailsStatus.SetText(fmt.Sprintf("Set wanted failed: %v", err))
 				dialog.ShowError(err, c.window)
@@ -324,8 +307,8 @@ func (c *controller) toggleSelectedFileWanted() {
 				return
 			}
 			c.detailFiles = tf
-			c.fileTable.Refresh()
-			c.detailsStatus.SetText(fmt.Sprintf("File %d wanted set to %v", c.selectedFileRow, newWanted))
+			c.refreshFileTree()
+			c.detailsStatus.SetText(fmt.Sprintf("File %d wanted set to %v", fileIndex, newWanted))
 		})
 	}()
 }
@@ -420,27 +403,6 @@ func peerCellText(p model.Peer, col int) string {
 			return "-"
 		}
 		return d
-	default:
-		return ""
-	}
-}
-
-func fileCellText(f model.FileInfo, col int) string {
-	switch col {
-	case 0:
-		depth := strings.Count(f.Name, "/")
-		return strings.Repeat("  ", depth) + truncate(f.Name, 200)
-	case 1:
-		return formatBytes(f.Length)
-	case 2:
-		return formatBytes(f.BytesCompleted)
-	case 3:
-		return priorityName(f.Priority)
-	case 4:
-		if f.Wanted {
-			return "yes"
-		}
-		return "no"
 	default:
 		return ""
 	}

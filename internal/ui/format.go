@@ -3,7 +3,19 @@ package ui
 import (
 	"fmt"
 	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/widget"
 )
+
+// newTruncatedLabel returns an empty label whose text is clipped with
+// an ellipsis instead of overflowing into the next column. Use it as
+// the CreateCell/CreateHeader template for widget.Table cells.
+func newTruncatedLabel() fyne.CanvasObject {
+	l := widget.NewLabel("")
+	l.Truncation = fyne.TextTruncateEllipsis
+	return l
+}
 
 // formatBytes renders a byte count with a binary unit.
 func formatBytes(n int64) string {

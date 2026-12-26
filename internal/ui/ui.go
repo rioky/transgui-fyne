@@ -30,6 +30,7 @@ const (
 	prefPassword       = "rpc.password"
 	prefInterval       = "poll.intervalSeconds"
 	prefVisibleColumns = "ui.visibleColumns"
+	prefColumnWidths   = "ui.columnWidths"
 	prefThemeVariant   = "ui.themeVariant"
 	prefLanguage       = "ui.language"
 	defaultRPCURL      = "http://10.0.0.2:9091/transmission/rpc"
@@ -113,6 +114,7 @@ type controller struct {
 
 	// M5: column visibility, filter/location selects, appearance.
 	visibleColumns       []string
+	columnWidths         map[string]int // M7: column ID -> width in px (ui.columnWidths)
 	themeVariant         string
 	language             string // M6: ui.language ("en"/"ru"), set in loadSettings
 	filterSelect         *widget.Select
@@ -143,13 +145,14 @@ type controller struct {
 	prioritySelect   *widget.Select
 	suppressPriority bool
 	peerTable        *widget.Table
-	fileTable        *widget.Table
+	fileTree         *widget.Tree
+	fileTreeHolder   *fyne.Container // wraps fileTree so it can be rebuilt on file load
 	trackerTable     *widget.Table
 	detailPeers      []model.Peer
 	detailFiles      *model.TorrentFiles
 	detailTrackers   []model.Tracker
 	detailGeneral    *model.GeneralInfo
-	selectedFileRow  int
+	selectedFilePath string // full daemon-relative path of the selected file in the file tree
 }
 
 func newController(a fyne.App, w fyne.Window) *controller {
@@ -201,6 +204,7 @@ func (c *controller) loadSettings() {
 	c.themeVariant = normalizeThemeVariant(p.StringWithFallback(prefThemeVariant, themeVariantDark))
 	applyThemeVariant(c.app, c.themeVariant)
 	c.visibleColumns = parseVisibleColumns(p.String(prefVisibleColumns))
+	c.columnWidths = parseColumnWidths(p.String(prefColumnWidths))
 }
 
 func (c *controller) saveSettings(url, user, pass string, interval int) {
@@ -309,7 +313,7 @@ func (c *controller) buildTable() *widget.Table {
 	defs := columnDefsForVisible(c.visibleColumns)
 	table := widget.NewTable(
 		func() (int, int) { return c.store.ViewLen(), len(defs) },
-		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func() fyne.CanvasObject { return newTruncatedLabel() },
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
 			label, ok := obj.(*widget.Label)
 			if !ok || id.Col < 0 || id.Col >= len(defs) {
@@ -323,14 +327,14 @@ func (c *controller) buildTable() *widget.Table {
 			label.SetText(defs[id.Col].cellText(t))
 		},
 	)
-	table.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
+	table.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
 	table.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
 		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(defs) {
 			label.SetText(defs[id.Col].Title())
 		}
 	}
 	for i, def := range defs {
-		table.SetColumnWidth(i, def.Width)
+		table.SetColumnWidth(i, c.columnWidthFor(def))
 	}
 	table.SetRowHeight(-1, 32)
 	table.OnSelected = func(id widget.TableCellID) {
@@ -352,7 +356,7 @@ func (c *controller) buildTable() *widget.Table {
 			c.detailsStatus.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
 			c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
 			c.peerTable.Refresh()
-			c.fileTable.Refresh()
+			c.refreshFileTree()
 			c.trackerTable.Refresh()
 		}
 	}
