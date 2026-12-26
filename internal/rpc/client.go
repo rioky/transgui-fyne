@@ -90,6 +90,36 @@ type SessionInfo struct {
 	RPCVersion    int    `json:"rpc-version"`
 	Version       string `json:"version"`
 	MinRPCVersion int    `json:"min-rpc-version"`
+	DownloadDir   string `json:"download-dir"`
+}
+
+// SessionSet sends session-set with the given fields (e.g.
+// {"download-dir": path}).
+func (c *Client) SessionSet(fields map[string]any) error {
+	if len(fields) == 0 {
+		return errors.New("session-set: no fields")
+	}
+	_, err := c.doRequest("session-set", fields)
+	return err
+}
+
+// FreeSpace returns the free space (bytes) on the filesystem containing
+// path via the free-space RPC method.
+func (c *Client) FreeSpace(path string) (int64, error) {
+	if strings.TrimSpace(path) == "" {
+		return 0, errors.New("free-space: empty path")
+	}
+	raw, err := c.doRequest("free-space", map[string]any{"path": path})
+	if err != nil {
+		return 0, err
+	}
+	var resp struct {
+		FreeSpace int64 `json:"free-space"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return 0, fmt.Errorf("free-space: decode response: %w", err)
+	}
+	return resp.FreeSpace, nil
 }
 
 // SessionGet calls session-get and records the RPC version for later

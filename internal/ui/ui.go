@@ -5,7 +5,6 @@ package ui
 import (
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +27,10 @@ const (
 	prefRPCURL         = "rpc.url"
 	prefUsername       = "rpc.username"
 	prefPassword       = "rpc.password"
+	prefProfiles       = "rpc.profiles"
+	prefActiveProfile  = "rpc.activeProfile"
+	prefTimeoutSeconds = "rpc.timeoutSeconds"
+	prefPathMappings   = "pathMappings"
 	prefInterval       = "poll.intervalSeconds"
 	prefVisibleColumns = "ui.visibleColumns"
 	prefColumnWidths   = "ui.columnWidths"
@@ -111,6 +114,15 @@ type controller struct {
 	statusLabel *widget.Label
 	table       *widget.Table
 	tableHolder *fyne.Container // wraps c.table so it can be rebuilt on column change
+	headerHolder *fyne.Container // wraps the custom header bar above the table
+	headerBar fyne.CanvasObject // current header bar (rebuilt by rebuildHeader)
+	headerLayout *headerLayout // layout of headerBar, updated live on drag
+
+	// M8: server profiles, timeout and path mappings.
+	profiles       []ServerProfile
+	activeProfile  string
+	timeoutSeconds int
+	pathMappings   []PathMapping
 
 	// M5: column visibility, filter/location selects, appearance.
 	visibleColumns       []string
@@ -188,15 +200,37 @@ func (c *controller) isPaused() bool { return c.paused.Load() }
 
 func (c *controller) loadSettings() {
 	p := c.app.Preferences()
-	url := p.StringWithFallback(prefRPCURL, defaultRPCURL)
-	user := p.StringWithFallback(prefUsername, "")
-	pass := p.StringWithFallback(prefPassword, "")
 	interval := p.IntWithFallback(prefInterval, defaultIntervalForDevice())
 	if interval < 1 {
 		interval = defaultIntervalForDevice()
 	}
-	c.client = rpc.NewClient(url, user, pass)
 	c.interval = time.Duration(interval) * time.Second
+	c.timeoutSeconds = p.IntWithFallback(prefTimeoutSeconds, 30)
+	if c.timeoutSeconds < 1 {
+		c.timeoutSeconds = 30
+	}
+	// M8 profiles: seed from legacy rpc.url on first run, otherwise
+	// load rpc.profiles / rpc.activeProfile.
+	c.profiles = parseProfiles(p.String(prefProfiles))
+	if len(c.profiles) == 0 {
+		if legacy := p.String(prefRPCURL); legacy != "" {
+			c.profiles = []ServerProfile{profileFromLegacyURL(legacy)}
+		} else {
+			c.profiles = []ServerProfile{defaultProfile()}
+		}
+		p.SetString(prefProfiles, encodeProfiles(c.profiles))
+	}
+	c.activeProfile = p.StringWithFallback(prefActiveProfile, c.profiles[0].Name)
+	if _, ok := findProfile(c.profiles, c.activeProfile); !ok {
+		c.activeProfile = c.profiles[0].Name
+		p.SetString(prefActiveProfile, c.activeProfile)
+	}
+	if prof, ok := findProfile(c.profiles, c.activeProfile); ok {
+		c.client = rpc.NewClientWithTimeout(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second)
+	} else {
+		c.client = rpc.NewClient(defaultRPCURL, "", "")
+	}
+	c.pathMappings = parsePathMappings(p.String(prefPathMappings))
 	c.language = i18n.Normalize(p.StringWithFallback(prefLanguage, i18n.LangEnglish))
 	i18n.SetLanguage(c.language)
 	// Restore saved theme before first window content, and saved
@@ -207,21 +241,55 @@ func (c *controller) loadSettings() {
 	c.columnWidths = parseColumnWidths(p.String(prefColumnWidths))
 }
 
-func (c *controller) saveSettings(url, user, pass string, interval int) {
-	p := c.app.Preferences()
-	p.SetString(prefRPCURL, url)
-	p.SetString(prefUsername, user)
-	p.SetString(prefPassword, pass)
-	p.SetInt(prefInterval, interval)
+// applyProfile reloads the RPC client for prof and requests a refresh.
+func (c *controller) applyProfile(prof ServerProfile) {
+	prof = normalizeProfile(prof)
 	c.mu.Lock()
-	c.client = rpc.NewClient(url, user, pass)
-	if interval >= 1 {
-		c.interval = time.Duration(interval) * time.Second
-	}
+	c.client = rpc.NewClientWithTimeout(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second)
 	c.mu.Unlock()
-	// Discard any poll in flight against the old connection.
 	c.gen.Add(1)
 	c.requestRefresh()
+}
+
+// saveProfileAndSettings persists prof (replacing a same-name profile or
+// appending), sets it active, and reloads the client.
+func (c *controller) saveProfileAndSettings(prof ServerProfile, interval, timeoutSeconds int) {
+	prof = normalizeProfile(prof)
+	if prof.Name == "" {
+		prof.Name = defaultProfileName
+	}
+	found := false
+	for i := range c.profiles {
+		if c.profiles[i].Name == prof.Name {
+			c.profiles[i] = prof
+			found = true
+			break
+		}
+	}
+	if !found {
+		c.profiles = append(c.profiles, prof)
+	}
+	p := c.app.Preferences()
+	p.SetString(prefProfiles, encodeProfiles(c.profiles))
+	p.SetString(prefActiveProfile, prof.Name)
+	c.activeProfile = prof.Name
+	if timeoutSeconds >= 1 {
+		c.timeoutSeconds = timeoutSeconds
+		p.SetInt(prefTimeoutSeconds, timeoutSeconds)
+	}
+	if interval >= 1 {
+		p.SetInt(prefInterval, interval)
+		c.mu.Lock()
+		c.interval = time.Duration(interval) * time.Second
+		c.mu.Unlock()
+	}
+	c.applyProfile(prof)
+}
+
+// savePathMappings persists the path mappings.
+func (c *controller) savePathMappings(mappings []PathMapping) {
+	c.pathMappings = mappings
+	c.app.Preferences().SetString(prefPathMappings, encodePathMappings(mappings))
 }
 
 func (c *controller) build() fyne.CanvasObject {
@@ -240,6 +308,7 @@ func (c *controller) build() fyne.CanvasObject {
 		widget.NewButton(i18n.T(i18n.KeyColumns), c.showColumnsDialog),
 		widget.NewButton(i18n.T(i18n.KeyAppearance), c.showAppearance),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyConnectionSettings), theme.SettingsIcon(), c.showSettings),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyServerSettings), theme.SettingsIcon(), c.showServerSettings),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyAbout), theme.InfoIcon(), c.showAbout),
 	)
 	toolbar.Resize(fyne.NewSize(0, 36))
@@ -247,12 +316,14 @@ func (c *controller) build() fyne.CanvasObject {
 	c.table = c.buildTable()            // build first: SetSelected below fires callbacks that use c.table
 	detailsPane := c.buildDetailsPane() // before pollLoop: tables must exist for refreshPeersTrackers
 	c.tableHolder = container.NewMax(c.table)
+	c.headerHolder = container.NewMax(c.buildHeaderBar())
 
 	sortSelect := widget.NewSelect(sortOptions(), func(s string) {
 		c.store.SetSort(sortFieldFor(s), false)
 		if c.table != nil {
 			c.table.Refresh()
 		}
+		c.rebuildHeader()
 	})
 	sortSelect.SetSelected(i18n.T(i18n.KeySortName))
 
@@ -261,6 +332,7 @@ func (c *controller) build() fyne.CanvasObject {
 		if c.table != nil {
 			c.table.Refresh()
 		}
+		c.rebuildHeader()
 	})
 
 	c.filterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
@@ -304,9 +376,11 @@ func (c *controller) build() fyne.CanvasObject {
 	// wrapping it in a VBox gave it only its minimum (single-row) height.
 	// The details pane is the fixed-height (~340px) bottom. The table is
 	// wrapped in a Max holder so rebuildTable can swap in a new table.
+	// The custom header bar sits above the table in a Border top slot.
 	return container.NewBorder(
 		container.NewVBox(toolbar, controls),
-		detailsPane, nil, nil, c.tableHolder)
+		detailsPane, nil, nil,
+		container.NewBorder(c.headerHolder, nil, nil, nil, c.tableHolder))
 }
 
 func (c *controller) buildTable() *widget.Table {
@@ -795,58 +869,7 @@ func locationFromOption(s string) string {
 }
 
 func (c *controller) showSettings() {
-	p := c.app.Preferences()
-	urlEntry := widget.NewEntry()
-	urlEntry.SetText(p.StringWithFallback(prefRPCURL, defaultRPCURL))
-	userEntry := widget.NewEntry()
-	userEntry.SetText(p.StringWithFallback(prefUsername, ""))
-	passEntry := widget.NewPasswordEntry()
-	passEntry.SetText(p.StringWithFallback(prefPassword, ""))
-	intervalEntry := widget.NewEntry()
-	intervalEntry.SetText(strconv.Itoa(p.IntWithFallback(prefInterval, defaultIntervalForDevice())))
-
-	// M6: language preference (en/ru). Display names are in each
-	// language's own name; the selection is persisted and applied
-	// immediately for new dialogs, with full effect on next start
-	// (already-built toolbar/filter labels are not rebuilt).
-	langSelect := widget.NewSelect([]string{i18n.DisplayName(i18n.LangEnglish), i18n.DisplayName(i18n.LangRussian)}, nil)
-	if c.language == i18n.LangRussian {
-		langSelect.SetSelected(i18n.DisplayName(i18n.LangRussian))
-	} else {
-		langSelect.SetSelected(i18n.DisplayName(i18n.LangEnglish))
-	}
-	restartNote := widget.NewLabel(i18n.T(i18n.KeyLabelLanguageRestartNote))
-	restartNote.Wrapping = fyne.TextWrapWord
-
-	form := []*widget.FormItem{
-		widget.NewFormItem(i18n.T(i18n.KeyLabelRPCURL), urlEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelUsername), userEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelPassword), passEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelRefreshInterval), intervalEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelLanguage), langSelect),
-		widget.NewFormItem("", restartNote),
-	}
-	d := dialog.NewForm(i18n.T(i18n.KeyDialogConnectionSettings), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel), form, func(ok bool) {
-		if !ok {
-			return
-		}
-		interval, err := strconv.Atoi(intervalEntry.Text)
-		if err != nil || interval < 1 {
-			interval = defaultIntervalForDevice()
-		}
-		c.saveSettings(urlEntry.Text, userEntry.Text, passEntry.Text, interval)
-		lang := i18n.LangEnglish
-		if langSelect.Selected == i18n.DisplayName(i18n.LangRussian) {
-			lang = i18n.LangRussian
-		}
-		if lang != c.language {
-			c.language = lang
-			p.SetString(prefLanguage, lang)
-			i18n.SetLanguage(lang)
-		}
-	}, c.window)
-	d.Resize(c.dialogSize())
-	d.Show()
+	c.showConnectionSettings()
 }
 
 // showAbout shows the version / About dialog.

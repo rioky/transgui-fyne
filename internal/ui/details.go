@@ -55,7 +55,8 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	// General tab: scrollable info + priority control.
 	generalContent := container.NewBorder(
 		nil,
-		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPriority)+":"), c.prioritySelect),
+		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPriority)+":"), c.prioritySelect,
+			widget.NewButton(i18n.T(i18n.KeyLabelOpenFolder), c.openSelectedDownloadDir)),
 		nil, nil,
 		container.NewVScroll(c.generalLabel),
 	)
@@ -96,6 +97,7 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 		container.NewHBox(
 			widget.NewLabel(i18n.T(i18n.KeyLabelFilesToggleHint)),
 			widget.NewButton(i18n.T(i18n.KeyLabelFilesToggleButton), c.toggleSelectedFileWanted),
+			widget.NewButton(i18n.T(i18n.KeyLabelOpenFile), c.openSelectedFile),
 		),
 		nil, nil, nil, c.fileTreeHolder,
 	)
@@ -311,6 +313,76 @@ func (c *controller) toggleSelectedFileWanted() {
 			c.detailsStatus.SetText(fmt.Sprintf("File %d wanted set to %v", fileIndex, newWanted))
 		})
 	}()
+}
+
+// openSelectedDownloadDir opens the selected torrent's downloadDir,
+// mapped through pathMappings. Shows a dialog when no mapping matches.
+func (c *controller) openSelectedDownloadDir() {
+	remoteDir := ""
+	if c.detailGeneral != nil && c.detailGeneral.DownloadDir != "" {
+		remoteDir = c.detailGeneral.DownloadDir
+	} else if t, ok := c.selectedTorrent(); ok && t.DownloadDir != "" {
+		remoteDir = t.DownloadDir
+	}
+	if remoteDir == "" {
+		dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
+		return
+	}
+	local := MapRemoteToLocal(remoteDir, c.pathMappings)
+	if local == "" {
+		dialog.ShowInformation(i18n.T(i18n.KeyDialogPathMappings), fmt.Sprintf(i18n.T(i18n.KeyLabelNoPathMapping), remoteDir), c.window)
+		return
+	}
+	if err := openLocalPath(local, false); err != nil {
+		dialog.ShowError(err, c.window)
+	}
+}
+
+// openSelectedFile opens the selected file in the file tree, mapped
+// through pathMappings. A directory selection opens as a folder.
+func (c *controller) openSelectedFile() {
+	if c.selectedFilePath == "" {
+		dialog.ShowError(fmt.Errorf("select a file first"), c.window)
+		return
+	}
+	remoteDir := ""
+	if c.detailFiles != nil && c.detailFiles.DownloadDir != "" {
+		remoteDir = c.detailFiles.DownloadDir
+	} else if c.detailGeneral != nil {
+		remoteDir = c.detailGeneral.DownloadDir
+	}
+	if remoteDir == "" {
+		if t, ok := c.selectedTorrent(); ok {
+			remoteDir = t.DownloadDir
+		}
+	}
+	if remoteDir == "" {
+		dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
+		return
+	}
+	remotePath := strings.TrimRight(remoteDir, "/") + "/" + c.selectedFilePath
+	isFile := true
+	if c.detailFiles != nil {
+		// If the path is not a known file it is a directory.
+		found := false
+		for _, f := range c.detailFiles.Files {
+			if f.Name == c.selectedFilePath {
+				found = true
+				break
+			}
+		}
+		if !found {
+			isFile = false
+		}
+	}
+	local := MapRemoteToLocal(remotePath, c.pathMappings)
+	if local == "" {
+		dialog.ShowInformation(i18n.T(i18n.KeyDialogPathMappings), fmt.Sprintf(i18n.T(i18n.KeyLabelNoPathMapping), remotePath), c.window)
+		return
+	}
+	if err := openLocalPath(local, isFile); err != nil {
+		dialog.ShowError(err, c.window)
+	}
 }
 
 func priorityOptions() []string {

@@ -53,6 +53,14 @@ const (
 	SortByUpSpeed
 	SortBySize
 	SortByETA
+	SortByAddedDate
+	SortByDoneDate
+	SortByActivityDate
+	SortByRatio
+	SortByDownloaded
+	SortByUploaded
+	SortByQueue
+	SortByPriority
 )
 
 // Diff describes what changed in one ApplySnapshot call.
@@ -475,6 +483,22 @@ func sortView(view []Torrent, field SortField, desc bool) {
 			return a.TotalSize < b.TotalSize
 		case SortByETA:
 			return etaLess(a.ETA, b.ETA)
+		case SortByAddedDate:
+			return a.AddedDate < b.AddedDate
+		case SortByDoneDate:
+			return a.DoneDate < b.DoneDate
+		case SortByActivityDate:
+			return a.ActivityDate < b.ActivityDate
+		case SortByRatio:
+			return a.UploadRatio < b.UploadRatio
+		case SortByDownloaded:
+			return a.DownloadedEver < b.DownloadedEver
+		case SortByUploaded:
+			return a.UploadedEver < b.UploadedEver
+		case SortByQueue:
+			return a.QueuePosition < b.QueuePosition
+		case SortByPriority:
+			return a.BandwidthPriority < b.BandwidthPriority
 		default:
 			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
 		}

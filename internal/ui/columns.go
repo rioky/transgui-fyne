@@ -293,16 +293,16 @@ func (c *controller) columnWidthFor(def columnDef) float32 {
 	return def.Width
 }
 
-// showColumnsDialog lets the user toggle desktop table columns and edit
-// column widths. Name is disabled (always visible). Width entries are
-// in pixels (clamped 60..600); hidden columns can still have their
-// width edited. On OK visibility and widths are persisted and the
-// table is rebuilt.
+// showColumnsDialog lets the user toggle desktop table columns.
+// Name is disabled (always visible). Widths are changed only by
+// dragging the header grip (M8), so the dialog has no width entries.
+// On OK visibility is persisted and the table and header are rebuilt.
 func (c *controller) showColumnsDialog() {
 	checks := make([]*widget.Check, len(allColumns))
-	widthEntries := make([]*widget.Entry, len(allColumns))
 	rows := make([]fyne.CanvasObject, 0, len(allColumns)+1)
-	rows = append(rows, widget.NewLabel(i18n.T(i18n.KeyLabelColumnWidthsHint)))
+	hint := widget.NewLabel(i18n.T(i18n.KeyLabelColumnVisibilityHint))
+	hint.Wrapping = fyne.TextWrapWord
+	rows = append(rows, hint)
 	for i, def := range allColumns {
 		checked := slices.Contains(c.visibleColumns, def.ID)
 		ch := widget.NewCheck(def.Title(), nil)
@@ -311,11 +311,7 @@ func (c *controller) showColumnsDialog() {
 			ch.Disable()
 		}
 		checks[i] = ch
-		entry := widget.NewEntry()
-		entry.SetText(strconv.Itoa(int(c.columnWidthFor(def))))
-		entry.Resize(fyne.NewSize(70, 32))
-		widthEntries[i] = entry
-		rows = append(rows, container.NewHBox(ch, widget.NewLabel("Width:"), entry, widget.NewLabel("px")))
+		rows = append(rows, ch)
 	}
 	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogColumns), i18n.T(i18n.KeyLabelOK), i18n.T(i18n.KeyLabelCancel),
 		container.NewVScroll(container.NewVBox(rows...)), func(confirmed bool) {
@@ -331,21 +327,11 @@ func (c *controller) showColumnsDialog() {
 			encoded := encodeVisibleColumns(ids)
 			c.visibleColumns = parseVisibleColumns(encoded)
 			c.app.Preferences().SetString(prefVisibleColumns, encoded)
-			widths := make(map[string]int, len(allColumns))
-			for i, def := range allColumns {
-				if w, err := strconv.Atoi(strings.TrimSpace(widthEntries[i].Text)); err == nil {
-					widths[def.ID] = clampColumnWidth(w)
-				} else {
-					widths[def.ID] = int(c.columnWidthFor(def))
-				}
-			}
-			c.columnWidths = widths
-			c.app.Preferences().SetString(prefColumnWidths, encodeColumnWidths(widths))
 			c.rebuildTable()
 			c.requestRefresh()
 		}, c.window)
-	// The dialog now lists 20 columns plus width entries, so it needs
-	// more room than the generic form-dialog size.
+	// The dialog lists all 21 columns, so it needs more room than the
+	// generic form-dialog size, and is scrollable so it is not cut off.
 	if !c.isMobile {
 		d.Resize(fyne.NewSize(560, 640))
 	} else {
@@ -366,6 +352,7 @@ func (c *controller) rebuildTable() {
 	c.tableHolder.RemoveAll()
 	c.tableHolder.Add(newTable)
 	c.tableHolder.Refresh()
+	c.rebuildHeader()
 	if c.hasSelection {
 		for row, t := range c.store.View() {
 			if t.ID == c.selectedID {

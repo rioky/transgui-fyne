@@ -20,11 +20,15 @@ func (c *controller) setupTray() bool {
 	show := func() {
 		c.window.Show()
 	}
+	quitItem := fyne.NewMenuItem(i18n.T(i18n.KeyQuit), func() { c.app.Quit() })
+	// IsQuit=true suppresses the glfw driver's auto-appended English
+	// "Quit", so the tray menu has exactly one Quit entry.
+	quitItem.IsQuit = true
 	menu := fyne.NewMenu("transgui-fyne",
 		fyne.NewMenuItem(i18n.T(i18n.KeyShowWindow), show),
 		fyne.NewMenuItem(i18n.T(i18n.KeyRefreshNow), func() { c.requestRefresh() }),
 		fyne.NewMenuItemSeparator(),
-		fyne.NewMenuItem(i18n.T(i18n.KeyQuit), func() { c.app.Quit() }),
+		quitItem,
 	)
 	desk.SetSystemTrayMenu(menu)
 	desk.SetSystemTrayIcon(fyne.NewStaticResource("transgui-fyne", appIcon))
