@@ -150,7 +150,7 @@ func (c *controller) build() fyne.CanvasObject {
 	)
 
 	go c.pollLoop()
-	return container.NewBorder(toolbar, c.detailsLabel, controls, nil,
+	return container.NewBorder(toolbar, c.detailsLabel, nil, nil,
 		container.NewVBox(controls, c.table))
 }
 
