@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/driver/desktop"
 
@@ -20,11 +22,7 @@ func (c *controller) setupTray() bool {
 	show := func() {
 		c.window.Show()
 	}
-	quitItem := fyne.NewMenuItem(i18n.T(i18n.KeyQuit), func() {
-		c.quitting = true
-		c.clearTray()
-		c.app.Quit()
-	})
+	quitItem := fyne.NewMenuItem(i18n.T(i18n.KeyQuit), c.quitFromTray)
 	// IsQuit=true suppresses the glfw driver's auto-appended English
 	// "Quit", so the tray menu has exactly one Quit entry.
 	quitItem.IsQuit = true
@@ -47,6 +45,25 @@ func (c *controller) setupTray() bool {
 		c.window.Hide()
 	})
 	return true
+}
+
+// quitFromTray handles tray Quit: marks quitting, clears the tray icon
+// and hides the window, then quits after a short delay. systray.Quit()
+// posts WM_CLOSE + NIM_DELETE but the process exited before Explorer
+// processed NIM_DELETE, so the icon lingered until hover; the 80ms
+// delay lets the deletion be processed before app.Quit().
+func (c *controller) quitFromTray() {
+	c.quitting = true
+	c.clearTray()
+	if c.window != nil {
+		c.window.Hide()
+	}
+	go func() {
+		time.Sleep(80 * time.Millisecond)
+		if c.app != nil {
+			c.app.Quit()
+		}
+	}()
 }
 
 // clearTray removes the system-tray menu and icon before quitting.

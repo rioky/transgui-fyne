@@ -129,16 +129,22 @@ type controller struct {
 	tableHolder *fyne.Container // wraps c.table so it can be rebuilt on column change
 
 	// Selection-action buttons.
-	startBtn       *widget.Button
-	stopBtn        *widget.Button
-	verifyBtn      *widget.Button
-	removeBtn      *widget.Button
-	rowHeight      int               // M9: ui.rowHeight, default 32
-	showFilters    bool              // M10: ui.showFilters, desktop default true, mobile false
-	quitting       bool              // M10: tray Quit set, so CloseIntercept does not re-hide
-	filtersHolder  *fyne.Container   // Max holder for the collapsible filters panel
-	filtersPanel   fyne.CanvasObject // VBox with filter row + search row
-	freeSpaceLabel *widget.Label     // M10: bottom status bar free-space label (desktop)
+	startBtn              *widget.Button
+	stopBtn               *widget.Button
+	verifyBtn             *widget.Button
+	removeBtn             *widget.Button
+	rowHeight             int                             // M9: ui.rowHeight, default 32
+	showFilters           bool                            // M10: ui.showFilters, desktop default true, mobile false
+	quitting              bool                            // M10: tray Quit set, so CloseIntercept does not re-hide
+	filtersHolder         *fyne.Container                 // Max holder for the collapsible filters panel (mobile)
+	filtersPanel          fyne.CanvasObject               // VBox with filter row + search row (mobile)
+	sidebarHolder         *fyne.Container                 // Max holder for the desktop filter sidebar (M12)
+	sidebarPanel          fyne.CanvasObject               // desktop filter sidebar (~240px)
+	sidebarFilterButtons  map[model.Filter]*widget.Button // desktop sidebar status buttons
+	sidebarLocationList   *widget.List                    // desktop sidebar location list
+	sidebarLocationCounts []model.LocationCount           // cached LocationCounts for sidebar list
+	sidebarSearch         *widget.Entry                   // desktop sidebar search entry
+	freeSpaceLabel        *widget.Label                   // M10: bottom status bar free-space label (desktop)
 
 	// M8: server profiles, timeout and path mappings.
 	profiles       []ServerProfile
@@ -321,18 +327,18 @@ func (c *controller) savePathMappings(mappings []PathMapping) {
 
 func (c *controller) build() fyne.CanvasObject {
 	c.statusLabel = widget.NewLabel(i18n.T(i18n.KeyLabelStarting))
+	c.statusLabel.Truncation = fyne.TextTruncateEllipsis
 
 	// M9: split toolbar into selected-torrent actions and general
 	// tasks, with a separator between the groups. Selection actions
-	// are disabled until a torrent is selected.
+	// are disabled until a torrent is selected. M12: statusLabel moved
+	// to the bottom status bar, so the toolbar starts with Start.
 	c.startBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), c.startSelected)
 	c.stopBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), c.stopSelected)
 	c.verifyBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), c.verifySelected)
 	c.removeBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyRemove), theme.DeleteIcon(), c.removeSelected)
 	c.updateSelectionButtons()
 	toolbar := container.NewHBox(
-		c.statusLabel,
-		widget.NewSeparator(),
 		c.startBtn, c.stopBtn, c.verifyBtn, c.removeBtn,
 		widget.NewSeparator(),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
@@ -350,77 +356,63 @@ func (c *controller) build() fyne.CanvasObject {
 	detailsPane := c.buildDetailsPane() // before pollLoop: tables must exist for refreshPeersTrackers
 	c.tableHolder = container.NewMax(makeTableWithOverlayForRowHeight(c, c.table))
 
-	c.filterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
-		c.store.SetFilter(filterForOption(s))
-		if c.table != nil {
-			c.table.Refresh()
-		}
-	})
-	c.filterSelect.SetSelected(i18n.T(i18n.KeyFilterAll))
-
-	c.locationSelect = widget.NewSelect([]string{i18n.T(i18n.KeyLabelAllLocations)}, func(s string) {
-		c.store.SetLocation(locationFromOption(s))
-		if c.table != nil {
-			c.table.Refresh()
-		}
-	})
-	c.locationSelect.SetSelected(i18n.T(i18n.KeyLabelAllLocations))
-
-	search := widget.NewEntry()
-	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
-	search.OnChanged = func(s string) {
-		c.store.SetQuery(s)
-		if c.table != nil {
-			c.table.Refresh()
-		}
-	}
-	// Search is on its own row (below the filter row) so the HBox
-	// cannot squeeze/truncate it; as a lone VBox child it expands to
-	// the full row width. No fixed Resize. Sort dropdown removed in
-	// M9/M10: header click is the only sort control.
-	c.filtersPanel = container.NewVBox(
-		container.NewHBox(
-			widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.filterSelect,
-			widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.locationSelect,
-		),
-		search,
-	)
-	c.filtersHolder = container.NewMax()
+	// M12: desktop filter sidebar (status buttons + location list +
+	// search) replaces the old top filtersPanel. Mobile keeps its
+	// dropdown filtersPanel (buildMobile). filterSelect/locationSelect
+	// are no longer created on desktop.
+	c.sidebarPanel = c.buildFilterSidebar()
+	c.sidebarHolder = container.NewMax()
 	if c.showFilters {
-		c.filtersHolder.Add(c.filtersPanel)
+		c.sidebarHolder.Add(c.sidebarPanel)
 	}
 
 	c.freeSpaceLabel = widget.NewLabel(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
+	// Bottom status bar: statusLabel on the left, freeSpaceLabel on
+	// the right. Border layout gives the centre (empty) the extra
+	// space; statusLabel truncates with ellipsis when too long.
 	statusBar := fyne.NewContainerWithLayout(fixedHeightLayout{height: 24},
-		container.NewHBox(c.freeSpaceLabel))
+		container.NewBorder(nil, nil, c.statusLabel, c.freeSpaceLabel))
 
 	go c.pollLoop()
 	// Table must be the Border centre so it expands to fill the window;
 	// wrapping it in a VBox gave it only its minimum (single-row) height.
 	// The details pane is the fixed-height (~340px) bottom, with a
-	// ~24px free-space status bar below it. The table is wrapped in a
+	// ~24px status bar below it. The table is wrapped in a
 	// Max holder so rebuildTable can swap in a new table.
 	// M9: the header is the Table's built-in sticky header row, so no
-	// separate header bar above the table.
+	// separate header bar above the table. M12: the filter sidebar is
+	// the left Border side (~240px), shown/hidden by toggleShowFilters.
 	return container.NewBorder(
-		container.NewVBox(toolbar, c.filtersHolder),
-		container.NewVBox(detailsPane, statusBar), nil, nil,
+		toolbar,
+		container.NewVBox(detailsPane, statusBar), c.sidebarHolder, nil,
 		c.tableHolder)
 }
 
 // toggleShowFilters toggles the filters panel, persisting
-// ui.showFilters.
+// ui.showFilters. Desktop toggles the left sidebar; mobile toggles
+// the dropdown filtersPanel.
 func (c *controller) toggleShowFilters() {
 	c.showFilters = !c.showFilters
 	c.app.Preferences().SetBool(prefShowFilters, c.showFilters)
-	if c.filtersHolder == nil || c.filtersPanel == nil {
+	if c.isMobile {
+		if c.filtersHolder == nil || c.filtersPanel == nil {
+			return
+		}
+		c.filtersHolder.RemoveAll()
+		if c.showFilters {
+			c.filtersHolder.Add(c.filtersPanel)
+		}
+		c.filtersHolder.Refresh()
 		return
 	}
-	c.filtersHolder.RemoveAll()
-	if c.showFilters {
-		c.filtersHolder.Add(c.filtersPanel)
+	if c.sidebarHolder == nil || c.sidebarPanel == nil {
+		return
 	}
-	c.filtersHolder.Refresh()
+	c.sidebarHolder.RemoveAll()
+	if c.showFilters {
+		c.sidebarHolder.Add(c.sidebarPanel)
+	}
+	c.sidebarHolder.Refresh()
 }
 
 // updateSelectionButtons enables/disables the selected-torrent toolbar
@@ -450,11 +442,13 @@ func (c *controller) buildTable() *widget.Table {
 			}
 			t, ok := c.store.TorrentAt(id.Row)
 			if !ok {
-				cell.label.SetText("")
+				cell.text.Text = ""
+				cell.text.Refresh()
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 				return
 			}
-			cell.label.SetText(defs[id.Col].cellText(t))
+			cell.text.Text = defs[id.Col].cellText(t)
+			cell.text.Refresh()
 			if c.hasSelection && id.Row == c.selectedRow {
 				cell.bg.FillColor = selectedRowColor()
 			} else {
@@ -463,7 +457,7 @@ func (c *controller) buildTable() *widget.Table {
 		},
 	)
 	// M9/M10: built-in sticky header row. Header cells are headerCell
-	// containers: a sort button plus a 6px HResize grip for resizing.
+	// containers: a sort button plus a 12px HResize grip for resizing.
 	table.ShowHeaderRow = true
 	table.ShowHeaderColumn = false
 	table.CreateHeader = func() fyne.CanvasObject { return newHeaderCell(c) }
@@ -474,6 +468,12 @@ func (c *controller) buildTable() *widget.Table {
 		}
 		def := defs[id.Col]
 		text := def.Title()
+		if def.ID == colIDIcon {
+			// Icon column (32px) has no header text: the localized
+			// "Status" label overflows the narrow column. Keep the
+			// grip for resize; icon stays always visible, non-sortable.
+			text = ""
+		}
 		sortable := false
 		if field, ok := sortFieldForColumn(def.ID); ok {
 			sortable = true
@@ -847,25 +847,22 @@ func (c *controller) pollOnce() {
 
 // refreshFilterSelects rebuilds the status-filter and location select
 // options with current counts, preserving the current selection. It is
-// called on each successful poll for both desktop and mobile selects.
+// called on each successful poll for mobile selects and for the desktop
+// sidebar (M12). Desktop no longer has filterSelect/locationSelect.
 func (c *controller) refreshFilterSelects() {
 	counts := c.store.FilterCounts()
 	opts := filterOptions(counts)
-	if c.filterSelect != nil {
-		c.filterSelect.SetOptions(opts)
-		c.filterSelect.SetSelected(filterOptionFor(c.store.Filter(), counts))
-	}
 	if c.mobileFilterSelect != nil {
 		c.mobileFilterSelect.SetOptions(opts)
 		c.mobileFilterSelect.SetSelected(filterOptionFor(c.store.Filter(), counts))
 	}
 	locCounts := c.store.LocationCounts()
 	locOpts := locationOptions(locCounts, c.store.DownloadDirsKnown())
-	if c.locationSelect != nil {
-		c.refreshLocationSelect(c.locationSelect, locOpts)
-	}
 	if c.mobileLocationSelect != nil {
 		c.refreshLocationSelect(c.mobileLocationSelect, locOpts)
+	}
+	if !c.isMobile {
+		c.refreshFilterSidebar()
 	}
 }
 

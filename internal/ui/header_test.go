@@ -44,7 +44,7 @@ func TestHeaderCellCursor(t *testing.T) {
 		t.Fatalf("grip Cursor = %v, want HResizeCursor", got)
 	}
 	// Sort button reports the explicit default cursor, so HResize
-	// only appears over the 6px grip.
+	// only appears over the 12px grip.
 	if _, ok := interface{}(h.sortButton).(desktop.Cursorable); !ok {
 		t.Fatal("sort button should be Cursorable")
 	}
@@ -53,22 +53,22 @@ func TestHeaderCellCursor(t *testing.T) {
 	}
 }
 
-func TestHeaderGripWidthSix(t *testing.T) {
+func TestHeaderGripWidthTwelve(t *testing.T) {
 	h := newHeaderCell(nil)
 	r := &headerCellRenderer{cell: h}
 	r.Layout(fyne.NewSize(200, 32))
-	if got := h.grip.Size().Width; got != 6 {
-		t.Fatalf("grip width = %v, want 6", got)
+	if got := h.grip.Size().Width; got != 12 {
+		t.Fatalf("grip width = %v, want 12", got)
 	}
-	if got := h.grip.Position().X; got != 194 {
-		t.Fatalf("grip X = %v, want 194", got)
+	if got := h.grip.Position().X; got != 188 {
+		t.Fatalf("grip X = %v, want 188", got)
 	}
-	if got := h.sortButton.Size().Width; got != 194 {
-		t.Fatalf("sort button width = %v, want 194", got)
+	if got := h.sortButton.Size().Width; got != 188 {
+		t.Fatalf("sort button width = %v, want 188", got)
 	}
 	gripR := &headerGripRenderer{}
-	if got := gripR.MinSize().Width; got != 6 {
-		t.Fatalf("grip MinSize width = %v, want 6", got)
+	if got := gripR.MinSize().Width; got != 12 {
+		t.Fatalf("grip MinSize width = %v, want 12", got)
 	}
 }
 

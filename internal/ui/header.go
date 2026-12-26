@@ -64,7 +64,7 @@ func headerHeightForRowHeight(rowHeight int) int {
 // headerCell is a built-in Table header cell (CreateHeader template).
 // It is a container of two sub-widgets: a sort button (Tappable,
 // default cursor) occupying the cell except for the right edge,
-// and a 6px grip (Draggable, HResize cursor) on the right edge. Only
+// and a 12px grip (Draggable, HResize cursor) on the right edge. Only
 // the grip drags; only the button sorts. The cell is pooled by
 // widget.Table: UpdateHeader calls setHeader before each display, so
 // the stored colID/colIndex/text always match the column currently
@@ -111,9 +111,9 @@ type headerCellRenderer struct {
 }
 
 func (r *headerCellRenderer) Layout(size fyne.Size) {
-	// Grip is exactly 6px: the HResize cursor zone and the drag zone
-	// are the same 6px, with the 2px visible line centred in it.
-	gripW := float32(6)
+	// Grip is exactly 12px: the HResize cursor zone and the drag zone
+	// are the same 12px, with the 3px visible line centred in it.
+	gripW := float32(12)
 	if size.Width < gripW {
 		gripW = size.Width
 	}
@@ -158,7 +158,7 @@ func (r *headerCellRenderer) Objects() []fyne.CanvasObject {
 // headerSortButton is the sortable part of a header cell. It is
 // Tappable (sort on primary click) and SecondaryTappable (right-click
 // opens the Columns dialog). Its cursor is explicitly the default
-// arrow cursor, so the HResize cursor only appears over the 6px grip.
+// arrow cursor, so the HResize cursor only appears over the 12px grip.
 type headerSortButton struct {
 	widget.BaseWidget
 
@@ -304,9 +304,9 @@ func (r *headerSortButtonRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.text}
 }
 
-// headerGrip is the 6px right-edge handle of a header cell. It is
+// headerGrip is the 12px right-edge handle of a header cell. It is
 // Draggable (resize on drag) and reports an HResize cursor. The
-// visible 2px line is centred in the 6px grip, so cursor zone ==
+// visible 3px line is centred in the 12px grip, so cursor zone ==
 // drag zone.
 type headerGrip struct {
 	widget.BaseWidget
@@ -376,7 +376,7 @@ type headerGripRenderer struct {
 }
 
 func (r *headerGripRenderer) Layout(size fyne.Size) {
-	gripW := float32(2)
+	gripW := float32(3)
 	if size.Width < gripW {
 		gripW = size.Width
 	}
@@ -385,7 +385,7 @@ func (r *headerGripRenderer) Layout(size fyne.Size) {
 }
 
 func (r *headerGripRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(6, 20)
+	return fyne.NewSize(12, 20)
 }
 
 func (r *headerGripRenderer) Paint(size fyne.Size) {}

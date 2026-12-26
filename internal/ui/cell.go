@@ -10,20 +10,24 @@ import (
 )
 
 // torrentCell is the main-table cell template: a background rectangle
-// plus a label. The background gives the whole row a highlight when
+// plus a canvas.Text. The background gives the whole row a highlight when
 // selected and an alternating even/odd shade otherwise, so selection
 // is visible across the entire row (Fyne Table selection is cell-only).
+// The text is a canvas.Text (not widget.Label) so it can be vertically
+// centred in the cell and does not clip at small row heights (16/20),
+// where a Label's RichText inner padding pushed text down.
 type torrentCell struct {
 	widget.BaseWidget
-	label *widget.Label
-	bg    *canvas.Rectangle
+	bg   *canvas.Rectangle
+	text *canvas.Text
 }
 
 func newTorrentCell() fyne.CanvasObject {
 	c := &torrentCell{}
-	c.label = widget.NewLabel("")
-	c.label.Truncation = fyne.TextTruncateEllipsis
 	c.bg = canvas.NewRectangle(color.Transparent)
+	c.text = canvas.NewText("", headerTextColor())
+	c.text.TextSize = headerTextSize()
+	c.text.Alignment = fyne.TextAlignLeading
 	c.ExtendBaseWidget(c)
 	return c
 }
@@ -39,8 +43,26 @@ type torrentCellRenderer struct {
 func (r *torrentCellRenderer) Layout(size fyne.Size) {
 	r.cell.bg.Resize(size)
 	r.cell.bg.Move(fyne.NewPos(0, 0))
-	r.cell.label.Resize(size)
-	r.cell.label.Move(fyne.NewPos(0, 0))
+	if r.cell.text != nil {
+		const pad = float32(4)
+		textH := headerTextHeight(r.cell.text)
+		if textH > size.Height {
+			textH = size.Height
+		}
+		if textH < 0 {
+			textH = 0
+		}
+		width := size.Width - pad
+		if width < 0 {
+			width = 0
+		}
+		y := (size.Height - textH) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.cell.text.Resize(fyne.NewSize(width, textH))
+		r.cell.text.Move(fyne.NewPos(pad, y))
+	}
 }
 
 func (r *torrentCellRenderer) MinSize() fyne.Size {
@@ -52,13 +74,16 @@ func (r *torrentCellRenderer) Paint(size fyne.Size) {}
 func (r *torrentCellRenderer) Destroy() {}
 
 func (r *torrentCellRenderer) Refresh() {
-	// Background colour is set by UpdateCell; just refresh children.
+	if r.cell.text != nil {
+		r.cell.text.TextSize = headerTextSize()
+		r.cell.text.Color = headerTextColor()
+		r.cell.text.Refresh()
+	}
 	r.cell.bg.Refresh()
-	r.cell.label.Refresh()
 }
 
 func (r *torrentCellRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.cell.bg, r.cell.label}
+	return []fyne.CanvasObject{r.cell.bg, r.cell.text}
 }
 
 // darkenColor multiplies RGB by factor (0..1), preserving alpha.
