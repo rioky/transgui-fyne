@@ -101,8 +101,8 @@ func TestHeaderSortButtonTextCentred(t *testing.T) {
 	if r.text.Text != "Name" {
 		t.Fatalf("text = %q, want Name", r.text.Text)
 	}
-	if !r.text.TextStyle.Bold || !r.text.TextStyle.Monospace {
-		t.Fatalf("text style = %+v, want bold+monospace", r.text.TextStyle)
+	if !r.text.TextStyle.Bold {
+		t.Fatalf("text style = %+v, want bold", r.text.TextStyle)
 	}
 	if r.text.TextSize < 13 || r.text.TextSize > 14 {
 		t.Fatalf("text size = %v, want 13-14 (theme text size)", r.text.TextSize)

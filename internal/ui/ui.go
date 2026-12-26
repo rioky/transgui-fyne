@@ -77,11 +77,15 @@ func defaultShowFilters(isMobile bool) bool {
 // Run creates the Fyne app and window and blocks until it quits.
 // Desktop gets the 1200x800 table UI (ui.go); mobile gets the full-screen
 // card list (mobile.go) with no fixed size and no tray.
-func Run() {
+func init() {
 	// Fyne's base.ru.json has no translation for "(Select one)" (used
-	// by widget.Select), so register one before any window is created;
-	// harmless on non-Russian systems.
+	// by widget.Select), so register one here — init runs before
+	// Run() and before tests using test.NewApp(), which never call
+	// Run(). Harmless on non-Russian systems.
 	_ = lang.AddTranslationsForLocale([]byte(`{"(Select one)": "(Выберите один)"}`), fyne.Locale("ru"))
+}
+
+func Run() {
 	a := app.NewWithID("transgui-fyne")
 	a.SetIcon(fyne.NewStaticResource("transgui-fyne", appIcon))
 	w := a.NewWindow("Transmission Remote GUI (Fyne)")

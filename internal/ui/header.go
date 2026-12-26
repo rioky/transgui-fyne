@@ -241,7 +241,7 @@ func headerTextHeight(t *canvas.Text) (h float32) {
 func (b *headerSortButton) CreateRenderer() fyne.WidgetRenderer {
 	txt := canvas.NewText("", headerTextColor())
 	txt.TextSize = headerTextSize()
-	txt.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
+	txt.TextStyle = fyne.TextStyle{Bold: true}
 	txt.Alignment = fyne.TextAlignLeading
 	return &headerSortButtonRenderer{btn: b, text: txt}
 }
@@ -295,7 +295,7 @@ func (r *headerSortButtonRenderer) Refresh() {
 		r.text.Text = r.btn.text
 	}
 	r.text.TextSize = headerTextSize()
-	r.text.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
+	r.text.TextStyle = fyne.TextStyle{Bold: true}
 	r.text.Color = headerTextColor()
 	r.text.Refresh()
 }
