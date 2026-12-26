@@ -8,7 +8,7 @@ rem   build.bat android    also build the APK (requires fyne CLI, SDK, NDK)
 rem
 rem Version: internal\ui\version.go (Version = "0.1.0"). Bump it and
 rem tag the repo v0.1.0 before releasing. See README "Releases".
-setlocal
+setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
 echo ==^> go test ./...
@@ -24,13 +24,26 @@ if /i "%~1"=="android" (
     goto :done
   )
   if not defined ANDROID_HOME if not defined ANDROID_SDK_ROOT (
-    echo ANDROID_HOME not set -- skipping APK
+    if exist "%LOCALAPPDATA%\Android\Sdk\" (
+      set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
+      echo Detected Android SDK at %LOCALAPPDATA%\Android\Sdk ^(auto-detected^)
+    )
+  )
+  if not defined ANDROID_HOME if defined ANDROID_SDK_ROOT set "ANDROID_HOME=%ANDROID_SDK_ROOT%"
+  if not defined ANDROID_HOME (
+    echo ANDROID_HOME not set -- skipping APK ^(set ANDROID_HOME to the Android SDK directory^)
     goto :done
   )
   if not defined ANDROID_NDK_HOME (
-    echo ANDROID_NDK_HOME not set -- skipping APK
+    set "NDK_BEST="
+    for /d %%D in ("!ANDROID_HOME!\ndk\*") do if "%%~fD" GTR "!NDK_BEST!" set "NDK_BEST=%%~fD"
+    if defined NDK_BEST set "ANDROID_NDK_HOME=!NDK_BEST!"
+  )
+  if not defined ANDROID_NDK_HOME (
+    echo ANDROID_NDK_HOME not set -- skipping APK ^(set ANDROID_NDK_HOME to an NDK directory under !ANDROID_HOME!\ndk^)
     goto :done
   )
+  echo Android SDK: !ANDROID_HOME! NDK: !ANDROID_NDK_HOME!
   echo ==^> fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png
   fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png || goto :fail
 )

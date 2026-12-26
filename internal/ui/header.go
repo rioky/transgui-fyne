@@ -488,6 +488,7 @@ func (c *controller) onHeaderClick(colID string) {
 	} else {
 		c.store.SetSort(field, false)
 	}
+	c.clearMultiSelection()
 	if c.table != nil {
 		c.table.Refresh()
 	}

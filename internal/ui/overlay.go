@@ -55,9 +55,10 @@ func (l tableOverlayLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) 
 type tableContextOverlay struct {
 	widget.BaseWidget
 
-	ctrl         *controller
-	table        *widget.Table
-	headerHeight float32
+	ctrl             *controller
+	table            *widget.Table
+	headerHeight     float32
+	pendingModifiers fyne.KeyModifier
 }
 
 var (
@@ -102,6 +103,13 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {
 	if o.table == nil {
 		return
+	}
+	// Capture modifiers before forwarding: Tapped (which fires
+	// OnSelected) carries no modifier, so the selection handler
+	// reads the value captured here via the controller.
+	o.pendingModifiers = e.Modifier
+	if o.ctrl != nil {
+		o.ctrl.pendingModifiers = e.Modifier
 	}
 	adj := o.adjust(e)
 	o.table.MouseDown(&adj)

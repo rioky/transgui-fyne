@@ -559,7 +559,12 @@ func (c *controller) showPathMappingsDialog() {
 			rowsBox.Remove(r.box)
 			rowsBox.Refresh()
 		})
-		r.box = container.NewHBox(
+		// VBox (not HBox) so each entry expands to the full dialog
+		// width: remote label above the remote entry, local label
+		// above the local entry, Remove on its own line. A single
+		// mapping fits without scrolling; many mappings scroll via
+		// the VScroll wrapping rowsBox.
+		r.box = container.NewVBox(
 			widget.NewLabel(i18n.T(i18n.KeyLabelPathMappingRemote)+":"),
 			r.remote,
 			widget.NewLabel(i18n.T(i18n.KeyLabelPathMappingLocal)+":"),
@@ -592,7 +597,7 @@ func (c *controller) showPathMappingsDialog() {
 		c.savePathMappings(mappings)
 	}, c.window)
 	if !c.isMobile {
-		d.Resize(fyne.NewSize(720, 480))
+		d.Resize(fyne.NewSize(720, 560))
 	} else {
 		d.Resize(c.dialogSize())
 	}

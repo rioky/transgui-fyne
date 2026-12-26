@@ -39,6 +39,7 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 		f := f
 		btn := widget.NewButton("", func() {
 			c.store.SetFilter(f)
+			c.clearMultiSelection()
 			if c.table != nil {
 				c.table.Refresh()
 			}
@@ -67,6 +68,7 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
 	search.OnChanged = func(s string) {
 		c.store.SetQuery(s)
+		c.clearMultiSelection()
 		if c.table != nil {
 			c.table.Refresh()
 		}
@@ -133,6 +135,7 @@ func (r *sidebarLocationRow) Tapped(*fyne.PointEvent) {
 		return
 	}
 	r.ctrl.store.SetLocation(r.loc)
+	r.ctrl.clearMultiSelection()
 	if r.ctrl.table != nil {
 		r.ctrl.table.Refresh()
 	}

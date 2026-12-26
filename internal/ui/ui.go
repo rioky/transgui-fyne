@@ -174,12 +174,17 @@ type controller struct {
 	mobileCards     map[fyne.CanvasObject]*mobileCard
 	mobileDetailGen atomic.Int64
 
-	// Selected torrent, tracked by id (Fyne Table selection is a
-	// single row; multi-select is not available). selectedRow is
-	// kept only as a fallback if the id lookup fails.
-	selectedID   int64
-	selectedRow  int
-	hasSelection bool
+	// Selected torrent, tracked by id. selectedRow is kept only as
+	// a fallback if the id lookup fails. M15 multi-select: selectedRows
+	// is the set of selected view rows (Ctrl toggles, Shift selects a
+	// range from anchorRow); selectedRow/selectedID remain the primary
+	// (most recently clicked) row for details / context menu.
+	selectedID      int64
+	selectedRow     int
+	hasSelection    bool
+	selectedRows    map[int]bool
+	anchorRow       int
+	pendingModifiers fyne.KeyModifier
 
 	// M3 details pane (see details.go).
 	detailGen        atomic.Int64 // generation; stale detail fetches are discarded
@@ -200,14 +205,17 @@ type controller struct {
 
 func newController(a fyne.App, w fyne.Window) *controller {
 	c := &controller{
-		app:         a,
-		window:      w,
-		store:       model.NewStore(),
-		trigger:     make(chan struct{}, 1),
-		stop:        make(chan struct{}),
-		resume:      make(chan struct{}, 1),
-		isMobile:    isMobileDevice(),
-		mobileCards: make(map[fyne.CanvasObject]*mobileCard),
+		app:            a,
+		window:         w,
+		store:          model.NewStore(),
+		trigger:        make(chan struct{}, 1),
+		stop:           make(chan struct{}),
+		resume:         make(chan struct{}, 1),
+		isMobile:       isMobileDevice(),
+		mobileCards:    make(map[fyne.CanvasObject]*mobileCard),
+		selectedRows:   make(map[int]bool),
+		anchorRow:      -1,
+		selectedRow:    -1,
 	}
 	c.loadSettings()
 	return c
@@ -464,7 +472,7 @@ func (c *controller) buildTable() *widget.Table {
 			}
 			cell.text.Text = truncateToWidth(defs[id.Col].cellText(t), c.columnWidthFor(defs[id.Col])-8)
 			cell.text.Refresh()
-			if c.hasSelection && id.Row == c.selectedRow {
+			if c.selectedRows[id.Row] {
 				cell.bg.FillColor = selectedRowColor()
 			} else {
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
@@ -510,17 +518,26 @@ func (c *controller) buildTable() *widget.Table {
 	}
 	table.SetRowHeight(-1, float32(c.rowHeight))
 	table.OnSelected = func(id widget.TableCellID) {
+		if c.selectedRows == nil {
+			c.selectedRows = make(map[int]bool)
+		}
+		modifiers := c.pendingModifiers
+		c.pendingModifiers = 0
+		c.anchorRow = applyMultiSelect(c.selectedRows, c.anchorRow, id.Row, modifiers)
 		c.selectedRow = id.Row
+		c.hasSelection = len(c.selectedRows) > 0
 		if t, ok := c.store.TorrentAt(id.Row); ok {
 			c.selectedID = t.ID
-			c.hasSelection = true
 			c.updateSelectionButtons()
 			table.Refresh()
 			c.loadDetails(t.ID)
 		}
 	}
 	table.OnUnselected = func(id widget.TableCellID) {
-		if id.Row == c.selectedRow {
+		if c.selectedRows != nil {
+			delete(c.selectedRows, id.Row)
+		}
+		if len(c.selectedRows) == 0 {
 			c.hasSelection = false
 			c.updateSelectionButtons()
 			c.detailGen.Add(1) // discard in-flight detail fetches
@@ -563,15 +580,50 @@ func (c *controller) currentClient() *rpc.Client {
 	return c.client
 }
 
-// runTorrentAction runs fn for the selected torrent in a goroutine,
-// then reports the result and requests a refresh.
+// runTorrentAction runs fn for every selected torrent (via
+// store.TorrentAt for each selected row) in a goroutine, then reports
+// the first error / the count and requests a refresh. With a single
+// selection it delegates to runTorrentActionByID to keep the
+// single-name status message.
 func (c *controller) runTorrentAction(action string, fn func(*rpc.Client, int64) error) {
-	t, ok := c.selectedTorrent()
-	if !ok {
-		dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
+	ids := c.selectedTorrentIDs()
+	if len(ids) == 0 {
+		t, ok := c.selectedTorrent()
+		if !ok {
+			dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
+			return
+		}
+		c.runTorrentActionByID(action, t.ID, t.Name, fn)
 		return
 	}
-	c.runTorrentActionByID(action, t.ID, t.Name, fn)
+	if len(ids) == 1 {
+		if t, ok := c.selectedTorrent(); ok {
+			c.runTorrentActionByID(action, t.ID, t.Name, fn)
+			return
+		}
+	}
+	go func() {
+		var firstErr error
+		succeeded := 0
+		for _, id := range ids {
+			if err := fn(c.currentClient(), id); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+			} else {
+				succeeded++
+			}
+		}
+		fyne.Do(func() {
+			if firstErr != nil {
+				c.statusLabel.SetText(fmt.Sprintf("%s failed: %v", action, firstErr))
+				dialog.ShowError(firstErr, c.window)
+			} else {
+				c.statusLabel.SetText(fmt.Sprintf("%s: %d torrents", action, succeeded))
+			}
+			c.requestRefresh()
+		})
+	}()
 }
 
 // runTorrentActionByID runs fn for one torrent id (used by both desktop
@@ -628,12 +680,52 @@ func (c *controller) verifySelected() {
 }
 
 func (c *controller) removeSelected() {
-	t, ok := c.selectedTorrent()
-	if !ok {
-		dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
+	ids := c.selectedTorrentIDs()
+	if len(ids) == 0 {
+		t, ok := c.selectedTorrent()
+		if !ok {
+			dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
+			return
+		}
+		c.removeByID(t.ID, t.Name)
 		return
 	}
-	c.removeByID(t.ID, t.Name)
+	if len(ids) == 1 {
+		if t, ok := c.selectedTorrent(); ok {
+			c.removeByID(t.ID, t.Name)
+			return
+		}
+	}
+	c.removeByIDs(ids)
+}
+
+// removeByIDs asks for confirmation, then removes all given torrents
+// in a single RPC call.
+func (c *controller) removeByIDs(ids []int64) {
+	deleteCheck := widget.NewCheck(i18n.T(i18n.KeyLabelDeleteLocalData), nil)
+	content := container.NewVBox(
+		widget.NewLabel(fmt.Sprintf("%s %d torrents?", i18n.T(i18n.KeyRemove), len(ids))),
+		widget.NewLabel(i18n.T(i18n.KeyLabelRemoveConfirmText)),
+		deleteCheck,
+	)
+	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogRemoveConfirm), i18n.T(i18n.KeyRemove), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
+		if !confirmed {
+			return
+		}
+		deleteLocal := deleteCheck.Checked
+		go func() {
+			err := c.currentClient().TorrentRemove(ids, deleteLocal)
+			fyne.Do(func() {
+				if err != nil {
+					c.statusLabel.SetText(fmt.Sprintf("Remove failed: %v", err))
+					dialog.ShowError(err, c.window)
+				} else {
+					c.statusLabel.SetText(fmt.Sprintf("Removed %d torrents", len(ids)))
+				}
+				c.requestRefresh()
+			})
+		}()
+	}, c.window).Show()
 }
 
 // removeByID asks for confirmation, then removes one torrent.

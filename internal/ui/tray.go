@@ -70,7 +70,9 @@ func (c *controller) quitFromTray() {
 	go func() {
 		time.Sleep(80 * time.Millisecond)
 		if c.app != nil {
-			c.app.Quit()
+			// Quit must run on the Fyne UI thread; the goroutine
+			// is not the UI thread, so go through fyne.Do.
+			fyne.Do(func() { c.app.Quit() })
 		}
 	}()
 }

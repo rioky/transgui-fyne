@@ -383,19 +383,15 @@ func (c *controller) rebuildTable() {
 	if c.isMobile || c.tableHolder == nil {
 		return
 	}
+	// Selection rows refer to the old table's view order; drop them
+	// before building the replacement so stale rows never highlight
+	// a different torrent.
+	c.clearMultiSelection()
 	newTable := c.buildTable()
 	c.table = newTable
 	c.tableHolder.RemoveAll()
 	c.tableHolder.Add(makeTableWithOverlayForRowHeight(c, newTable))
 	c.tableHolder.Refresh()
 	c.refreshSortOptions()
-	if c.hasSelection {
-		for row, t := range c.store.View() {
-			if t.ID == c.selectedID {
-				newTable.Select(widget.TableCellID{Row: row, Col: 0})
-				break
-			}
-		}
-	}
 	c.updateSelectionButtons()
 }

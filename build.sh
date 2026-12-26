@@ -27,10 +27,41 @@ if [ "${1:-}" = "--android" ] || [ "${1:-}" = "--all" ]; then
 		echo "fyne CLI not found (go install fyne.io/tools/cmd/fyne@latest) -- skipping APK"
 		exit 0
 	fi
-	if [ -z "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ] || [ -z "${ANDROID_NDK_HOME:-}" ]; then
-		echo "ANDROID_HOME/ANDROID_NDK_HOME not set -- skipping APK"
+	if [ -z "${ANDROID_HOME:-}" ] && [ -z "${ANDROID_SDK_ROOT:-}" ]; then
+		for candidate in "$HOME/Android/Sdk" "$HOME/Library/Android/sdk"; do
+			if [ -d "$candidate" ]; then
+				ANDROID_HOME="$candidate"
+				echo "Detected Android SDK at $ANDROID_HOME (auto-detected)"
+				break
+			fi
+		done
+	fi
+	if [ -z "${ANDROID_HOME:-}" ] && [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+		ANDROID_HOME="$ANDROID_SDK_ROOT"
+	fi
+	if [ -z "${ANDROID_HOME:-}" ]; then
+		echo "ANDROID_HOME not set -- skipping APK (set ANDROID_HOME to the Android SDK directory)"
 		exit 0
 	fi
+	if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then
+		# Pick the highest NDK version directory.
+		for candidate in "$ANDROID_HOME"/ndk/*; do
+			[ -d "$candidate" ] || continue
+			name=$(basename "$candidate")
+			if [ -z "${NDK_BEST:-}" ] || [ "$name" \> "${NDK_BEST}" ]; then
+				NDK_BEST="$name"
+			fi
+		done
+		if [ -n "${NDK_BEST:-}" ]; then
+			ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_BEST"
+		fi
+	fi
+	if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+		echo "ANDROID_NDK_HOME not set -- skipping APK (set ANDROID_NDK_HOME to an NDK directory under \$ANDROID_HOME/ndk)"
+		exit 0
+	fi
+	export ANDROID_HOME ANDROID_NDK_HOME
+	echo "Android SDK: $ANDROID_HOME NDK: $ANDROID_NDK_HOME"
 	echo "==> fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png"
 	# fyne package produces transgui-fyne.apk in the repo root.
 	# Use -os android/arm64 for a single-architecture APK.

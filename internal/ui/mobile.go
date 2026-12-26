@@ -64,6 +64,7 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 
 	c.mobileFilterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
 		c.store.SetFilter(filterForOption(s))
+		c.clearMultiSelection()
 		if c.mobileList != nil {
 			c.mobileList.Refresh()
 		}
@@ -82,6 +83,7 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
 	search.OnChanged = func(s string) {
 		c.store.SetQuery(s)
+		c.clearMultiSelection()
 		if c.mobileList != nil {
 			c.mobileList.Refresh()
 		}
