@@ -117,11 +117,19 @@ func (c *Client) FreeSpace(path string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	// Transmission 4.1.4 (rpc 19) returns {"path":..., "size-bytes":
+	// ..., "total_size": ...} for free-space, not the legacy
+	// "free-space" field. Prefer "size-bytes" and fall back to
+	// "free-space" for older daemons.
 	var resp struct {
+		SizeBytes int64 `json:"size-bytes"`
 		FreeSpace int64 `json:"free-space"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return 0, fmt.Errorf("free-space: decode response: %w", err)
+	}
+	if resp.SizeBytes != 0 {
+		return resp.SizeBytes, nil
 	}
 	return resp.FreeSpace, nil
 }

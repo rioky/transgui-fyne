@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"image/color"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
@@ -61,8 +63,8 @@ func headerHeightForRowHeight(rowHeight int) int {
 
 // headerCell is a built-in Table header cell (CreateHeader template).
 // It is a container of two sub-widgets: a sort button (Tappable,
-// default/pointer cursor) occupying the cell except for the right edge,
-// and a 10px grip (Draggable, HResize cursor) on the right edge. Only
+// default cursor) occupying the cell except for the right edge,
+// and a 6px grip (Draggable, HResize cursor) on the right edge. Only
 // the grip drags; only the button sorts. The cell is pooled by
 // widget.Table: UpdateHeader calls setHeader before each display, so
 // the stored colID/colIndex/text always match the column currently
@@ -109,7 +111,9 @@ type headerCellRenderer struct {
 }
 
 func (r *headerCellRenderer) Layout(size fyne.Size) {
-	gripW := float32(10)
+	// Grip is exactly 6px: the HResize cursor zone and the drag zone
+	// are the same 6px, with the 2px visible line centred in it.
+	gripW := float32(6)
 	if size.Width < gripW {
 		gripW = size.Width
 	}
@@ -153,8 +157,8 @@ func (r *headerCellRenderer) Objects() []fyne.CanvasObject {
 
 // headerSortButton is the sortable part of a header cell. It is
 // Tappable (sort on primary click) and SecondaryTappable (right-click
-// opens the Columns dialog). Its cursor is the default/pointer cursor
-// (no Cursorable implementation, so Fyne uses the default).
+// opens the Columns dialog). Its cursor is explicitly the default
+// arrow cursor, so the HResize cursor only appears over the 6px grip.
 type headerSortButton struct {
 	widget.BaseWidget
 
@@ -169,6 +173,7 @@ type headerSortButton struct {
 var (
 	_ fyne.Tappable          = (*headerSortButton)(nil)
 	_ fyne.SecondaryTappable = (*headerSortButton)(nil)
+	_ desktop.Cursorable     = (*headerSortButton)(nil)
 )
 
 func (b *headerSortButton) set(colID string, colIndex int, text string, sortable bool) {
@@ -197,30 +202,81 @@ func (b *headerSortButton) TappedSecondary(*fyne.PointEvent) {
 	}
 }
 
+func (b *headerSortButton) Cursor() desktop.Cursor {
+	return desktop.DefaultCursor
+}
+
+// headerTextSize returns the theme text size for header labels,
+// falling back to 14px when no app/theme is available.
+func headerTextSize() float32 {
+	if fyne.CurrentApp() != nil {
+		if s := theme.Size(theme.SizeNameText); s > 0 {
+			return s
+		}
+	}
+	return 14
+}
+
+// headerTextColor returns the theme foreground colour, falling back
+// to black when no app/theme is available.
+func headerTextColor() color.Color {
+	if fyne.CurrentApp() != nil {
+		return fyne.CurrentApp().Settings().Theme().Color(
+			theme.ColorNameForeground, fyne.CurrentApp().Settings().ThemeVariant())
+	}
+	return color.Black
+}
+
+// headerTextHeight returns the rendered height of t, falling back to
+// its TextSize if measuring panics (e.g. no driver in tests).
+func headerTextHeight(t *canvas.Text) (h float32) {
+	defer func() {
+		if recover() != nil {
+			h = t.TextSize
+		}
+	}()
+	return t.MinSize().Height
+}
+
 func (b *headerSortButton) CreateRenderer() fyne.WidgetRenderer {
-	label := widget.NewLabel("")
-	label.Truncation = fyne.TextTruncateEllipsis
-	label.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
-	return &headerSortButtonRenderer{btn: b, label: label}
+	txt := canvas.NewText("", headerTextColor())
+	txt.TextSize = headerTextSize()
+	txt.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
+	txt.Alignment = fyne.TextAlignLeading
+	return &headerSortButtonRenderer{btn: b, text: txt}
 }
 
 type headerSortButtonRenderer struct {
-	btn   *headerSortButton
-	label *widget.Label
+	btn  *headerSortButton
+	text *canvas.Text
 }
 
 func (r *headerSortButtonRenderer) Layout(size fyne.Size) {
-	// Center the label vertically in the cell, clamping its height to
-	// the cell height so it does not clip at small row heights.
-	labelH := r.label.MinSize().Height
-	if labelH > size.Height {
-		labelH = size.Height
+	if r.text == nil {
+		return
 	}
-	if labelH < 0 {
-		labelH = 0
+	const pad = float32(4)
+	// Centre the text vertically exactly: canvas.Text draws from the
+	// top of its bounds, so size the text to its rendered height and
+	// offset it by (size.Height-textH)/2. Left-aligned with 4px
+	// padding, width size.Width-4.
+	textH := headerTextHeight(r.text)
+	if textH > size.Height {
+		textH = size.Height
 	}
-	r.label.Resize(fyne.NewSize(size.Width, labelH))
-	r.label.Move(fyne.NewPos(0, (size.Height-labelH)/2))
+	if textH < 0 {
+		textH = 0
+	}
+	width := size.Width - pad
+	if width < 0 {
+		width = 0
+	}
+	y := (size.Height - textH) / 2
+	if y < 0 {
+		y = 0
+	}
+	r.text.Resize(fyne.NewSize(width, textH))
+	r.text.Move(fyne.NewPos(pad, y))
 }
 
 func (r *headerSortButtonRenderer) MinSize() fyne.Size {
@@ -232,18 +288,26 @@ func (r *headerSortButtonRenderer) Paint(size fyne.Size) {}
 func (r *headerSortButtonRenderer) Destroy() {}
 
 func (r *headerSortButtonRenderer) Refresh() {
-	if r.label.Text != r.btn.text {
-		r.label.SetText(r.btn.text)
+	if r.text == nil {
+		return
 	}
-	r.label.Refresh()
+	if r.text.Text != r.btn.text {
+		r.text.Text = r.btn.text
+	}
+	r.text.TextSize = headerTextSize()
+	r.text.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
+	r.text.Color = headerTextColor()
+	r.text.Refresh()
 }
 
 func (r *headerSortButtonRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.label}
+	return []fyne.CanvasObject{r.text}
 }
 
-// headerGrip is the 10px right-edge handle of a header cell. It is
-// Draggable (resize on drag) and reports an HResize cursor.
+// headerGrip is the 6px right-edge handle of a header cell. It is
+// Draggable (resize on drag) and reports an HResize cursor. The
+// visible 2px line is centred in the 6px grip, so cursor zone ==
+// drag zone.
 type headerGrip struct {
 	widget.BaseWidget
 
@@ -321,7 +385,7 @@ func (r *headerGripRenderer) Layout(size fyne.Size) {
 }
 
 func (r *headerGripRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(10, 20)
+	return fyne.NewSize(6, 20)
 }
 
 func (r *headerGripRenderer) Paint(size fyne.Size) {}

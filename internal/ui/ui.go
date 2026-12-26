@@ -68,6 +68,12 @@ func defaultIntervalForDevice() int {
 	return defaultInterval
 }
 
+// defaultShowFilters reports the first-run value for ui.showFilters:
+// visible on desktop, hidden on mobile. A saved pref overrides it.
+func defaultShowFilters(isMobile bool) bool {
+	return !isMobile
+}
+
 // Run creates the Fyne app and window and blocks until it quits.
 // Desktop gets the 1200x800 table UI (ui.go); mobile gets the full-screen
 // card list (mobile.go) with no fixed size and no tray.
@@ -259,7 +265,7 @@ func (c *controller) loadSettings() {
 	if !isAllowedRowHeight(c.rowHeight) {
 		c.rowHeight = 32
 	}
-	c.showFilters = p.BoolWithFallback(prefShowFilters, !c.isMobile)
+	c.showFilters = p.BoolWithFallback(prefShowFilters, defaultShowFilters(c.isMobile))
 }
 
 // applyProfile reloads the RPC client for prof and requests a refresh.
@@ -457,7 +463,7 @@ func (c *controller) buildTable() *widget.Table {
 		},
 	)
 	// M9/M10: built-in sticky header row. Header cells are headerCell
-	// containers: a sort button plus a 10px HResize grip for resizing.
+	// containers: a sort button plus a 6px HResize grip for resizing.
 	table.ShowHeaderRow = true
 	table.ShowHeaderColumn = false
 	table.CreateHeader = func() fyne.CanvasObject { return newHeaderCell(c) }

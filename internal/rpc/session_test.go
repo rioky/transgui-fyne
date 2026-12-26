@@ -24,7 +24,9 @@ func TestSessionSetAndFreeSpace(t *testing.T) {
 			if req.Arguments["path"] != "/home/user/Downloads" {
 				t.Errorf("free-space path = %v", req.Arguments["path"])
 			}
-			_, _ = w.Write([]byte(`{"arguments":{"free-space":123456},"result":"success"}`))
+			// Transmission 4.1.4 form: size-bytes (live value for
+			// /home/user/Downloads was 100740132864).
+			_, _ = w.Write([]byte(`{"arguments":{"path":"/home/user/Downloads","size-bytes":100740132864,"total_size":200000000000},"result":"success"}`))
 		default:
 			t.Errorf("unexpected method %q", req.Method)
 			_, _ = w.Write([]byte(`{"arguments":{},"result":"success"}`))
@@ -43,14 +45,46 @@ func TestSessionSetAndFreeSpace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FreeSpace: %v", err)
 	}
-	if free != 123456 {
-		t.Fatalf("free = %d, want 123456", free)
+	if free != 100740132864 {
+		t.Fatalf("free = %d, want 100740132864 (size-bytes)", free)
 	}
 	if _, err := c.FreeSpace(""); err == nil {
 		t.Fatal("FreeSpace empty should error")
 	}
 	if err := c.SessionSet(nil); err == nil {
 		t.Fatal("SessionSet empty should error")
+	}
+}
+
+func TestFreeSpaceFallbackLegacy(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"arguments":{"free-space":98765},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+	c := NewClient(srv.URL, "", "")
+	free, err := c.FreeSpace("/home/user/Downloads")
+	if err != nil {
+		t.Fatalf("FreeSpace: %v", err)
+	}
+	if free != 98765 {
+		t.Fatalf("free = %d, want 98765 (legacy free-space fallback)", free)
+	}
+}
+
+func TestFreeSpaceSizeBytesPreferred(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"arguments":{"size-bytes":111,"free-space":222},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+	c := NewClient(srv.URL, "", "")
+	free, err := c.FreeSpace("/home/user/Downloads")
+	if err != nil {
+		t.Fatalf("FreeSpace: %v", err)
+	}
+	if free != 111 {
+		t.Fatalf("free = %d, want 111 (size-bytes preferred over free-space)", free)
 	}
 }
 

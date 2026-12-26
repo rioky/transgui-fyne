@@ -63,6 +63,7 @@ type tableContextOverlay struct {
 var (
 	_ desktop.Mouseable = (*tableContextOverlay)(nil)
 	_ desktop.Hoverable = (*tableContextOverlay)(nil)
+	_ fyne.Tappable     = (*tableContextOverlay)(nil)
 )
 
 // makeTableWithOverlayForRowHeight builds the table+overlay container:
@@ -76,9 +77,26 @@ func makeTableWithOverlayForRowHeight(ctrl *controller, table *widget.Table) fyn
 }
 
 func (o *tableContextOverlay) adjust(e *desktop.MouseEvent) desktop.MouseEvent {
+	// Event Position is relative to the overlay (which starts below the
+	// header), so add the header height to get table-relative
+	// coordinates.
 	adj := *e
-	adj.Position.Y -= o.headerHeight
+	adj.Position.Y += o.headerHeight
 	return adj
+}
+
+// Tapped forwards a tap to the table, converting the overlay-relative
+// Y to table-relative (Position.Y += headerHeight) so Table.Tapped
+// selects the row. Without this, the overlay covering the rows would
+// swallow taps and selection would never fire. AbsolutePosition is
+// left unchanged.
+func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
+	if o.table == nil {
+		return
+	}
+	adj := *e
+	adj.Position.Y += o.headerHeight
+	o.table.Tapped(&adj)
 }
 
 func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {

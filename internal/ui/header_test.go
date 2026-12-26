@@ -43,9 +43,63 @@ func TestHeaderCellCursor(t *testing.T) {
 	if got := h.grip.Cursor(); got != desktop.HResizeCursor {
 		t.Fatalf("grip Cursor = %v, want HResizeCursor", got)
 	}
-	// Sort button must not report HResize: it has no Cursorable.
-	if _, ok := interface{}(h.sortButton).(desktop.Cursorable); ok {
-		t.Fatal("sort button should not be Cursorable")
+	// Sort button reports the explicit default cursor, so HResize
+	// only appears over the 6px grip.
+	if _, ok := interface{}(h.sortButton).(desktop.Cursorable); !ok {
+		t.Fatal("sort button should be Cursorable")
+	}
+	if got := h.sortButton.Cursor(); got != desktop.DefaultCursor {
+		t.Fatalf("sort button Cursor = %v, want DefaultCursor", got)
+	}
+}
+
+func TestHeaderGripWidthSix(t *testing.T) {
+	h := newHeaderCell(nil)
+	r := &headerCellRenderer{cell: h}
+	r.Layout(fyne.NewSize(200, 32))
+	if got := h.grip.Size().Width; got != 6 {
+		t.Fatalf("grip width = %v, want 6", got)
+	}
+	if got := h.grip.Position().X; got != 194 {
+		t.Fatalf("grip X = %v, want 194", got)
+	}
+	if got := h.sortButton.Size().Width; got != 194 {
+		t.Fatalf("sort button width = %v, want 194", got)
+	}
+	gripR := &headerGripRenderer{}
+	if got := gripR.MinSize().Width; got != 6 {
+		t.Fatalf("grip MinSize width = %v, want 6", got)
+	}
+}
+
+func TestHeaderSortButtonTextCentred(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	c := &controller{app: app, columnWidths: map[string]int{}}
+	h := newHeaderCell(c)
+	h.setHeader(colIDName, 0, "Name", true)
+	r := h.sortButton.CreateRenderer().(*headerSortButtonRenderer)
+	r.Refresh()
+	if r.text.Text != "Name" {
+		t.Fatalf("text = %q, want Name", r.text.Text)
+	}
+	if !r.text.TextStyle.Bold || !r.text.TextStyle.Monospace {
+		t.Fatalf("text style = %+v, want bold+monospace", r.text.TextStyle)
+	}
+	if r.text.TextSize < 13 || r.text.TextSize > 14 {
+		t.Fatalf("text size = %v, want 13-14 (theme text size)", r.text.TextSize)
+	}
+	// Layout must centre the text vertically and pad it 4px left.
+	r.Layout(fyne.NewSize(200, 32))
+	if r.text.Position().X != 4 {
+		t.Fatalf("text X = %v, want 4", r.text.Position().X)
+	}
+	if got := r.text.Size().Width; got != 196 {
+		t.Fatalf("text width = %v, want 196", got)
+	}
+	textH := headerTextHeight(r.text)
+	if got := r.text.Position().Y; got != (32-textH)/2 {
+		t.Fatalf("text Y = %v, want %v (centred)", got, (32-textH)/2)
 	}
 }
 
