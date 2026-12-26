@@ -383,6 +383,18 @@ func (s *Store) View() []Torrent {
 	return out
 }
 
+// GetByID returns the stored torrent with the given id, or false if
+// absent. Used to compare a fresh poll against the previous snapshot
+// (e.g. completion detection) before ApplySnapshot overwrites it.
+func (s *Store) GetByID(id int64) (Torrent, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if t, ok := s.byID[id]; ok {
+		return *t, true
+	}
+	return Torrent{}, false
+}
+
 // TorrentAt returns the torrent at position i in the current view, or
 // false if out of range.
 func (s *Store) TorrentAt(i int) (Torrent, bool) {

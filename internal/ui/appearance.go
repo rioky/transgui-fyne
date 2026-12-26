@@ -5,6 +5,8 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"transgui-fyne/internal/i18n"
 )
 
 // Theme variant preference values.
@@ -36,21 +38,23 @@ func applyThemeVariant(a fyne.App, variant string) {
 // in fyne.Preferences and applied immediately; it is also restored on
 // startup in loadSettings.
 func (c *controller) showAppearance() {
-	themeSelect := widget.NewSelect([]string{"Dark", "Light"}, nil)
+	darkLabel := i18n.T(i18n.KeyLabelDark)
+	lightLabel := i18n.T(i18n.KeyLabelLight)
+	themeSelect := widget.NewSelect([]string{darkLabel, lightLabel}, nil)
 	if c.themeVariant == themeVariantLight {
-		themeSelect.SetSelected("Light")
+		themeSelect.SetSelected(lightLabel)
 	} else {
-		themeSelect.SetSelected("Dark")
+		themeSelect.SetSelected(darkLabel)
 	}
 	form := []*widget.FormItem{
-		widget.NewFormItem("Theme", themeSelect),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelTheme), themeSelect),
 	}
-	d := dialog.NewForm("Appearance", "Save", "Cancel", form, func(ok bool) {
+	d := dialog.NewForm(i18n.T(i18n.KeyDialogAppearance), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel), form, func(ok bool) {
 		if !ok {
 			return
 		}
 		variant := themeVariantDark
-		if themeSelect.Selected == "Light" {
+		if themeSelect.Selected == lightLabel {
 			variant = themeVariantLight
 		}
 		c.themeVariant = variant

@@ -57,8 +57,8 @@ func TestColumnDefsForVisible(t *testing.T) {
 	if len(defs) != 2 || defs[0].ID != colIDName || defs[1].ID != colIDSize {
 		t.Fatalf("defs = %v, want name+size", defs)
 	}
-	if defs[1].Title != "Size" {
-		t.Fatalf("size title = %q", defs[1].Title)
+	if defs[1].Title() != "Size" {
+		t.Fatalf("size title = %q", defs[1].Title())
 	}
 	// All defs have a cellText function that does not panic on a zero torrent.
 	for _, def := range allColumns {

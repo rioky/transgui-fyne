@@ -1,0 +1,510 @@
+// Package i18n provides a small English/Russian translation table for
+// user-visible strings. It is deliberately simple: a map[lang]map[key]string
+// with a T(key) helper that falls back to English, then to the key itself.
+// Only the strings listed in the key constants are translated; the rest
+// of the UI keeps hardcoded English (see README, M6 notes).
+package i18n
+
+import (
+	"strings"
+	"sync"
+)
+
+// Language codes.
+const (
+	LangEnglish = "en"
+	LangRussian = "ru"
+)
+
+// Translation keys. Use these constants instead of raw strings so a typo
+// is a compile error rather than a missing translation.
+const (
+	KeyStart              = "start"
+	KeyStop               = "stop"
+	KeyVerify             = "verify"
+	KeyRemove             = "remove"
+	KeyAddTorrent         = "add_torrent"
+	KeyRefreshNow         = "refresh_now"
+	KeyConnectionSettings = "connection_settings"
+	KeyColumns            = "columns"
+	KeyAppearance         = "appearance"
+	KeySettings           = "settings"
+	KeyAbout              = "about"
+	KeyShowWindow         = "show_window"
+	KeyQuit               = "quit"
+
+	KeyFilterAll         = "filter.all"
+	KeyFilterActive      = "filter.active"
+	KeyFilterDownloading = "filter.downloading"
+	KeyFilterCompleted   = "filter.completed"
+	KeyFilterStopped     = "filter.stopped"
+	KeyFilterError       = "filter.error"
+	KeyFilterWaiting     = "filter.waiting"
+
+	KeyStatusStopped      = "status.stopped"
+	KeyStatusCheckWait    = "status.check_wait"
+	KeyStatusChecking     = "status.checking"
+	KeyStatusDownloadWait = "status.download_wait"
+	KeyStatusDownloading  = "status.downloading"
+	KeyStatusSeedingWait  = "status.seeding_wait"
+	KeyStatusSeeding      = "status.seeding"
+	KeyStatusError        = "status.error"
+	KeyStatusUnknown      = "status.unknown"
+
+	KeyDialogConnectionSettings = "dialog.connection_settings"
+	KeyDialogAddTorrent         = "dialog.add_torrent"
+	KeyDialogRemoveConfirm      = "dialog.remove_confirm"
+	KeyDialogColumns            = "dialog.columns"
+	KeyDialogAppearance         = "dialog.appearance"
+	KeyDialogAbout              = "dialog.about"
+
+	KeyStatusConnected    = "status.connected"
+	KeyStatusDisconnected = "status.disconnected"
+
+	KeyTabGeneral  = "tab.general"
+	KeyTabPeers    = "tab.peers"
+	KeyTabFiles    = "tab.files"
+	KeyTabTrackers = "tab.trackers"
+
+	KeyLabelSort                   = "label.sort"
+	KeyLabelFilter                 = "label.filter"
+	KeyLabelLocation               = "label.location"
+	KeyLabelSearchPlaceholder      = "label.search_placeholder"
+	KeyLabelRefreshDetails         = "label.refresh_details"
+	KeyLabelDescending             = "label.descending"
+	KeyLabelLanguage               = "label.language"
+	KeyLabelLanguageRestartNote    = "label.language_restart_note"
+	KeyLabelDownloadComplete       = "label.download_complete"
+	KeyLabelNoTorrentSelected      = "label.no_torrent_selected"
+	KeyLabelNoTorrentSelectedError = "label.no_torrent_selected_error"
+	KeyLabelDeleteLocalData        = "label.delete_local_data"
+	KeyLabelCancel                 = "label.cancel"
+	KeyLabelSave                   = "label.save"
+	KeyLabelOK                     = "label.ok"
+	KeyLabelBack                   = "label.back"
+	KeyLabelPriority               = "label.priority"
+	KeyLabelTheme                  = "label.theme"
+	KeyLabelDark                   = "label.dark"
+	KeyLabelLight                  = "label.light"
+	KeyLabelRPCURL                 = "label.rpc_url"
+	KeyLabelUsername               = "label.username"
+	KeyLabelPassword               = "label.password"
+	KeyLabelRefreshInterval        = "label.refresh_interval"
+	KeyLabelAllLocations           = "label.all_locations"
+	KeyLabelUnknownLocation        = "label.unknown_location"
+	KeyLabelAddByMagnet            = "label.add_by_magnet"
+	KeyLabelChooseTorrentFile      = "label.choose_torrent_file"
+	KeyLabelNoFileSelected         = "label.no_file_selected"
+	KeyLabelAddMagnetPlaceholder   = "label.add_magnet_placeholder"
+	KeyLabelEnterMagnetOrFile      = "label.enter_magnet_or_file"
+	KeyLabelRemoveConfirmText      = "label.remove_confirm_text"
+	KeyLabelStarting               = "label.starting"
+	KeyLabelTorrentDetails         = "label.torrent_details"
+	KeyLabelFilesToggleHint        = "label.files_toggle_hint"
+	KeyLabelFilesToggleButton      = "label.files_toggle_button"
+	KeyLabelAboutText              = "label.about_text"
+
+	KeyColName       = "col.name"
+	KeyColStatus     = "col.status"
+	KeyColProgress   = "col.progress"
+	KeyColDown       = "col.down"
+	KeyColUp         = "col.up"
+	KeyColETA        = "col.eta"
+	KeyColSize       = "col.size"
+	KeyColSeedsPeers = "col.seeds_peers"
+
+	KeySortName      = "sort.name"
+	KeySortID        = "sort.id"
+	KeySortStatus    = "sort.status"
+	KeySortProgress  = "sort.progress"
+	KeySortDownSpeed = "sort.down_speed"
+	KeySortUpSpeed   = "sort.up_speed"
+	KeySortSize      = "sort.size"
+	KeySortETA       = "sort.eta"
+
+	KeyPriorityNormal = "priority.normal"
+	KeyPriorityHigh   = "priority.high"
+	KeyPriorityLow    = "priority.low"
+
+	KeyPeerAddress  = "peer.address"
+	KeyPeerPort     = "peer.port"
+	KeyPeerClient   = "peer.client"
+	KeyPeerProgress = "peer.progress"
+	KeyPeerDown     = "peer.down"
+	KeyPeerUp       = "peer.up"
+	KeyPeerFlags    = "peer.flags"
+	KeyPeerDU       = "peer.du"
+
+	KeyFilePath       = "file.path"
+	KeyFileSize       = "file.size"
+	KeyFileDownloaded = "file.downloaded"
+	KeyFilePriority   = "file.priority"
+	KeyFileWanted     = "file.wanted"
+
+	KeyTrackerAnnounce     = "tracker.announce"
+	KeyTrackerTier         = "tracker.tier"
+	KeyTrackerStatus       = "tracker.status"
+	KeyTrackerSeeders      = "tracker.seeders"
+	KeyTrackerLeechers     = "tracker.leechers"
+	KeyTrackerLastResult   = "tracker.last_result"
+	KeyTrackerNextAnnounce = "tracker.next_announce"
+)
+
+var translations = map[string]map[string]string{
+	LangEnglish: {
+		KeyStart:                       "Start",
+		KeyStop:                        "Stop",
+		KeyVerify:                      "Verify",
+		KeyRemove:                      "Remove",
+		KeyAddTorrent:                  "Add Torrent…",
+		KeyRefreshNow:                  "Refresh now",
+		KeyConnectionSettings:          "Connection settings…",
+		KeyColumns:                     "Columns…",
+		KeyAppearance:                  "Appearance…",
+		KeySettings:                    "Settings…",
+		KeyAbout:                       "About",
+		KeyShowWindow:                  "Show window",
+		KeyQuit:                        "Quit",
+		KeyFilterAll:                   "All",
+		KeyFilterActive:                "Active",
+		KeyFilterDownloading:           "Downloading",
+		KeyFilterCompleted:             "Completed",
+		KeyFilterStopped:               "Stopped",
+		KeyFilterError:                 "Error",
+		KeyFilterWaiting:               "Waiting",
+		KeyStatusStopped:               "stopped",
+		KeyStatusCheckWait:             "check_wait",
+		KeyStatusChecking:              "checking",
+		KeyStatusDownloadWait:          "download_wait",
+		KeyStatusDownloading:           "downloading",
+		KeyStatusSeedingWait:           "seeding_wait",
+		KeyStatusSeeding:               "seeding",
+		KeyStatusError:                 "error",
+		KeyStatusUnknown:               "unknown",
+		KeyDialogConnectionSettings:    "Connection settings",
+		KeyDialogAddTorrent:            "Add Torrent",
+		KeyDialogRemoveConfirm:         "Remove torrent",
+		KeyDialogColumns:               "Columns",
+		KeyDialogAppearance:            "Appearance",
+		KeyDialogAbout:                 "About",
+		KeyStatusConnected:             "Connected — %d torrents (%d new, %d updated, %d removed)",
+		KeyStatusDisconnected:          "Disconnected: %v",
+		KeyTabGeneral:                  "General",
+		KeyTabPeers:                    "Peers",
+		KeyTabFiles:                    "Files",
+		KeyTabTrackers:                 "Trackers",
+		KeyLabelSort:                   "Sort",
+		KeyLabelFilter:                 "Filter",
+		KeyLabelLocation:               "Location",
+		KeyLabelSearchPlaceholder:      "Search by name…",
+		KeyLabelRefreshDetails:         "Refresh details",
+		KeyLabelDescending:             "Descending",
+		KeyLabelLanguage:               "Language",
+		KeyLabelLanguageRestartNote:    "Language change takes effect on next start.",
+		KeyLabelDownloadComplete:       "Download complete",
+		KeyLabelNoTorrentSelected:      "No torrent selected.",
+		KeyLabelNoTorrentSelectedError: "no torrent selected",
+		KeyLabelDeleteLocalData:        "Delete local data",
+		KeyLabelCancel:                 "Cancel",
+		KeyLabelSave:                   "Save",
+		KeyLabelOK:                     "OK",
+		KeyLabelBack:                   "Back",
+		KeyLabelPriority:               "Priority",
+		KeyLabelTheme:                  "Theme",
+		KeyLabelDark:                   "Dark",
+		KeyLabelLight:                  "Light",
+		KeyLabelRPCURL:                 "RPC URL",
+		KeyLabelUsername:               "Username",
+		KeyLabelPassword:               "Password",
+		KeyLabelRefreshInterval:        "Refresh interval (seconds)",
+		KeyLabelAllLocations:           "All locations",
+		KeyLabelUnknownLocation:        "Unknown",
+		KeyLabelAddByMagnet:            "Add by magnet URL or by .torrent file (magnet takes precedence if both are set).",
+		KeyLabelChooseTorrentFile:      "Choose .torrent file…",
+		KeyLabelNoFileSelected:         "No .torrent file selected.",
+		KeyLabelAddMagnetPlaceholder:   "magnet:?xt=urn:btih:…",
+		KeyLabelEnterMagnetOrFile:      "enter a magnet URL or choose a .torrent file",
+		KeyLabelRemoveConfirmText:      "This removes the torrent from the daemon. Uncheck to keep the local files.",
+		KeyLabelStarting:               "Starting…",
+		KeyLabelTorrentDetails:         "Torrent details",
+		KeyLabelFilesToggleHint:        "Select a file, then toggle its wanted flag:",
+		KeyLabelFilesToggleButton:      "Toggle wanted (selected file)",
+		KeyLabelAboutText:              "Transmission Remote GUI (Fyne) %s — Go + Fyne rewrite of Transmission Remote GUI 5.18.0.",
+		KeyColName:                     "Name",
+		KeyColStatus:                   "Status",
+		KeyColProgress:                 "Progress",
+		KeyColDown:                     "Down",
+		KeyColUp:                       "Up",
+		KeyColETA:                      "ETA",
+		KeyColSize:                     "Size",
+		KeyColSeedsPeers:               "Seeds/Peers",
+		KeySortName:                    "Name",
+		KeySortID:                      "ID",
+		KeySortStatus:                  "Status",
+		KeySortProgress:                "Progress",
+		KeySortDownSpeed:               "Down speed",
+		KeySortUpSpeed:                 "Up speed",
+		KeySortSize:                    "Size",
+		KeySortETA:                     "ETA",
+		KeyPriorityNormal:              "Normal",
+		KeyPriorityHigh:                "High",
+		KeyPriorityLow:                 "Low",
+		KeyPeerAddress:                 "Address",
+		KeyPeerPort:                    "Port",
+		KeyPeerClient:                  "Client",
+		KeyPeerProgress:                "Progress",
+		KeyPeerDown:                    "Down",
+		KeyPeerUp:                      "Up",
+		KeyPeerFlags:                   "Flags",
+		KeyPeerDU:                      "D/U",
+		KeyFilePath:                    "Path",
+		KeyFileSize:                    "Size",
+		KeyFileDownloaded:              "Downloaded",
+		KeyFilePriority:                "Priority",
+		KeyFileWanted:                  "Wanted",
+		KeyTrackerAnnounce:             "Announce URL",
+		KeyTrackerTier:                 "Tier",
+		KeyTrackerStatus:               "Status",
+		KeyTrackerSeeders:              "Seeders",
+		KeyTrackerLeechers:             "Leechers",
+		KeyTrackerLastResult:           "Last result",
+		KeyTrackerNextAnnounce:         "Next announce",
+	},
+	LangRussian: {
+		KeyStart:                       "Старт",
+		KeyStop:                        "Останов",
+		KeyVerify:                      "Проверка",
+		KeyRemove:                      "Удалить",
+		KeyAddTorrent:                  "Добавить торрент…",
+		KeyRefreshNow:                  "Обновить сейчас",
+		KeyConnectionSettings:          "Настройки соединения…",
+		KeyColumns:                     "Колонки…",
+		KeyAppearance:                  "Внешний вид…",
+		KeySettings:                    "Настройки…",
+		KeyAbout:                       "О программе",
+		KeyShowWindow:                  "Показать окно",
+		KeyQuit:                        "Выход",
+		KeyFilterAll:                   "Все",
+		KeyFilterActive:                "Активные",
+		KeyFilterDownloading:           "Загружаются",
+		KeyFilterCompleted:             "Завершённые",
+		KeyFilterStopped:               "Остановленные",
+		KeyFilterError:                 "Ошибки",
+		KeyFilterWaiting:               "Ожидают",
+		KeyStatusStopped:               "остановлен",
+		KeyStatusCheckWait:             "ожидание проверки",
+		KeyStatusChecking:              "проверка",
+		KeyStatusDownloadWait:          "ожидание загрузки",
+		KeyStatusDownloading:           "загрузка",
+		KeyStatusSeedingWait:           "ожидание раздачи",
+		KeyStatusSeeding:               "раздача",
+		KeyStatusError:                 "ошибка",
+		KeyStatusUnknown:               "неизвестно",
+		KeyDialogConnectionSettings:    "Настройки соединения",
+		KeyDialogAddTorrent:            "Добавить торрент",
+		KeyDialogRemoveConfirm:         "Удалить торрент",
+		KeyDialogColumns:               "Колонки",
+		KeyDialogAppearance:            "Внешний вид",
+		KeyDialogAbout:                 "О программе",
+		KeyStatusConnected:             "Подключено — %d торрентов (%d новых, %d обновлённых, %d удалённых)",
+		KeyStatusDisconnected:          "Отключено: %v",
+		KeyTabGeneral:                  "Общее",
+		KeyTabPeers:                    "Пиры",
+		KeyTabFiles:                    "Файлы",
+		KeyTabTrackers:                 "Трекеры",
+		KeyLabelSort:                   "Сортировка",
+		KeyLabelFilter:                 "Фильтр",
+		KeyLabelLocation:               "Расположение",
+		KeyLabelSearchPlaceholder:      "Поиск по имени…",
+		KeyLabelRefreshDetails:         "Обновить детали",
+		KeyLabelDescending:             "По убыванию",
+		KeyLabelLanguage:               "Язык",
+		KeyLabelLanguageRestartNote:    "Изменение языка вступит в силу после перезапуска.",
+		KeyLabelDownloadComplete:       "Загрузка завершена",
+		KeyLabelNoTorrentSelected:      "Торрент не выбран.",
+		KeyLabelNoTorrentSelectedError: "торрент не выбран",
+		KeyLabelDeleteLocalData:        "Удалить локальные данные",
+		KeyLabelCancel:                 "Отмена",
+		KeyLabelSave:                   "Сохранить",
+		KeyLabelOK:                     "OK",
+		KeyLabelBack:                   "Назад",
+		KeyLabelPriority:               "Приоритет",
+		KeyLabelTheme:                  "Тема",
+		KeyLabelDark:                   "Тёмная",
+		KeyLabelLight:                  "Светлая",
+		KeyLabelRPCURL:                 "URL RPC",
+		KeyLabelUsername:               "Имя пользователя",
+		KeyLabelPassword:               "Пароль",
+		KeyLabelRefreshInterval:        "Интервал обновления (секунды)",
+		KeyLabelAllLocations:           "Все расположения",
+		KeyLabelUnknownLocation:        "Неизвестно",
+		KeyLabelAddByMagnet:            "Добавление по magnet-URL или по файлу .torrent (magnet имеет приоритет, если заданы оба).",
+		KeyLabelChooseTorrentFile:      "Выбрать файл .torrent…",
+		KeyLabelNoFileSelected:         "Файл .torrent не выбран.",
+		KeyLabelAddMagnetPlaceholder:   "magnet:?xt=urn:btih:…",
+		KeyLabelEnterMagnetOrFile:      "укажите magnet URL или выберите файл .torrent",
+		KeyLabelRemoveConfirmText:      "Торрент будет удалён из демона. Снимите отметку, чтобы сохранить локальные файлы.",
+		KeyLabelStarting:               "Запуск…",
+		KeyLabelTorrentDetails:         "Детали торрента",
+		KeyLabelFilesToggleHint:        "Выберите файл, затем переключите флаг желаемого:",
+		KeyLabelFilesToggleButton:      "Переключить желаемый (выбранный файл)",
+		KeyLabelAboutText:              "Transmission Remote GUI (Fyne) %s — переписанная на Go + Fyne версия Transmission Remote GUI 5.18.0.",
+		KeyColName:                     "Имя",
+		KeyColStatus:                   "Статус",
+		KeyColProgress:                 "Прогресс",
+		KeyColDown:                     "Загрузка",
+		KeyColUp:                       "Раздача",
+		KeyColETA:                      "ETA",
+		KeyColSize:                     "Размер",
+		KeyColSeedsPeers:               "Сиды/Пиры",
+		KeySortName:                    "Имя",
+		KeySortID:                      "ID",
+		KeySortStatus:                  "Статус",
+		KeySortProgress:                "Прогресс",
+		KeySortDownSpeed:               "Скорость загрузки",
+		KeySortUpSpeed:                 "Скорость отдачи",
+		KeySortSize:                    "Размер",
+		KeySortETA:                     "ETA",
+		KeyPriorityNormal:              "Обычный",
+		KeyPriorityHigh:                "Высокий",
+		KeyPriorityLow:                 "Низкий",
+		KeyPeerAddress:                 "Адрес",
+		KeyPeerPort:                    "Порт",
+		KeyPeerClient:                  "Клиент",
+		KeyPeerProgress:                "Прогресс",
+		KeyPeerDown:                    "Загрузка",
+		KeyPeerUp:                      "Отдача",
+		KeyPeerFlags:                   "Флаги",
+		KeyPeerDU:                      "D/U",
+		KeyFilePath:                    "Путь",
+		KeyFileSize:                    "Размер",
+		KeyFileDownloaded:              "Скачано",
+		KeyFilePriority:                "Приоритет",
+		KeyFileWanted:                  "Желаемый",
+		KeyTrackerAnnounce:             "URL трекера",
+		KeyTrackerTier:                 "Уровень",
+		KeyTrackerStatus:               "Статус",
+		KeyTrackerSeeders:              "Сиды",
+		KeyTrackerLeechers:             "Личеры",
+		KeyTrackerLastResult:           "Последний результат",
+		KeyTrackerNextAnnounce:         "Следующее объявление",
+	},
+}
+
+var (
+	currentMu sync.RWMutex
+	current   = LangEnglish
+)
+
+// Normalize returns a supported language code for lang: "ru" for any
+// Russian variant (ru, ru-RU, …), LangEnglish for everything else
+// (including empty / unknown).
+func Normalize(lang string) string {
+	lang = strings.ToLower(strings.TrimSpace(lang))
+	if strings.HasPrefix(lang, "ru") {
+		return LangRussian
+	}
+	return LangEnglish
+}
+
+// IsSupported reports whether lang normalizes to a supported language.
+func IsSupported(lang string) bool {
+	switch Normalize(lang) {
+	case LangEnglish, LangRussian:
+		return true
+	default:
+		return false
+	}
+}
+
+// Supported returns the supported language codes in preference order.
+func Supported() []string {
+	return []string{LangEnglish, LangRussian}
+}
+
+// DisplayName returns a human-readable name for a language code, in its
+// own language ("English", "Русский").
+func DisplayName(lang string) string {
+	if Normalize(lang) == LangRussian {
+		return "Русский"
+	}
+	return "English"
+}
+
+// SetLanguage sets the current language used by T. It normalizes the
+// value, so unknown values become English.
+func SetLanguage(lang string) {
+	currentMu.Lock()
+	defer currentMu.Unlock()
+	current = Normalize(lang)
+}
+
+// Language returns the current language code.
+func Language() string {
+	currentMu.RLock()
+	defer currentMu.RUnlock()
+	return current
+}
+
+// Lookup returns the translation of key for lang, falling back to
+// English, then to the key itself.
+func Lookup(lang, key string) string {
+	if v, ok := translations[Normalize(lang)][key]; ok && v != "" {
+		return v
+	}
+	if v, ok := translations[LangEnglish][key]; ok && v != "" {
+		return v
+	}
+	return key
+}
+
+// T returns the translation of key in the current language.
+func T(key string) string {
+	return Lookup(Language(), key)
+}
+
+// FilterName returns the localized name for a model.Filter value.
+// The numeric mapping matches model.FilterAll=0, FilterActive=1,
+// FilterDownloading=2, FilterCompleted=3, FilterStopped=4,
+// FilterError=5, FilterWaiting=6.
+func FilterName(filter int) string {
+	switch filter {
+	case 1:
+		return T(KeyFilterActive)
+	case 2:
+		return T(KeyFilterDownloading)
+	case 3:
+		return T(KeyFilterCompleted)
+	case 4:
+		return T(KeyFilterStopped)
+	case 5:
+		return T(KeyFilterError)
+	case 6:
+		return T(KeyFilterWaiting)
+	default:
+		return T(KeyFilterAll)
+	}
+}
+
+// StatusName returns the localized name for a Transmission status code
+// (model.StatusStopped=0 … StatusSeeding=6).
+func StatusName(code int) string {
+	switch code {
+	case 0:
+		return T(KeyStatusStopped)
+	case 1:
+		return T(KeyStatusCheckWait)
+	case 2:
+		return T(KeyStatusChecking)
+	case 3:
+		return T(KeyStatusDownloadWait)
+	case 4:
+		return T(KeyStatusDownloading)
+	case 5:
+		return T(KeyStatusSeedingWait)
+	case 6:
+		return T(KeyStatusSeeding)
+	default:
+		return T(KeyStatusUnknown)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
 )
 
@@ -31,9 +32,9 @@ type mobileCard struct {
 // cardStatusText is the short status shown on a card.
 func cardStatusText(t model.Torrent) string {
 	if t.IsError() {
-		return "error"
+		return i18n.T(i18n.KeyStatusError)
 	}
-	return t.Status.String()
+	return i18n.StatusName(int(t.Status))
 }
 
 // cardInfoText is the one-line speeds/ETA/size summary shown under a
@@ -53,35 +54,34 @@ func cardProgress(t model.Torrent) float64 {
 }
 
 func (c *controller) buildMobile() fyne.CanvasObject {
-	c.statusLabel = widget.NewLabel("Starting…")
+	c.statusLabel = widget.NewLabel(i18n.T(i18n.KeyLabelStarting))
 
 	toolbar := container.NewHBox(
-		widget.NewButtonWithIcon("Add Torrent…", theme.ContentAddIcon(), c.showAddTorrent),
-		widget.NewButtonWithIcon("Refresh now", theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
-		widget.NewButton("Appearance…", c.showAppearance),
-		widget.NewButtonWithIcon("Settings…", theme.SettingsIcon(), c.showSettings),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyRefreshNow), theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
+		widget.NewButton(i18n.T(i18n.KeyAppearance), c.showAppearance),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeySettings), theme.SettingsIcon(), c.showSettings),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyAbout), theme.InfoIcon(), c.showAbout),
 	)
 
-	c.mobileFilterSelect = widget.NewSelect([]string{
-		"All", "Active", "Downloading", "Completed", "Stopped", "Error", "Waiting",
-	}, func(s string) {
+	c.mobileFilterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
 		c.store.SetFilter(filterForOption(s))
 		if c.mobileList != nil {
 			c.mobileList.Refresh()
 		}
 	})
-	c.mobileFilterSelect.SetSelected("All")
+	c.mobileFilterSelect.SetSelected(i18n.T(i18n.KeyFilterAll))
 
-	c.mobileLocationSelect = widget.NewSelect([]string{"All locations"}, func(s string) {
+	c.mobileLocationSelect = widget.NewSelect([]string{i18n.T(i18n.KeyLabelAllLocations)}, func(s string) {
 		c.store.SetLocation(locationFromOption(s))
 		if c.mobileList != nil {
 			c.mobileList.Refresh()
 		}
 	})
-	c.mobileLocationSelect.SetSelected("All locations")
+	c.mobileLocationSelect.SetSelected(i18n.T(i18n.KeyLabelAllLocations))
 
 	search := widget.NewEntry()
-	search.SetPlaceHolder("Search by name…")
+	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
 	search.OnChanged = func(s string) {
 		c.store.SetQuery(s)
 		if c.mobileList != nil {
@@ -134,9 +134,12 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	}
 	c.mobileList.HideSeparators = false
 
+	// Search is a lone VBox child (its own row, no fixed Resize), so
+	// it expands to full width and is not squeezed by the filter/
+	// location HBoxes above it.
 	controls := container.NewVBox(
-		container.NewHBox(widget.NewLabel("Filter:"), c.mobileFilterSelect),
-		container.NewHBox(widget.NewLabel("Location:"), c.mobileLocationSelect),
+		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.mobileFilterSelect),
+		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.mobileLocationSelect),
 		search,
 	)
 	// Border layout: toolbar + filter/search on top, status below,
@@ -226,7 +229,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	generalLabel.Wrapping = fyne.TextWrapWord
 
 	peerTable = widget.NewTable(
-		func() (int, int) { return len(detailPeers), len(peerHeaders) },
+		func() (int, int) { return len(detailPeers), len(peerHeaders()) },
 		func() fyne.CanvasObject { return widget.NewLabel("") },
 		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
 			if label, ok := obj.(*widget.Label); ok && cellID.Row >= 0 && cellID.Row < len(detailPeers) {
@@ -236,8 +239,8 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	)
 	peerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
 	peerTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(peerHeaders) {
-			label.SetText(peerHeaders[cellID.Col])
+		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(peerHeaders()) {
+			label.SetText(peerHeaders()[cellID.Col])
 		}
 	}
 	peerTable.SetColumnWidth(0, 140)
@@ -248,9 +251,9 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	fileTable = widget.NewTable(
 		func() (int, int) {
 			if detailFiles == nil {
-				return 0, len(fileHeaders)
+				return 0, len(fileHeaders())
 			}
-			return len(detailFiles.Files), len(fileHeaders)
+			return len(detailFiles.Files), len(fileHeaders())
 		},
 		func() fyne.CanvasObject { return widget.NewLabel("") },
 		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
@@ -261,8 +264,8 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	)
 	fileTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
 	fileTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(fileHeaders) {
-			label.SetText(fileHeaders[cellID.Col])
+		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(fileHeaders()) {
+			label.SetText(fileHeaders()[cellID.Col])
 		}
 	}
 	fileTable.SetColumnWidth(0, 400)
@@ -271,7 +274,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	fileTable.SetRowHeight(-1, 36)
 
 	trackerTable = widget.NewTable(
-		func() (int, int) { return len(detailTrackers), len(trackerHeaders) },
+		func() (int, int) { return len(detailTrackers), len(trackerHeaders()) },
 		func() fyne.CanvasObject { return widget.NewLabel("") },
 		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
 			if label, ok := obj.(*widget.Label); ok && cellID.Row >= 0 && cellID.Row < len(detailTrackers) {
@@ -281,8 +284,8 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	)
 	trackerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
 	trackerTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(trackerHeaders) {
-			label.SetText(trackerHeaders[cellID.Col])
+		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(trackerHeaders()) {
+			label.SetText(trackerHeaders()[cellID.Col])
 		}
 	}
 	trackerTable.SetColumnWidth(0, 300)
@@ -292,15 +295,15 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 
 	detailStatus = widget.NewLabel("")
 	tabs := container.NewAppTabs(
-		container.NewTabItem("General", container.NewVScroll(generalLabel)),
-		container.NewTabItem("Peers", peerTable),
-		container.NewTabItem("Files", fileTable),
-		container.NewTabItem("Trackers", trackerTable),
+		container.NewTabItem(i18n.T(i18n.KeyTabGeneral), container.NewVScroll(generalLabel)),
+		container.NewTabItem(i18n.T(i18n.KeyTabPeers), peerTable),
+		container.NewTabItem(i18n.T(i18n.KeyTabFiles), fileTable),
+		container.NewTabItem(i18n.T(i18n.KeyTabTrackers), trackerTable),
 	)
 	tabs.SetTabLocation(container.TabLocationTop)
 
 	header := container.NewHBox(
-		widget.NewButtonWithIcon("Back", theme.NavigateBackIcon(), func() {
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelBack), theme.NavigateBackIcon(), func() {
 			c.mobileDetailGen.Add(1) // discard in-flight detail fetches
 			if c.mobileRoot != nil {
 				c.window.SetContent(c.mobileRoot)
@@ -309,11 +312,11 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 		widget.NewLabel(truncate(name, 60)),
 	)
 	actions := container.NewHBox(
-		widget.NewButtonWithIcon("Start", theme.MediaPlayIcon(), func() { c.startByID(id, name) }),
-		widget.NewButtonWithIcon("Stop", theme.MediaStopIcon(), func() { c.stopByID(id, name) }),
-		widget.NewButtonWithIcon("Verify", theme.ViewRefreshIcon(), func() { c.verifyByID(id, name) }),
-		widget.NewButtonWithIcon("Remove", theme.DeleteIcon(), func() { c.removeByID(id, name) }),
-		widget.NewButtonWithIcon("Refresh details", theme.ViewRefreshIcon(), loadDetails),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), func() { c.startByID(id, name) }),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), func() { c.stopByID(id, name) }),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), func() { c.verifyByID(id, name) }),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyRemove), theme.DeleteIcon(), func() { c.removeByID(id, name) }),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelRefreshDetails), theme.ViewRefreshIcon(), loadDetails),
 	)
 	content := container.NewBorder(
 		container.NewVBox(header, actions, detailStatus),

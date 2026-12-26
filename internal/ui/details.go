@@ -10,15 +10,37 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
 )
 
-var peerHeaders = []string{"Address", "Port", "Client", "Progress", "Down", "Up", "Flags", "D/U"}
-var fileHeaders = []string{"Path", "Size", "Downloaded", "Priority", "Wanted"}
-var trackerHeaders = []string{"Announce URL", "Tier", "Status", "Seeders", "Leechers", "Last result", "Next announce"}
+// Header lists are functions so they resolve via i18n at build time.
+func peerHeaders() []string {
+	return []string{
+		i18n.T(i18n.KeyPeerAddress), i18n.T(i18n.KeyPeerPort),
+		i18n.T(i18n.KeyPeerClient), i18n.T(i18n.KeyPeerProgress),
+		i18n.T(i18n.KeyPeerDown), i18n.T(i18n.KeyPeerUp),
+		i18n.T(i18n.KeyPeerFlags), i18n.T(i18n.KeyPeerDU),
+	}
+}
+func fileHeaders() []string {
+	return []string{
+		i18n.T(i18n.KeyFilePath), i18n.T(i18n.KeyFileSize),
+		i18n.T(i18n.KeyFileDownloaded), i18n.T(i18n.KeyFilePriority),
+		i18n.T(i18n.KeyFileWanted),
+	}
+}
+func trackerHeaders() []string {
+	return []string{
+		i18n.T(i18n.KeyTrackerAnnounce), i18n.T(i18n.KeyTrackerTier),
+		i18n.T(i18n.KeyTrackerStatus), i18n.T(i18n.KeyTrackerSeeders),
+		i18n.T(i18n.KeyTrackerLeechers), i18n.T(i18n.KeyTrackerLastResult),
+		i18n.T(i18n.KeyTrackerNextAnnounce),
+	}
+}
 
 // fixedHeightLayout sizes its single child to the full width and a fixed
-// height, so the details pane keeps ~260px regardless of window size.
+// height, so the details pane keeps ~340px regardless of window size.
 type fixedHeightLayout struct{ height float32 }
 
 func (l fixedHeightLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
@@ -32,22 +54,22 @@ func (l fixedHeightLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 }
 
 func (c *controller) buildDetailsPane() fyne.CanvasObject {
-	c.detailsStatus = widget.NewLabel("No torrent selected.")
-	c.generalLabel = widget.NewLabel("No torrent selected.")
-	c.prioritySelect = widget.NewSelect([]string{"Normal", "High", "Low"}, c.onPriorityChanged)
-	c.prioritySelect.SetSelected("Normal")
+	c.detailsStatus = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
+	c.generalLabel = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
+	c.prioritySelect = widget.NewSelect(priorityOptions(), c.onPriorityChanged)
+	c.prioritySelect.SetSelected(i18n.T(i18n.KeyPriorityNormal))
 
 	// General tab: scrollable info + priority control.
 	generalContent := container.NewBorder(
 		nil,
-		container.NewHBox(widget.NewLabel("Priority:"), c.prioritySelect),
+		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPriority)+":"), c.prioritySelect),
 		nil, nil,
 		container.NewVScroll(c.generalLabel),
 	)
 
 	// Peers tab.
 	c.peerTable = widget.NewTable(
-		func() (int, int) { return len(c.detailPeers), len(peerHeaders) },
+		func() (int, int) { return len(c.detailPeers), len(peerHeaders()) },
 		func() fyne.CanvasObject { return widget.NewLabel("") },
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
 			if label, ok := obj.(*widget.Label); ok && id.Row >= 0 && id.Row < len(c.detailPeers) {
@@ -57,8 +79,8 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	)
 	c.peerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
 	c.peerTable.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(peerHeaders) {
-			label.SetText(peerHeaders[id.Col])
+		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(peerHeaders()) {
+			label.SetText(peerHeaders()[id.Col])
 		}
 	}
 	c.peerTable.SetColumnWidth(0, 180)
@@ -75,9 +97,9 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.fileTable = widget.NewTable(
 		func() (int, int) {
 			if c.detailFiles == nil {
-				return 0, len(fileHeaders)
+				return 0, len(fileHeaders())
 			}
-			return len(c.detailFiles.Files), len(fileHeaders)
+			return len(c.detailFiles.Files), len(fileHeaders())
 		},
 		func() fyne.CanvasObject { return widget.NewLabel("") },
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
@@ -88,8 +110,8 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	)
 	c.fileTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
 	c.fileTable.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(fileHeaders) {
-			label.SetText(fileHeaders[id.Col])
+		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(fileHeaders()) {
+			label.SetText(fileHeaders()[id.Col])
 		}
 	}
 	c.fileTable.SetColumnWidth(0, 600)
@@ -103,15 +125,15 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	}
 	filesContent := container.NewBorder(
 		container.NewHBox(
-			widget.NewLabel("Select a file, then toggle its wanted flag:"),
-			widget.NewButton("Toggle wanted (selected file)", c.toggleSelectedFileWanted),
+			widget.NewLabel(i18n.T(i18n.KeyLabelFilesToggleHint)),
+			widget.NewButton(i18n.T(i18n.KeyLabelFilesToggleButton), c.toggleSelectedFileWanted),
 		),
 		nil, nil, nil, c.fileTable,
 	)
 
 	// Trackers tab.
 	c.trackerTable = widget.NewTable(
-		func() (int, int) { return len(c.detailTrackers), len(trackerHeaders) },
+		func() (int, int) { return len(c.detailTrackers), len(trackerHeaders()) },
 		func() fyne.CanvasObject { return widget.NewLabel("") },
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
 			if label, ok := obj.(*widget.Label); ok && id.Row >= 0 && id.Row < len(c.detailTrackers) {
@@ -121,8 +143,8 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	)
 	c.trackerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
 	c.trackerTable.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(trackerHeaders) {
-			label.SetText(trackerHeaders[id.Col])
+		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(trackerHeaders()) {
+			label.SetText(trackerHeaders()[id.Col])
 		}
 	}
 	c.trackerTable.SetColumnWidth(0, 420)
@@ -135,22 +157,25 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.trackerTable.SetRowHeight(-1, 28)
 
 	tabs := container.NewAppTabs(
-		container.NewTabItem("General", generalContent),
-		container.NewTabItem("Peers", c.peerTable),
-		container.NewTabItem("Files", filesContent),
-		container.NewTabItem("Trackers", c.trackerTable),
+		container.NewTabItem(i18n.T(i18n.KeyTabGeneral), generalContent),
+		container.NewTabItem(i18n.T(i18n.KeyTabPeers), c.peerTable),
+		container.NewTabItem(i18n.T(i18n.KeyTabFiles), filesContent),
+		container.NewTabItem(i18n.T(i18n.KeyTabTrackers), c.trackerTable),
 	)
 	header := container.NewHBox(
-		widget.NewLabel("Torrent details"),
+		widget.NewLabel(i18n.T(i18n.KeyLabelTorrentDetails)),
 		c.detailsStatus,
-		widget.NewButtonWithIcon("Refresh details", theme.ViewRefreshIcon(), func() {
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelRefreshDetails), theme.ViewRefreshIcon(), func() {
 			if c.hasSelection {
 				c.loadDetails(c.selectedID)
 			}
 		}),
 	)
-	details := container.NewVBox(header, tabs)
-	return fyne.NewContainerWithLayout(fixedHeightLayout{height: 260}, details)
+	// Border, not VBox: tabs are the centre and expand to fill the
+	// remaining pane height (header on top), instead of getting only
+	// their minimum height (which showed one table row).
+	details := container.NewBorder(header, nil, nil, nil, tabs)
+	return fyne.NewContainerWithLayout(fixedHeightLayout{height: 340}, details)
 }
 
 // loadDetails fetches General, Peers, Files and Trackers for id in a
@@ -247,7 +272,11 @@ func (c *controller) onPriorityChanged(name string) {
 	if c.suppressPriority || !c.hasSelection {
 		return
 	}
-	priority, ok := map[string]int{"Normal": 0, "High": 1, "Low": -1}[name]
+	priority, ok := map[string]int{
+		i18n.T(i18n.KeyPriorityNormal): 0, "Normal": 0,
+		i18n.T(i18n.KeyPriorityHigh): 1, "High": 1,
+		i18n.T(i18n.KeyPriorityLow): -1, "Low": -1,
+	}[name]
 	if !ok {
 		return
 	}
@@ -301,21 +330,27 @@ func (c *controller) toggleSelectedFileWanted() {
 	}()
 }
 
+func priorityOptions() []string {
+	return []string{
+		i18n.T(i18n.KeyPriorityNormal), i18n.T(i18n.KeyPriorityHigh), i18n.T(i18n.KeyPriorityLow),
+	}
+}
+
 func priorityName(p int) string {
 	switch p {
 	case 1:
-		return "High"
+		return i18n.T(i18n.KeyPriorityHigh)
 	case -1:
-		return "Low"
+		return i18n.T(i18n.KeyPriorityLow)
 	default:
-		return "Normal"
+		return i18n.T(i18n.KeyPriorityNormal)
 	}
 }
 
 func generalInfoText(g *model.GeneralInfo) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Name: %s\n", truncate(g.Name, 200))
-	fmt.Fprintf(&b, "ID: %d  Status: %s\n", g.ID, g.Status)
+	fmt.Fprintf(&b, "ID: %d  Status: %s\n", g.ID, i18n.StatusName(int(g.Status)))
 	fmt.Fprintf(&b, "Size: %s  Progress: %.1f%%\n", formatBytes(g.TotalSize), g.Progress()*100)
 	fmt.Fprintf(&b, "Down: %s  Up: %s  ETA: %s  Ratio: %.2f\n",
 		formatSpeed(g.RateDownload), formatSpeed(g.RateUpload), formatETA(g.ETA), g.UploadRatio)

@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
+	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
 )
 
@@ -28,37 +29,40 @@ const (
 // columnDef describes one desktop table column.
 type columnDef struct {
 	ID       string
-	Title    string
+	TitleKey string // i18n key; resolved via Title() at use time
 	Width    float32
 	cellText func(model.Torrent) string
 }
 
+// Title returns the localized column title for the current language.
+func (d columnDef) Title() string { return i18n.T(d.TitleKey) }
+
 var allColumns = []columnDef{
-	{ID: colIDName, Title: "Name", Width: 320, cellText: func(t model.Torrent) string {
+	{ID: colIDName, TitleKey: i18n.KeyColName, Width: 320, cellText: func(t model.Torrent) string {
 		return truncate(t.Name, 80)
 	}},
-	{ID: colIDStatus, Title: "Status", Width: 110, cellText: func(t model.Torrent) string {
+	{ID: colIDStatus, TitleKey: i18n.KeyColStatus, Width: 110, cellText: func(t model.Torrent) string {
 		if t.IsError() {
-			return "error"
+			return i18n.T(i18n.KeyStatusError)
 		}
-		return t.Status.String()
+		return i18n.StatusName(int(t.Status))
 	}},
-	{ID: colIDProgress, Title: "Progress", Width: 90, cellText: func(t model.Torrent) string {
+	{ID: colIDProgress, TitleKey: i18n.KeyColProgress, Width: 90, cellText: func(t model.Torrent) string {
 		return fmt.Sprintf("%.1f%%", t.Progress()*100)
 	}},
-	{ID: colIDDown, Title: "Down", Width: 100, cellText: func(t model.Torrent) string {
+	{ID: colIDDown, TitleKey: i18n.KeyColDown, Width: 100, cellText: func(t model.Torrent) string {
 		return formatSpeed(t.SmoothedDownSpeed)
 	}},
-	{ID: colIDUp, Title: "Up", Width: 100, cellText: func(t model.Torrent) string {
+	{ID: colIDUp, TitleKey: i18n.KeyColUp, Width: 100, cellText: func(t model.Torrent) string {
 		return formatSpeed(t.SmoothedUpSpeed)
 	}},
-	{ID: colIDETA, Title: "ETA", Width: 80, cellText: func(t model.Torrent) string {
+	{ID: colIDETA, TitleKey: i18n.KeyColETA, Width: 80, cellText: func(t model.Torrent) string {
 		return formatETA(t.ETA)
 	}},
-	{ID: colIDSize, Title: "Size", Width: 110, cellText: func(t model.Torrent) string {
+	{ID: colIDSize, TitleKey: i18n.KeyColSize, Width: 110, cellText: func(t model.Torrent) string {
 		return formatBytes(t.TotalSize)
 	}},
-	{ID: colIDSeedsPeers, Title: "Seeds/Peers", Width: 110, cellText: func(t model.Torrent) string {
+	{ID: colIDSeedsPeers, TitleKey: i18n.KeyColSeedsPeers, Width: 110, cellText: func(t model.Torrent) string {
 		return fmt.Sprintf("%d/%d", t.Seeders, t.Leechers)
 	}},
 }
@@ -145,7 +149,7 @@ func (c *controller) showColumnsDialog() {
 	items := make([]fyne.CanvasObject, 0, len(allColumns))
 	for i, def := range allColumns {
 		checked := slices.Contains(c.visibleColumns, def.ID)
-		ch := widget.NewCheck(def.Title, nil)
+		ch := widget.NewCheck(def.Title(), nil)
 		ch.SetChecked(checked)
 		if def.ID == colIDName {
 			ch.Disable()
@@ -153,7 +157,7 @@ func (c *controller) showColumnsDialog() {
 		checks[i] = ch
 		items = append(items, ch)
 	}
-	dialog.NewCustomConfirm("Columns", "OK", "Cancel", container.NewVBox(items...), func(confirmed bool) {
+	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogColumns), i18n.T(i18n.KeyLabelOK), i18n.T(i18n.KeyLabelCancel), container.NewVBox(items...), func(confirmed bool) {
 		if !confirmed {
 			return
 		}

@@ -19,6 +19,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
 	"transgui-fyne/internal/rpc"
 )
@@ -30,6 +31,7 @@ const (
 	prefInterval       = "poll.intervalSeconds"
 	prefVisibleColumns = "ui.visibleColumns"
 	prefThemeVariant   = "ui.themeVariant"
+	prefLanguage       = "ui.language"
 	defaultRPCURL      = "http://10.0.0.2:9091/transmission/rpc"
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
@@ -67,6 +69,10 @@ func Run() {
 	a.SetIcon(fyne.NewStaticResource("transgui-fyne", appIcon))
 	w := a.NewWindow("Transmission Remote GUI (Fyne)")
 	c := newController(a, w)
+	if !c.isMobile {
+		// Desktop only: tray icon + hide-on-close. Mobile has no tray.
+		c.setupTray()
+	}
 	if c.isMobile {
 		a.Lifecycle().SetOnExitedForeground(func() { c.setPaused(true) })
 		a.Lifecycle().SetOnEnteredForeground(func() {
@@ -108,6 +114,7 @@ type controller struct {
 	// M5: column visibility, filter/location selects, appearance.
 	visibleColumns       []string
 	themeVariant         string
+	language             string // M6: ui.language ("en"/"ru"), set in loadSettings
 	filterSelect         *widget.Select
 	locationSelect       *widget.Select
 	mobileFilterSelect   *widget.Select
@@ -187,6 +194,8 @@ func (c *controller) loadSettings() {
 	}
 	c.client = rpc.NewClient(url, user, pass)
 	c.interval = time.Duration(interval) * time.Second
+	c.language = i18n.Normalize(p.StringWithFallback(prefLanguage, i18n.LangEnglish))
+	i18n.SetLanguage(c.language)
 	// Restore saved theme before first window content, and saved
 	// desktop column visibility (all columns when none saved).
 	c.themeVariant = normalizeThemeVariant(p.StringWithFallback(prefThemeVariant, themeVariantDark))
@@ -212,21 +221,22 @@ func (c *controller) saveSettings(url, user, pass string, interval int) {
 }
 
 func (c *controller) build() fyne.CanvasObject {
-	c.statusLabel = widget.NewLabel("Starting…")
+	c.statusLabel = widget.NewLabel(i18n.T(i18n.KeyLabelStarting))
 
 	toolbar := container.NewHBox(
 		c.statusLabel,
 		widget.NewSeparator(),
-		widget.NewButtonWithIcon("Start", theme.MediaPlayIcon(), c.startSelected),
-		widget.NewButtonWithIcon("Stop", theme.MediaStopIcon(), c.stopSelected),
-		widget.NewButtonWithIcon("Verify", theme.ViewRefreshIcon(), c.verifySelected),
-		widget.NewButtonWithIcon("Remove", theme.DeleteIcon(), c.removeSelected),
-		widget.NewButtonWithIcon("Add Torrent…", theme.ContentAddIcon(), c.showAddTorrent),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), c.startSelected),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), c.stopSelected),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), c.verifySelected),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyRemove), theme.DeleteIcon(), c.removeSelected),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
 		widget.NewSeparator(),
-		widget.NewButtonWithIcon("Refresh now", theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
-		widget.NewButton("Columns…", c.showColumnsDialog),
-		widget.NewButton("Appearance…", c.showAppearance),
-		widget.NewButtonWithIcon("Connection settings…", theme.SettingsIcon(), c.showSettings),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyRefreshNow), theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
+		widget.NewButton(i18n.T(i18n.KeyColumns), c.showColumnsDialog),
+		widget.NewButton(i18n.T(i18n.KeyAppearance), c.showAppearance),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyConnectionSettings), theme.SettingsIcon(), c.showSettings),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyAbout), theme.InfoIcon(), c.showAbout),
 	)
 	toolbar.Resize(fyne.NewSize(0, 36))
 
@@ -234,62 +244,61 @@ func (c *controller) build() fyne.CanvasObject {
 	detailsPane := c.buildDetailsPane() // before pollLoop: tables must exist for refreshPeersTrackers
 	c.tableHolder = container.NewMax(c.table)
 
-	sortSelect := widget.NewSelect([]string{
-		"Name", "ID", "Status", "Progress", "Down speed", "Up speed", "Size", "ETA",
-	}, func(s string) {
+	sortSelect := widget.NewSelect(sortOptions(), func(s string) {
 		c.store.SetSort(sortFieldFor(s), false)
 		if c.table != nil {
 			c.table.Refresh()
 		}
 	})
-	sortSelect.SetSelected("Name")
+	sortSelect.SetSelected(i18n.T(i18n.KeySortName))
 
-	descCheck := widget.NewCheck("Descending", func(checked bool) {
+	descCheck := widget.NewCheck(i18n.T(i18n.KeyLabelDescending), func(checked bool) {
 		c.store.SetSort(c.store.SortField(), checked)
 		if c.table != nil {
 			c.table.Refresh()
 		}
 	})
 
-	c.filterSelect = widget.NewSelect([]string{
-		"All", "Active", "Downloading", "Completed", "Stopped", "Error", "Waiting",
-	}, func(s string) {
+	c.filterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
 		c.store.SetFilter(filterForOption(s))
 		if c.table != nil {
 			c.table.Refresh()
 		}
 	})
-	c.filterSelect.SetSelected("All")
+	c.filterSelect.SetSelected(i18n.T(i18n.KeyFilterAll))
 
-	c.locationSelect = widget.NewSelect([]string{"All locations"}, func(s string) {
+	c.locationSelect = widget.NewSelect([]string{i18n.T(i18n.KeyLabelAllLocations)}, func(s string) {
 		c.store.SetLocation(locationFromOption(s))
 		if c.table != nil {
 			c.table.Refresh()
 		}
 	})
-	c.locationSelect.SetSelected("All locations")
+	c.locationSelect.SetSelected(i18n.T(i18n.KeyLabelAllLocations))
 
 	search := widget.NewEntry()
-	search.SetPlaceHolder("Search by name…")
+	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
 	search.OnChanged = func(s string) {
 		c.store.SetQuery(s)
 		if c.table != nil {
 			c.table.Refresh()
 		}
 	}
-	search.Resize(fyne.NewSize(200, 0))
-
-	controls := container.NewHBox(
-		widget.NewLabel("Sort:"), sortSelect, descCheck,
-		widget.NewLabel("Filter:"), c.filterSelect,
-		widget.NewLabel("Location:"), c.locationSelect,
+	// Search is on its own row (below the sort/filter row) so the HBox
+	// cannot squeeze/truncate it; as a lone VBox child it expands to
+	// the full row width. No fixed Resize.
+	controls := container.NewVBox(
+		container.NewHBox(
+			widget.NewLabel(i18n.T(i18n.KeyLabelSort)+":"), sortSelect, descCheck,
+			widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.filterSelect,
+			widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.locationSelect,
+		),
 		search,
 	)
 
 	go c.pollLoop()
 	// Table must be the Border centre so it expands to fill the window;
 	// wrapping it in a VBox gave it only its minimum (single-row) height.
-	// The details pane is the fixed-height (~260px) bottom. The table is
+	// The details pane is the fixed-height (~340px) bottom. The table is
 	// wrapped in a Max holder so rebuildTable can swap in a new table.
 	return container.NewBorder(
 		container.NewVBox(toolbar, controls),
@@ -317,7 +326,7 @@ func (c *controller) buildTable() *widget.Table {
 	table.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
 	table.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
 		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(defs) {
-			label.SetText(defs[id.Col].Title)
+			label.SetText(defs[id.Col].Title())
 		}
 	}
 	for i, def := range defs {
@@ -340,8 +349,8 @@ func (c *controller) buildTable() *widget.Table {
 			c.detailFiles = nil
 			c.detailTrackers = nil
 			c.detailGeneral = nil
-			c.detailsStatus.SetText("No torrent selected.")
-			c.generalLabel.SetText("No torrent selected.")
+			c.detailsStatus.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
+			c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
 			c.peerTable.Refresh()
 			c.fileTable.Refresh()
 			c.trackerTable.Refresh()
@@ -379,7 +388,7 @@ func (c *controller) currentClient() *rpc.Client {
 func (c *controller) runTorrentAction(action string, fn func(*rpc.Client, int64) error) {
 	t, ok := c.selectedTorrent()
 	if !ok {
-		dialog.ShowError(fmt.Errorf("no torrent selected"), c.window)
+		dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
 		return
 	}
 	c.runTorrentActionByID(action, t.ID, t.Name, fn)
@@ -403,37 +412,37 @@ func (c *controller) runTorrentActionByID(action string, id int64, name string, 
 }
 
 func (c *controller) startByID(id int64, name string) {
-	c.runTorrentActionByID("Start", id, name, func(client *rpc.Client, id int64) error {
+	c.runTorrentActionByID(i18n.T(i18n.KeyStart), id, name, func(client *rpc.Client, id int64) error {
 		return client.TorrentStart([]int64{id})
 	})
 }
 
 func (c *controller) stopByID(id int64, name string) {
-	c.runTorrentActionByID("Stop", id, name, func(client *rpc.Client, id int64) error {
+	c.runTorrentActionByID(i18n.T(i18n.KeyStop), id, name, func(client *rpc.Client, id int64) error {
 		return client.TorrentStop([]int64{id})
 	})
 }
 
 func (c *controller) verifyByID(id int64, name string) {
-	c.runTorrentActionByID("Verify", id, name, func(client *rpc.Client, id int64) error {
+	c.runTorrentActionByID(i18n.T(i18n.KeyVerify), id, name, func(client *rpc.Client, id int64) error {
 		return client.TorrentVerify([]int64{id})
 	})
 }
 
 func (c *controller) startSelected() {
-	c.runTorrentAction("Start", func(client *rpc.Client, id int64) error {
+	c.runTorrentAction(i18n.T(i18n.KeyStart), func(client *rpc.Client, id int64) error {
 		return client.TorrentStart([]int64{id})
 	})
 }
 
 func (c *controller) stopSelected() {
-	c.runTorrentAction("Stop", func(client *rpc.Client, id int64) error {
+	c.runTorrentAction(i18n.T(i18n.KeyStop), func(client *rpc.Client, id int64) error {
 		return client.TorrentStop([]int64{id})
 	})
 }
 
 func (c *controller) verifySelected() {
-	c.runTorrentAction("Verify", func(client *rpc.Client, id int64) error {
+	c.runTorrentAction(i18n.T(i18n.KeyVerify), func(client *rpc.Client, id int64) error {
 		return client.TorrentVerify([]int64{id})
 	})
 }
@@ -441,7 +450,7 @@ func (c *controller) verifySelected() {
 func (c *controller) removeSelected() {
 	t, ok := c.selectedTorrent()
 	if !ok {
-		dialog.ShowError(fmt.Errorf("no torrent selected"), c.window)
+		dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
 		return
 	}
 	c.removeByID(t.ID, t.Name)
@@ -449,13 +458,13 @@ func (c *controller) removeSelected() {
 
 // removeByID asks for confirmation, then removes one torrent.
 func (c *controller) removeByID(id int64, name string) {
-	deleteCheck := widget.NewCheck("Delete local data", nil)
+	deleteCheck := widget.NewCheck(i18n.T(i18n.KeyLabelDeleteLocalData), nil)
 	content := container.NewVBox(
-		widget.NewLabel(fmt.Sprintf("Remove %q?", truncate(name, 80))),
-		widget.NewLabel("This removes the torrent from the daemon. Uncheck to keep the local files."),
+		widget.NewLabel(fmt.Sprintf("%s %q?", i18n.T(i18n.KeyRemove), truncate(name, 80))),
+		widget.NewLabel(i18n.T(i18n.KeyLabelRemoveConfirmText)),
 		deleteCheck,
 	)
-	dialog.NewCustomConfirm("Remove torrent", "Remove", "Cancel", content, func(confirmed bool) {
+	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogRemoveConfirm), i18n.T(i18n.KeyRemove), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
 		if !confirmed {
 			return
 		}
@@ -477,10 +486,10 @@ func (c *controller) removeByID(id int64, name string) {
 
 func (c *controller) showAddTorrent() {
 	magnetEntry := widget.NewEntry()
-	magnetEntry.SetPlaceHolder("magnet:?xt=urn:btih:…")
+	magnetEntry.SetPlaceHolder(i18n.T(i18n.KeyLabelAddMagnetPlaceholder))
 	var fileData []byte
-	fileLabel := widget.NewLabel("No .torrent file selected.")
-	browseBtn := widget.NewButton("Choose .torrent file…", func() {
+	fileLabel := widget.NewLabel(i18n.T(i18n.KeyLabelNoFileSelected))
+	browseBtn := widget.NewButton(i18n.T(i18n.KeyLabelChooseTorrentFile), func() {
 		d := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
 			if err != nil {
 				dialog.ShowError(err, c.window)
@@ -502,18 +511,18 @@ func (c *controller) showAddTorrent() {
 		d.Show()
 	})
 	content := container.NewVBox(
-		widget.NewLabel("Add by magnet URL or by .torrent file (magnet takes precedence if both are set)."),
+		widget.NewLabel(i18n.T(i18n.KeyLabelAddByMagnet)),
 		magnetEntry,
 		browseBtn,
 		fileLabel,
 	)
-	dialog.NewCustomConfirm("Add Torrent", "Add", "Cancel", content, func(confirmed bool) {
+	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogAddTorrent), i18n.T(i18n.KeyLabelOK), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
 		if !confirmed {
 			return
 		}
 		magnet := strings.TrimSpace(magnetEntry.Text)
 		if magnet == "" && len(fileData) == 0 {
-			dialog.ShowError(fmt.Errorf("enter a magnet URL or choose a .torrent file"), c.window)
+			dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelEnterMagnetOrFile)), c.window)
 			return
 		}
 		if magnet != "" {
@@ -602,12 +611,21 @@ func (c *controller) pollOnce() {
 	}
 	if err != nil {
 		fyne.Do(func() {
-			c.statusLabel.SetText(fmt.Sprintf("Disconnected: %v", err))
+			c.statusLabel.SetText(fmt.Sprintf(i18n.T(i18n.KeyStatusDisconnected), err))
 		})
 		return
 	}
 	c.pollCount++
+	// Capture previous state before ApplySnapshot overwrites it, so
+	// completion transitions (downloading -> seeding) can notify.
+	prevByID := make(map[int64]model.Torrent, len(torrents))
+	for _, t := range torrents {
+		if prev, ok := c.store.GetByID(t.ID); ok {
+			prevByID[t.ID] = prev
+		}
+	}
 	diff := c.store.ApplySnapshot(torrents)
+	completed := completedTorrents(torrents, prevByID)
 	// Full-info fetch (includes downloadDir, not present in the
 	// table-format poll): once at start, every 5th poll, or on a
 	// manual Refresh now.
@@ -621,8 +639,11 @@ func (c *controller) pollOnce() {
 		}
 	}
 	fyne.Do(func() {
+		for _, t := range completed {
+			c.notifyCompletion(t)
+		}
 		if c.statusLabel != nil {
-			msg := fmt.Sprintf("Connected — %d torrents (%d new, %d updated, %d removed)",
+			msg := fmt.Sprintf(i18n.T(i18n.KeyStatusConnected),
 				c.store.Len(), diff.Added, diff.Updated, diff.Removed)
 			if c.locationFetchFailed {
 				msg += " (location info unavailable)"
@@ -670,7 +691,7 @@ func (c *controller) refreshLocationSelect(sel *widget.Select, opts []string) {
 		return
 	}
 	current := c.store.Location()
-	want := "All locations"
+	want := i18n.T(i18n.KeyLabelAllLocations)
 	if current != "" {
 		for _, o := range opts {
 			if locationFromOption(o) == current {
@@ -678,12 +699,33 @@ func (c *controller) refreshLocationSelect(sel *widget.Select, opts []string) {
 				break
 			}
 		}
-		if want == "All locations" && current != "" {
+		if want == i18n.T(i18n.KeyLabelAllLocations) && current != "" {
 			c.store.SetLocation("")
 		}
 	}
 	sel.SetOptions(opts)
 	sel.SetSelected(want)
+}
+
+// filterSelectOptions returns the plain (uncounted) filter options for
+// initial select construction, in the fixed order.
+func filterSelectOptions() []string {
+	return []string{
+		i18n.T(i18n.KeyFilterAll), i18n.T(i18n.KeyFilterActive),
+		i18n.T(i18n.KeyFilterDownloading), i18n.T(i18n.KeyFilterCompleted),
+		i18n.T(i18n.KeyFilterStopped), i18n.T(i18n.KeyFilterError),
+		i18n.T(i18n.KeyFilterWaiting),
+	}
+}
+
+// sortOptions returns the localized sort-field labels.
+func sortOptions() []string {
+	return []string{
+		i18n.T(i18n.KeySortName), i18n.T(i18n.KeySortID),
+		i18n.T(i18n.KeySortStatus), i18n.T(i18n.KeySortProgress),
+		i18n.T(i18n.KeySortDownSpeed), i18n.T(i18n.KeySortUpSpeed),
+		i18n.T(i18n.KeySortSize), i18n.T(i18n.KeySortETA),
+	}
 }
 
 // filterOptions returns the status filter options with counts, in the
@@ -695,14 +737,14 @@ func filterOptions(counts map[model.Filter]int) []string {
 	}
 	opts := make([]string, 0, len(order))
 	for _, f := range order {
-		opts = append(opts, fmt.Sprintf("%s (%d)", f.String(), counts[f]))
+		opts = append(opts, fmt.Sprintf("%s (%d)", i18n.FilterName(int(f)), counts[f]))
 	}
 	return opts
 }
 
 // filterOptionFor returns the counted option for f.
 func filterOptionFor(f model.Filter, counts map[model.Filter]int) string {
-	return fmt.Sprintf("%s (%d)", f.String(), counts[f])
+	return fmt.Sprintf("%s (%d)", i18n.FilterName(int(f)), counts[f])
 }
 
 // filterForOption maps a counted (or plain) filter option back to a Filter.
@@ -719,12 +761,12 @@ func filterForOption(s string) model.Filter {
 // "All locations" is offered.
 func locationOptions(counts []model.LocationCount, known bool) []string {
 	if !known {
-		return []string{"All locations"}
+		return []string{i18n.T(i18n.KeyLabelAllLocations)}
 	}
-	opts := []string{"All locations"}
+	opts := []string{i18n.T(i18n.KeyLabelAllLocations)}
 	for _, lc := range counts {
 		if lc.Dir == "" {
-			opts = append(opts, fmt.Sprintf("Unknown (%d)", lc.Count))
+			opts = append(opts, fmt.Sprintf("%s (%d)", i18n.T(i18n.KeyLabelUnknownLocation), lc.Count))
 		} else {
 			opts = append(opts, fmt.Sprintf("%s (%d)", lc.Dir, lc.Count))
 		}
@@ -735,10 +777,10 @@ func locationOptions(counts []model.LocationCount, known bool) []string {
 // locationFromOption maps a location option back to a store location
 // value: "" for all, model.LocationUnknown for Unknown, or the directory.
 func locationFromOption(s string) string {
-	if strings.HasPrefix(s, "All locations") {
+	if strings.HasPrefix(s, i18n.T(i18n.KeyLabelAllLocations)) || strings.HasPrefix(s, "All locations") {
 		return ""
 	}
-	if strings.HasPrefix(s, "Unknown (") {
+	if strings.HasPrefix(s, i18n.T(i18n.KeyLabelUnknownLocation)+" (") || strings.HasPrefix(s, "Unknown (") {
 		return model.LocationUnknown
 	}
 	// Strip a trailing " (count)" suffix.
@@ -759,13 +801,28 @@ func (c *controller) showSettings() {
 	intervalEntry := widget.NewEntry()
 	intervalEntry.SetText(strconv.Itoa(p.IntWithFallback(prefInterval, defaultIntervalForDevice())))
 
-	form := []*widget.FormItem{
-		widget.NewFormItem("RPC URL", urlEntry),
-		widget.NewFormItem("Username", userEntry),
-		widget.NewFormItem("Password", passEntry),
-		widget.NewFormItem("Refresh interval (seconds)", intervalEntry),
+	// M6: language preference (en/ru). Display names are in each
+	// language's own name; the selection is persisted and applied
+	// immediately for new dialogs, with full effect on next start
+	// (already-built toolbar/filter labels are not rebuilt).
+	langSelect := widget.NewSelect([]string{i18n.DisplayName(i18n.LangEnglish), i18n.DisplayName(i18n.LangRussian)}, nil)
+	if c.language == i18n.LangRussian {
+		langSelect.SetSelected(i18n.DisplayName(i18n.LangRussian))
+	} else {
+		langSelect.SetSelected(i18n.DisplayName(i18n.LangEnglish))
 	}
-	d := dialog.NewForm("Connection settings", "Save", "Cancel", form, func(ok bool) {
+	restartNote := widget.NewLabel(i18n.T(i18n.KeyLabelLanguageRestartNote))
+	restartNote.Wrapping = fyne.TextWrapWord
+
+	form := []*widget.FormItem{
+		widget.NewFormItem(i18n.T(i18n.KeyLabelRPCURL), urlEntry),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelUsername), userEntry),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelPassword), passEntry),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelRefreshInterval), intervalEntry),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelLanguage), langSelect),
+		widget.NewFormItem("", restartNote),
+	}
+	d := dialog.NewForm(i18n.T(i18n.KeyDialogConnectionSettings), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel), form, func(ok bool) {
 		if !ok {
 			return
 		}
@@ -774,7 +831,24 @@ func (c *controller) showSettings() {
 			interval = defaultIntervalForDevice()
 		}
 		c.saveSettings(urlEntry.Text, userEntry.Text, passEntry.Text, interval)
+		lang := i18n.LangEnglish
+		if langSelect.Selected == i18n.DisplayName(i18n.LangRussian) {
+			lang = i18n.LangRussian
+		}
+		if lang != c.language {
+			c.language = lang
+			p.SetString(prefLanguage, lang)
+			i18n.SetLanguage(lang)
+		}
 	}, c.window)
+	d.Resize(c.dialogSize())
+	d.Show()
+}
+
+// showAbout shows the version / About dialog.
+func (c *controller) showAbout() {
+	d := dialog.NewInformation(i18n.T(i18n.KeyDialogAbout),
+		fmt.Sprintf(i18n.T(i18n.KeyLabelAboutText), Version), c.window)
 	d.Resize(c.dialogSize())
 	d.Show()
 }
@@ -798,19 +872,19 @@ func (c *controller) dialogSize() fyne.Size {
 
 func sortFieldFor(s string) model.SortField {
 	switch s {
-	case "ID":
+	case i18n.T(i18n.KeySortID), "ID":
 		return model.SortByID
-	case "Status":
+	case i18n.T(i18n.KeySortStatus), "Status":
 		return model.SortByStatus
-	case "Progress":
+	case i18n.T(i18n.KeySortProgress), "Progress":
 		return model.SortByProgress
-	case "Down speed":
+	case i18n.T(i18n.KeySortDownSpeed), "Down speed":
 		return model.SortByDownSpeed
-	case "Up speed":
+	case i18n.T(i18n.KeySortUpSpeed), "Up speed":
 		return model.SortByUpSpeed
-	case "Size":
+	case i18n.T(i18n.KeySortSize), "Size":
 		return model.SortBySize
-	case "ETA":
+	case i18n.T(i18n.KeySortETA), "ETA":
 		return model.SortByETA
 	default:
 		return model.SortByName
@@ -819,17 +893,17 @@ func sortFieldFor(s string) model.SortField {
 
 func filterFor(s string) model.Filter {
 	switch s {
-	case "Active":
+	case i18n.T(i18n.KeyFilterActive), "Active":
 		return model.FilterActive
-	case "Downloading":
+	case i18n.T(i18n.KeyFilterDownloading), "Downloading":
 		return model.FilterDownloading
-	case "Completed":
+	case i18n.T(i18n.KeyFilterCompleted), "Completed":
 		return model.FilterCompleted
-	case "Stopped":
+	case i18n.T(i18n.KeyFilterStopped), "Stopped":
 		return model.FilterStopped
-	case "Error":
+	case i18n.T(i18n.KeyFilterError), "Error":
 		return model.FilterError
-	case "Waiting":
+	case i18n.T(i18n.KeyFilterWaiting), "Waiting":
 		return model.FilterWaiting
 	default:
 		return model.FilterAll
