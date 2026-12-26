@@ -1,0 +1,354 @@
+package model
+
+import (
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Filter selects which torrents are shown.
+type Filter int
+
+const (
+	FilterAll Filter = iota
+	FilterActive
+	FilterDownloading
+	FilterCompleted
+	FilterStopped
+	FilterError
+	FilterWaiting
+)
+
+// String returns a human-readable name for the filter.
+func (f Filter) String() string {
+	switch f {
+	case FilterAll:
+		return "All"
+	case FilterActive:
+		return "Active"
+	case FilterDownloading:
+		return "Downloading"
+	case FilterCompleted:
+		return "Completed"
+	case FilterStopped:
+		return "Stopped"
+	case FilterError:
+		return "Error"
+	case FilterWaiting:
+		return "Waiting"
+	default:
+		return "All"
+	}
+}
+
+// SortField is a field by which the view can be sorted.
+type SortField int
+
+const (
+	SortByName SortField = iota
+	SortByID
+	SortByStatus
+	SortByProgress
+	SortByDownSpeed
+	SortByUpSpeed
+	SortBySize
+	SortByETA
+)
+
+// Diff describes what changed in one ApplySnapshot call.
+type Diff struct {
+	Added       int
+	Updated     int
+	Removed     int
+	AddedIDs    []int64
+	RemovedIDs  []int64
+}
+
+// speedHistory is a small ring buffer of recent down/up rates used to
+// compute smoothed speeds (the StoreSpeed analogue from the old code).
+type speedHistory struct {
+	down [10]int64
+	up   [10]int64
+	idx  int
+	count int
+}
+
+func (h *speedHistory) add(down, up int64) {
+	h.down[h.idx] = down
+	h.up[h.idx] = up
+	h.idx = (h.idx + 1) % len(h.down)
+	if h.count < len(h.down) {
+		h.count++
+	}
+}
+
+func (h *speedHistory) avgDown() int64 {
+	if h.count == 0 {
+		return 0
+	}
+	var sum int64
+	for i := 0; i < h.count; i++ {
+		sum += h.down[i]
+	}
+	return sum / int64(h.count)
+}
+
+func (h *speedHistory) avgUp() int64 {
+	if h.count == 0 {
+		return 0
+	}
+	var sum int64
+	for i := 0; i < h.count; i++ {
+		sum += h.up[i]
+	}
+	return sum / int64(h.count)
+}
+
+// Store holds the current torrent set, indexed by id, and maintains a
+// filtered+sorted view for the UI. It is safe for concurrent use.
+type Store struct {
+	mu      sync.RWMutex
+	byID    map[int64]*Torrent
+	order   []int64 // ids in last snapshot order
+	history map[int64]*speedHistory
+	filter  Filter
+	query   string
+	sortField SortField
+	sortDesc bool
+	view    []Torrent // filtered + sorted copy, for UI reads
+}
+
+// NewStore returns an empty store.
+func NewStore() *Store {
+	return &Store{
+		byID:    make(map[int64]*Torrent),
+		history: make(map[int64]*speedHistory),
+	}
+}
+
+// Len returns the number of torrents in the store (unfiltered).
+func (s *Store) Len() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.byID)
+}
+
+// SetFilter sets the filter and recomputes the view.
+func (s *Store) SetFilter(f Filter) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.filter == f {
+		return
+	}
+	s.filter = f
+	s.refreshViewLocked()
+}
+
+// Filter returns the current filter.
+func (s *Store) Filter() Filter {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.filter
+}
+
+// SetQuery sets the name search substring (case-insensitive) and
+// recomputes the view. An empty query matches everything.
+func (s *Store) SetQuery(q string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.query == q {
+		return
+	}
+	s.query = q
+	s.refreshViewLocked()
+}
+
+// Query returns the current search substring.
+func (s *Store) Query() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.query
+}
+
+// SetSort sets the sort field and direction, recomputing the view.
+func (s *Store) SetSort(field SortField, desc bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sortField == field && s.sortDesc == desc {
+		return
+	}
+	s.sortField, s.sortDesc = field, desc
+	s.refreshViewLocked()
+}
+
+// SortField returns the current sort field.
+func (s *Store) SortField() SortField {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.sortField
+}
+
+// SortDesc reports whether the view is sorted descending.
+func (s *Store) SortDesc() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.sortDesc
+}
+
+// ApplySnapshot reconciles the store with a fresh torrent list: new
+// ids are inserted, missing ids are deleted, and existing torrents are
+// updated in place. Speed history is preserved across updates, and
+// the smoothed speeds are refreshed from the history. It returns a Diff.
+func (s *Store) ApplySnapshot(torrents []Torrent) Diff {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var d Diff
+	seen := make(map[int64]struct{}, len(torrents))
+	newOrder := make([]int64, 0, len(torrents))
+
+	for i := range torrents {
+		t := torrents[i]
+		seen[t.ID] = struct{}{}
+		newOrder = append(newOrder, t.ID)
+		if old, ok := s.byID[t.ID]; ok {
+			// Update in place, preserving history.
+			*old = t
+			d.Updated++
+		} else {
+			cp := t
+			s.byID[t.ID] = &cp
+			d.Added++
+			d.AddedIDs = append(d.AddedIDs, t.ID)
+		}
+		h, ok := s.history[t.ID]
+		if !ok {
+			h = &speedHistory{}
+			s.history[t.ID] = h
+		}
+		h.add(t.DownSpeed, t.UpSpeed)
+		s.byID[t.ID].SmoothedDownSpeed = h.avgDown()
+		s.byID[t.ID].SmoothedUpSpeed = h.avgUp()
+	}
+
+	for id := range s.byID {
+		if _, ok := seen[id]; !ok {
+			delete(s.byID, id)
+			delete(s.history, id)
+			d.Removed++
+			d.RemovedIDs = append(d.RemovedIDs, id)
+		}
+	}
+	s.order = newOrder
+	s.refreshViewLocked()
+	return d
+}
+
+// ViewLen returns the number of torrents in the current filtered view.
+func (s *Store) ViewLen() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.view)
+}
+
+// View returns a copy of the filtered, sorted torrents for UI display.
+func (s *Store) View() []Torrent {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Torrent, len(s.view))
+	copy(out, s.view)
+	return out
+}
+
+// TorrentAt returns the torrent at position i in the current view, or
+// false if out of range.
+func (s *Store) TorrentAt(i int) (Torrent, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if i < 0 || i >= len(s.view) {
+		return Torrent{}, false
+	}
+	return s.view[i], true
+}
+
+func (s *Store) refreshViewLocked() {
+	view := make([]Torrent, 0, len(s.byID))
+	for _, id := range s.order {
+		t, ok := s.byID[id]
+		if !ok {
+			continue
+		}
+		if !matchesFilter(t, s.filter) {
+			continue
+		}
+		if s.query != "" && !strings.Contains(strings.ToLower(t.Name), strings.ToLower(s.query)) {
+			continue
+		}
+		view = append(view, *t)
+	}
+	sortView(view, s.sortField, s.sortDesc)
+	s.view = view
+}
+
+func matchesFilter(t *Torrent, f Filter) bool {
+	switch f {
+	case FilterAll:
+		return true
+	case FilterActive:
+		return t.Status.IsActive()
+	case FilterDownloading:
+		return t.Status == StatusDownloading
+	case FilterCompleted:
+		return t.IsCompleted()
+	case FilterStopped:
+		return t.Status == StatusStopped
+	case FilterError:
+		return t.IsError()
+	case FilterWaiting:
+		return t.Status.IsWaiting()
+	default:
+		return true
+	}
+}
+
+func sortView(view []Torrent, field SortField, desc bool) {
+	less := func(a, b Torrent) bool {
+		switch field {
+		case SortByName:
+			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+		case SortByID:
+			return a.ID < b.ID
+		case SortByStatus:
+			if a.Status != b.Status {
+				return a.Status < b.Status
+			}
+			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+		case SortByProgress:
+			return a.Progress() < b.Progress()
+		case SortByDownSpeed:
+			return a.DownSpeed < b.DownSpeed
+		case SortByUpSpeed:
+			return a.UpSpeed < b.UpSpeed
+		case SortBySize:
+			return a.TotalSize < b.TotalSize
+		case SortByETA:
+			return etaLess(a.ETA, b.ETA)
+		default:
+			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+		}
+	}
+	if desc {
+		sort.SliceStable(view, func(i, j int) bool { return less(view[j], view[i]) })
+	} else {
+		sort.SliceStable(view, func(i, j int) bool { return less(view[i], view[j]) })
+	}
+}
+
+// etaLess orders unknown ETAs (-1, -2) after known ones.
+func etaLess(a, b int64) bool {
+	aKnown, bKnown := a >= 0, b >= 0
+	if aKnown != bKnown {
+		return aKnown
+	}
+	return a < b
+}

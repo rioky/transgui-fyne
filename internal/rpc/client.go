@@ -1,0 +1,498 @@
+// Package rpc is the Transmission JSON-RPC client (net/http +
+// encoding/json). See SPEC.md section 3/7. It has no UI imports.
+package rpc
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"transgui-fyne/internal/model"
+)
+
+// torrentFields is the selective field list for torrent-get. downloadDir
+// and trackerStats are only requested on full-info fetches (RequestFullInfo
+// analogue from the old code).
+var baseTorrentFields = []string{
+	"id", "name", "status", "errorString", "announceResponse",
+	"recheckProgress", "sizeWhenDone", "leftUntilDone",
+	"rateDownload", "rateUpload", "metadataPercentComplete",
+	"totalSize", "downloadedEver", "uploadedEver",
+	"peersSendingToUs", "peersGettingFromUs",
+	"seeders", "leechers", "eta", "uploadRatio",
+	"addedDate", "doneDate", "activityDate",
+	"bandwidthPriority", "queuePosition", "isPrivate", "labels",
+}
+
+var fullTorrentFields = append(append([]string{}, baseTorrentFields...),
+	"downloadDir", "trackerStats")
+
+// Client talks to a Transmission daemon over JSON-RPC.
+type Client struct {
+	baseURL   string
+	username  string
+	password  string
+	timeout   time.Duration
+	http      *http.Client
+
+	mu         sync.Mutex
+	sessionID  string
+	rpcVersion int
+}
+
+// NewClient creates a client with a 30s timeout.
+func NewClient(baseURL, username, password string) *Client {
+	return NewClientWithTimeout(baseURL, username, password, 30*time.Second)
+}
+
+// NewClientWithTimeout creates a client with an explicit timeout.
+func NewClientWithTimeout(baseURL, username, password string, timeout time.Duration) *Client {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	return &Client{
+		baseURL:  strings.TrimRight(baseURL, "/"),
+		username: username,
+		password: password,
+		timeout:  timeout,
+		http:     &http.Client{Timeout: timeout},
+	}
+}
+
+// Timeout returns the request timeout.
+func (c *Client) Timeout() time.Duration { return c.timeout }
+
+// BaseURL returns the configured RPC base URL.
+func (c *Client) BaseURL() string { return c.baseURL }
+
+// RPCVersion returns the detected RPC version, or 0 if not yet known.
+func (c *Client) RPCVersion() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rpcVersion
+}
+
+func (c *Client) setRPCVersion(v int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rpcVersion = v
+}
+
+// SessionInfo is the subset of session-get arguments we care about.
+type SessionInfo struct {
+	RPCVersion   int    `json:"rpc-version"`
+	Version      string `json:"version"`
+	MinRPCVersion int   `json:"min-rpc-version"`
+}
+
+// SessionGet calls session-get and records the RPC version for later
+// format:"table" decisions.
+func (c *Client) SessionGet() (*SessionInfo, error) {
+	raw, err := c.doRequest("session-get", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	var info SessionInfo
+	if err := json.Unmarshal(raw, &info); err != nil {
+		return nil, fmt.Errorf("session-get: %w", err)
+	}
+	c.setRPCVersion(info.RPCVersion)
+	return &info, nil
+}
+
+func (c *Client) ensureRPCVersion() {
+	if c.RPCVersion() != 0 {
+		return
+	}
+	_, _ = c.SessionGet() // best effort; fall back to object format on error
+}
+
+// doRequest sends one JSON-RPC method and returns the raw "arguments"
+// object. It retries once on 409 (session id) and handles gzip.
+func (c *Client) doRequest(method string, args map[string]any) (json.RawMessage, error) {
+	payload, err := json.Marshal(map[string]any{
+		"method":    method,
+		"arguments": args,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequest(http.MethodPost, c.baseURL, bytes.NewReader(payload))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept-Encoding", "gzip")
+		if c.username != "" {
+			req.SetBasicAuth(c.username, c.password)
+		}
+		c.mu.Lock()
+		sid := c.sessionID
+		c.mu.Unlock()
+		if sid != "" {
+			req.Header.Set("X-Transmission-Session-Id", sid)
+		}
+
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		body, readErr := readBody(resp)
+		if readErr != nil {
+			resp.Body.Close()
+			return nil, readErr
+		}
+		if resp.StatusCode == http.StatusConflict {
+			resp.Body.Close()
+			newID := resp.Header.Get("X-Transmission-Session-Id")
+			if newID == "" {
+				return nil, errors.New("409 Conflict without X-Transmission-Session-Id")
+			}
+			c.mu.Lock()
+			c.sessionID = newID
+			c.mu.Unlock()
+			lastErr = errors.New("session id updated, retrying")
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		var env struct {
+			Arguments json.RawMessage `json:"arguments"`
+			Result    string          `json:"result"`
+		}
+		if err := json.Unmarshal(body, &env); err != nil {
+			return nil, fmt.Errorf("decode response: %w", err)
+		}
+		if env.Result != "success" {
+			return nil, fmt.Errorf("RPC error: %s", env.Result)
+		}
+		if len(env.Arguments) == 0 {
+			return nil, errors.New("empty arguments in response")
+		}
+		return env.Arguments, nil
+	}
+	return nil, lastErr
+}
+
+func readBody(resp *http.Response) ([]byte, error) {
+	defer resp.Body.Close()
+	var r io.Reader = resp.Body
+	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		gz, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return nil, err
+		}
+		defer gz.Close()
+		r = gz
+	}
+	return io.ReadAll(r)
+}
+
+// rawTorrent mirrors the JSON fields returned by torrent-get.
+type rawTorrent struct {
+	ID                       int64          `json:"id"`
+	Name                     string          `json:"name"`
+	Status                   int              `json:"status"`
+	ErrorString              string          `json:"errorString"`
+	AnnounceResponse         string          `json:"announceResponse"`
+	RecheckProgress          float64         `json:"recheckProgress"`
+	SizeWhenDone            int64            `json:"sizeWhenDone"`
+	LeftUntilDone            int64            `json:"leftUntilDone"`
+	RateDownload             int64            `json:"rateDownload"`
+	RateUpload               int64            `json:"rateUpload"`
+	TrackerStats             []rawTrackerStat `json:"trackerStats"`
+	MetadataPercentComplete  float64         `json:"metadataPercentComplete"`
+	TotalSize                int64          `json:"totalSize"`
+	DownloadedEver           int64            `json:"downloadedEver"`
+	UploadedEver             int64            `json:"uploadedEver"`
+	PeersSendingToUs         int             `json:"peersSendingToUs"`
+	PeersGettingFromUs       int             `json:"peersGettingFromUs"`
+	Seeders                   int             `json:"seeders"`
+	Leechers                 int             `json:"leechers"`
+	ETA                      int64            `json:"eta"`
+	UploadRatio              float64         `json:"uploadRatio"`
+	AddedDate                int64            `json:"addedDate"`
+	DoneDate                 int64            `json:"doneDate"`
+	ActivityDate             int64            `json:"activityDate"`
+	BandwidthPriority        int             `json:"bandwidthPriority"`
+	QueuePosition            int             `json:"queuePosition"`
+	IsPrivate                bool            `json:"isPrivate"`
+	Labels                   []string        `json:"labels"`
+	DownloadDir              string          `json:"downloadDir"`
+}
+
+type rawTrackerStat struct {
+	AnnounceURL string `json:"announceURL"`
+	Status      int    `json:"status"`
+	Seeders      int    `json:"seeders"`
+	Leechers     int    `json:"leechers"`
+	IsEnabled    bool   `json:"isEnabled"`
+}
+
+// TorrentGet returns all torrents. With fullInfo, downloadDir and
+// trackerStats are also requested. On RPC >= 16 it requests
+// format:"table" and converts the table back to objects.
+func (c *Client) TorrentGet(fullInfo bool) ([]model.Torrent, error) {
+	c.ensureRPCVersion()
+	fields := baseTorrentFields
+	if fullInfo {
+		fields = fullTorrentFields
+	}
+	args := map[string]any{
+		"fields": fields,
+	}
+	if c.RPCVersion() >= 16 {
+		args["format"] = "table"
+	}
+	raw, err := c.doRequest("torrent-get", args)
+	if err != nil {
+		return nil, err
+	}
+	return parseTorrentGetResponse(raw, fields)
+}
+
+func parseTorrentGetResponse(raw json.RawMessage, requestedFields []string) ([]model.Torrent, error) {
+	var env struct {
+		Torrents json.RawMessage `json:"torrents"`
+		Table    *tableResponse   `json:"table"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, fmt.Errorf("decode torrent-get arguments: %w", err)
+	}
+	if env.Table != nil && len(env.Table.Rows) > 0 {
+		out := make([]model.Torrent, 0, len(env.Table.Rows))
+		for _, row := range env.Table.Rows {
+			if isHeaderRow(row) {
+				continue
+			}
+			t, err := torrentFromTableRow(env.Table.Fields, row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, t)
+		}
+		return out, nil
+	}
+	if len(env.Torrents) == 0 {
+		return nil, errors.New("torrent-get response missing torrents")
+	}
+	// Table format may also arrive as an array of arrays in "torrents".
+	if len(env.Torrents) > 0 && env.Torrents[0] == '[' {
+		var rows [][]json.RawMessage
+		if err := json.Unmarshal(env.Torrents, &rows); err == nil {
+			// The first row is a header of field names (the server may
+			// drop unsupported fields, so use it, not requestedFields).
+			fields := requestedFields
+			data := rows
+			if len(rows) > 0 && isHeaderRow(rows[0]) {
+				fields = make([]string, 0, len(rows[0]))
+				for _, v := range rows[0] {
+					fields = append(fields, asString(v))
+				}
+				data = rows[1:]
+			}
+			out := make([]model.Torrent, 0, len(data))
+			for _, row := range data {
+				t, err := torrentFromTableRow(fields, row)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, t)
+			}
+			return out, nil
+		}
+	}
+	var raws []rawTorrent
+	if err := json.Unmarshal(env.Torrents, &raws); err != nil {
+		return nil, fmt.Errorf("decode torrents: %w", err)
+	}
+	out := make([]model.Torrent, 0, len(raws))
+	for _, r := range raws {
+		out = append(out, rawToModel(r))
+	}
+	return out, nil
+}
+
+// isHeaderRow reports whether a table row is the field-name header row
+// (first element is the string "id").
+func isHeaderRow(row []json.RawMessage) bool {
+	return len(row) > 0 && len(row[0]) > 0 && row[0][0] == '"'
+}
+
+type tableResponse struct {
+	Fields []string            `json:"fields"`
+	Rows   [][]json.RawMessage `json:"rows"`
+}
+
+func rawToModel(r rawTorrent) model.Torrent {
+	t := model.Torrent{
+		ID:                      r.ID,
+		Name:                    r.Name,
+		Status:                  model.Status(r.Status),
+		ErrorString:             r.ErrorString,
+		AnnounceResponse:        r.AnnounceResponse,
+		RecheckProgress:         r.RecheckProgress,
+		SizeWhenDone:            r.SizeWhenDone,
+		LeftUntilDone:           r.LeftUntilDone,
+		DownSpeed:               r.RateDownload,
+		UpSpeed:                 r.RateUpload,
+		MetadataPercentComplete: r.MetadataPercentComplete,
+		TotalSize:               r.TotalSize,
+		DownloadedEver:          r.DownloadedEver,
+		UploadedEver:            r.UploadedEver,
+		PeersSendingToUs:        r.PeersSendingToUs,
+		PeersGettingFromUs:      r.PeersGettingFromUs,
+		Seeders:                 r.Seeders,
+		Leechers:                r.Leechers,
+		ETA:                     r.ETA,
+		UploadRatio:            r.UploadRatio,
+		AddedDate:               r.AddedDate,
+		DoneDate:                r.DoneDate,
+		ActivityDate:            r.ActivityDate,
+		BandwidthPriority:       r.BandwidthPriority,
+		QueuePosition:           r.QueuePosition,
+		IsPrivate:               r.IsPrivate,
+		Labels:                  r.Labels,
+		DownloadDir:             r.DownloadDir,
+	}
+	for _, ts := range r.TrackerStats {
+		t.TrackerStats = append(t.TrackerStats, model.TrackerStat{
+			AnnounceURL: ts.AnnounceURL,
+			Status:      ts.Status,
+			Seeders:      ts.Seeders,
+			Leechers:     ts.Leechers,
+			IsEnabled:    ts.IsEnabled,
+		})
+	}
+	return t
+}
+
+func torrentFromTableRow(fields []string, row []json.RawMessage) (model.Torrent, error) {
+	var t model.Torrent
+	for i, field := range fields {
+		if i >= len(row) {
+			break
+		}
+		v := row[i]
+		switch field {
+		case "id":
+			t.ID = asInt64(v)
+		case "name":
+			t.Name = asString(v)
+		case "status":
+			t.Status = model.Status(asInt(v))
+		case "errorString":
+			t.ErrorString = asString(v)
+		case "announceResponse":
+			t.AnnounceResponse = asString(v)
+		case "recheckProgress":
+			t.RecheckProgress = asFloat(v)
+		case "sizeWhenDone":
+			t.SizeWhenDone = asInt64(v)
+		case "leftUntilDone":
+			t.LeftUntilDone = asInt64(v)
+		case "rateDownload":
+			t.DownSpeed = asInt64(v)
+		case "rateUpload":
+			t.UpSpeed = asInt64(v)
+		case "metadataPercentComplete":
+			t.MetadataPercentComplete = asFloat(v)
+		case "totalSize":
+			t.TotalSize = asInt64(v)
+		case "downloadedEver":
+			t.DownloadedEver = asInt64(v)
+		case "uploadedEver":
+			t.UploadedEver = asInt64(v)
+		case "peersSendingToUs":
+			t.PeersSendingToUs = asInt(v)
+		case "peersGettingFromUs":
+			t.PeersGettingFromUs = asInt(v)
+		case "seeders":
+			t.Seeders = asInt(v)
+		case "leechers":
+			t.Leechers = asInt(v)
+		case "eta":
+			t.ETA = asInt64(v)
+		case "uploadRatio":
+			t.UploadRatio = asFloat(v)
+		case "addedDate":
+			t.AddedDate = asInt64(v)
+		case "doneDate":
+			t.DoneDate = asInt64(v)
+		case "activityDate":
+			t.ActivityDate = asInt64(v)
+		case "bandwidthPriority":
+			t.BandwidthPriority = asInt(v)
+		case "queuePosition":
+			t.QueuePosition = asInt(v)
+		case "isPrivate":
+			t.IsPrivate = asBool(v)
+		case "labels":
+			t.Labels = asStringSlice(v)
+		case "downloadDir":
+			t.DownloadDir = asString(v)
+		case "trackerStats":
+			var stats []rawTrackerStat
+			if err := json.Unmarshal(v, &stats); err == nil {
+				for _, ts := range stats {
+					t.TrackerStats = append(t.TrackerStats, model.TrackerStat{
+						AnnounceURL: ts.AnnounceURL,
+						Status:      ts.Status,
+						Seeders:      ts.Seeders,
+						Leechers:     ts.Leechers,
+						IsEnabled:    ts.IsEnabled,
+					})
+				}
+			}
+		}
+	}
+	return t, nil
+}
+
+func asInt64(v json.RawMessage) int64 {
+	var n int64
+	_ = json.Unmarshal(v, &n)
+	return n
+}
+
+func asInt(v json.RawMessage) int {
+	var n int
+	_ = json.Unmarshal(v, &n)
+	return n
+}
+
+func asFloat(v json.RawMessage) float64 {
+	var f float64
+	_ = json.Unmarshal(v, &f)
+	return f
+}
+
+func asString(v json.RawMessage) string {
+	var s string
+	_ = json.Unmarshal(v, &s)
+	return s
+}
+
+func asBool(v json.RawMessage) bool {
+	var b bool
+	_ = json.Unmarshal(v, &b)
+	return b
+}
+
+func asStringSlice(v json.RawMessage) []string {
+	var s []string
+	_ = json.Unmarshal(v, &s)
+	return s
+}
