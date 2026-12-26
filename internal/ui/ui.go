@@ -56,9 +56,8 @@ type controller struct {
 	stop    chan struct{}
 	gen     atomic.Int64 // generation counter; stale polls are discarded
 
-	statusLabel  *widget.Label
-	detailsLabel *widget.Label
-	table        *widget.Table
+	statusLabel *widget.Label
+	table       *widget.Table
 
 	// Selected torrent, tracked by id (Fyne Table selection is a
 	// single row; multi-select is not available). selectedRow is
@@ -66,6 +65,21 @@ type controller struct {
 	selectedID   int64
 	selectedRow  int
 	hasSelection bool
+
+	// M3 details pane (see details.go).
+	detailGen        atomic.Int64 // generation; stale detail fetches are discarded
+	detailsStatus    *widget.Label
+	generalLabel     *widget.Label
+	prioritySelect   *widget.Select
+	suppressPriority bool
+	peerTable        *widget.Table
+	fileTable        *widget.Table
+	trackerTable     *widget.Table
+	detailPeers      []model.Peer
+	detailFiles      *model.TorrentFiles
+	detailTrackers   []model.Tracker
+	detailGeneral    *model.GeneralInfo
+	selectedFileRow  int
 }
 
 func newController(a fyne.App, w fyne.Window) *controller {
@@ -112,7 +126,6 @@ func (c *controller) saveSettings(url, user, pass string, interval int) {
 
 func (c *controller) build() fyne.CanvasObject {
 	c.statusLabel = widget.NewLabel("Starting…")
-	c.detailsLabel = widget.NewLabel("No torrent selected.")
 
 	toolbar := container.NewHBox(
 		c.statusLabel,
@@ -128,7 +141,8 @@ func (c *controller) build() fyne.CanvasObject {
 	)
 	toolbar.Resize(fyne.NewSize(0, 36))
 
-	c.table = c.buildTable() // build first: SetSelected below fires callbacks that use c.table
+	c.table = c.buildTable()            // build first: SetSelected below fires callbacks that use c.table
+	detailsPane := c.buildDetailsPane() // before pollLoop: tables must exist for refreshPeersTrackers
 
 	sortSelect := widget.NewSelect([]string{
 		"Name", "ID", "Status", "Progress", "Down speed", "Up speed", "Size", "ETA",
@@ -168,9 +182,10 @@ func (c *controller) build() fyne.CanvasObject {
 	go c.pollLoop()
 	// Table must be the Border centre so it expands to fill the window;
 	// wrapping it in a VBox gave it only its minimum (single-row) height.
+	// The details pane is the fixed-height (~260px) bottom.
 	return container.NewBorder(
 		container.NewVBox(toolbar, controls),
-		c.detailsLabel, nil, nil, c.table)
+		detailsPane, nil, nil, c.table)
 }
 
 func (c *controller) buildTable() *widget.Table {
@@ -210,12 +225,22 @@ func (c *controller) buildTable() *widget.Table {
 		if t, ok := c.store.TorrentAt(id.Row); ok {
 			c.selectedID = t.ID
 			c.hasSelection = true
-			c.detailsLabel.SetText(detailsText(t))
+			c.loadDetails(t.ID)
 		}
 	}
 	table.OnUnselected = func(id widget.TableCellID) {
 		if id.Row == c.selectedRow {
 			c.hasSelection = false
+			c.detailGen.Add(1) // discard in-flight detail fetches
+			c.detailPeers = nil
+			c.detailFiles = nil
+			c.detailTrackers = nil
+			c.detailGeneral = nil
+			c.detailsStatus.SetText("No torrent selected.")
+			c.generalLabel.SetText("No torrent selected.")
+			c.peerTable.Refresh()
+			c.fileTable.Refresh()
+			c.trackerTable.Refresh()
 		}
 	}
 	return table
@@ -416,13 +441,6 @@ func cellText(t model.Torrent, col int) string {
 	}
 }
 
-func detailsText(t model.Torrent) string {
-	return fmt.Sprintf("%s (id %d) — %s, %s, down %s, up %s, ETA %s, ratio %.2f, added %s",
-		truncate(t.Name, 60), t.ID, t.Status, formatBytes(t.TotalSize),
-		formatSpeed(t.SmoothedDownSpeed), formatSpeed(t.SmoothedUpSpeed),
-		formatETA(t.ETA), t.UploadRatio, formatTime(t.AddedDate))
-}
-
 func (c *controller) requestRefresh() {
 	select {
 	case c.trigger <- struct{}{}:
@@ -473,6 +491,7 @@ func (c *controller) pollOnce() {
 		c.statusLabel.SetText(fmt.Sprintf("Connected — %d torrents (%d new, %d updated, %d removed)",
 			c.store.Len(), diff.Added, diff.Updated, diff.Removed))
 		c.table.Refresh()
+		c.refreshPeersTrackers()
 	})
 }
 

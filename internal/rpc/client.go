@@ -248,6 +248,11 @@ type rawTrackerStat struct {
 	SeederCount   *int   `json:"seederCount"`
 	LeecherCount  *int   `json:"leecherCount"`
 	IsEnabled     bool   `json:"isEnabled"`
+	// Detail fields (4.x trackerStats), used by GetTrackers.
+	LastAnnounceSucceeded bool   `json:"lastAnnounceSucceeded"`
+	LastAnnounceResult    string `json:"lastAnnounceResult"`
+	NextAnnounceTime      int64  `json:"nextAnnounceTime"`
+	Tier                  *int   `json:"tier"`
 }
 
 func convertTrackerStat(ts rawTrackerStat) model.TrackerStat {
