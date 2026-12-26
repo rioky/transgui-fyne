@@ -7,6 +7,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/model"
@@ -142,7 +143,7 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	header := container.NewHBox(
 		widget.NewLabel("Torrent details"),
 		c.detailsStatus,
-		widget.NewButton("Refresh details", func() {
+		widget.NewButtonWithIcon("Refresh details", theme.ViewRefreshIcon(), func() {
 			if c.hasSelection {
 				c.loadDetails(c.selectedID)
 			}

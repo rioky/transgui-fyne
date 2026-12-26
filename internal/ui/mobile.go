@@ -5,6 +5,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/model"
@@ -55,20 +56,29 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	c.statusLabel = widget.NewLabel("Starting…")
 
 	toolbar := container.NewHBox(
-		widget.NewButton("Add Torrent…", c.showAddTorrent),
-		widget.NewButton("Refresh now", func() { c.requestRefresh() }),
-		widget.NewButton("Settings…", c.showSettings),
+		widget.NewButtonWithIcon("Add Torrent…", theme.ContentAddIcon(), c.showAddTorrent),
+		widget.NewButtonWithIcon("Refresh now", theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
+		widget.NewButton("Appearance…", c.showAppearance),
+		widget.NewButtonWithIcon("Settings…", theme.SettingsIcon(), c.showSettings),
 	)
 
-	filterSelect := widget.NewSelect([]string{
-		"All", "Active", "Downloading", "Completed", "Stopped", "Error",
+	c.mobileFilterSelect = widget.NewSelect([]string{
+		"All", "Active", "Downloading", "Completed", "Stopped", "Error", "Waiting",
 	}, func(s string) {
-		c.store.SetFilter(filterFor(s))
+		c.store.SetFilter(filterForOption(s))
 		if c.mobileList != nil {
 			c.mobileList.Refresh()
 		}
 	})
-	filterSelect.SetSelected("All")
+	c.mobileFilterSelect.SetSelected("All")
+
+	c.mobileLocationSelect = widget.NewSelect([]string{"All locations"}, func(s string) {
+		c.store.SetLocation(locationFromOption(s))
+		if c.mobileList != nil {
+			c.mobileList.Refresh()
+		}
+	})
+	c.mobileLocationSelect.SetSelected("All locations")
 
 	search := widget.NewEntry()
 	search.SetPlaceHolder("Search by name…")
@@ -125,7 +135,8 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	c.mobileList.HideSeparators = false
 
 	controls := container.NewVBox(
-		container.NewHBox(widget.NewLabel("Filter:"), filterSelect),
+		container.NewHBox(widget.NewLabel("Filter:"), c.mobileFilterSelect),
+		container.NewHBox(widget.NewLabel("Location:"), c.mobileLocationSelect),
 		search,
 	)
 	// Border layout: toolbar + filter/search on top, status below,
@@ -289,7 +300,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	tabs.SetTabLocation(container.TabLocationTop)
 
 	header := container.NewHBox(
-		widget.NewButton("← Back", func() {
+		widget.NewButtonWithIcon("Back", theme.NavigateBackIcon(), func() {
 			c.mobileDetailGen.Add(1) // discard in-flight detail fetches
 			if c.mobileRoot != nil {
 				c.window.SetContent(c.mobileRoot)
@@ -298,11 +309,11 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 		widget.NewLabel(truncate(name, 60)),
 	)
 	actions := container.NewHBox(
-		widget.NewButton("Start", func() { c.startByID(id, name) }),
-		widget.NewButton("Stop", func() { c.stopByID(id, name) }),
-		widget.NewButton("Verify", func() { c.verifyByID(id, name) }),
-		widget.NewButton("Remove", func() { c.removeByID(id, name) }),
-		widget.NewButton("Refresh details", loadDetails),
+		widget.NewButtonWithIcon("Start", theme.MediaPlayIcon(), func() { c.startByID(id, name) }),
+		widget.NewButtonWithIcon("Stop", theme.MediaStopIcon(), func() { c.stopByID(id, name) }),
+		widget.NewButtonWithIcon("Verify", theme.ViewRefreshIcon(), func() { c.verifyByID(id, name) }),
+		widget.NewButtonWithIcon("Remove", theme.DeleteIcon(), func() { c.removeByID(id, name) }),
+		widget.NewButtonWithIcon("Refresh details", theme.ViewRefreshIcon(), loadDetails),
 	)
 	content := container.NewBorder(
 		container.NewVBox(header, actions, detailStatus),

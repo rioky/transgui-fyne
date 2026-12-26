@@ -1,0 +1,168 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	"fyne.io/fyne/v2"
+
+	"transgui-fyne/internal/model"
+)
+
+func TestParseVisibleColumnsDefaultAll(t *testing.T) {
+	got := parseVisibleColumns("")
+	if len(got) != len(allColumns) {
+		t.Fatalf("empty pref: got %v, want all %d columns", got, len(allColumns))
+	}
+	if got[0] != colIDName {
+		t.Fatalf("first column = %q, want name", got[0])
+	}
+}
+
+func TestParseVisibleColumnsSubset(t *testing.T) {
+	got := parseVisibleColumns("size,name,unknown,down,down")
+	// Canonical order, deduplicated, unknown dropped, name forced.
+	want := []string{colIDName, colIDDown, colIDSize}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	// Name forced even when omitted.
+	got = parseVisibleColumns("status")
+	if len(got) != 2 || got[0] != colIDName || got[1] != colIDStatus {
+		t.Fatalf("name-only omitted: got %v", got)
+	}
+}
+
+func TestEncodeVisibleColumns(t *testing.T) {
+	if got := encodeVisibleColumns([]string{colIDSize, colIDName}); got != "name,size" {
+		t.Fatalf("encode = %q, want name,size", got)
+	}
+	if got := encodeVisibleColumns([]string{}); got != "name" {
+		t.Fatalf("encode empty = %q, want name only", got)
+	}
+	// Round-trip.
+	enc := encodeVisibleColumns([]string{colIDETA, colIDStatus})
+	if got := parseVisibleColumns(enc); len(got) != 3 || got[0] != colIDName || got[1] != colIDStatus || got[2] != colIDETA {
+		t.Fatalf("round-trip parse(%q) = %v", enc, got)
+	}
+}
+
+func TestColumnDefsForVisible(t *testing.T) {
+	defs := columnDefsForVisible([]string{colIDSize})
+	if len(defs) != 2 || defs[0].ID != colIDName || defs[1].ID != colIDSize {
+		t.Fatalf("defs = %v, want name+size", defs)
+	}
+	if defs[1].Title != "Size" {
+		t.Fatalf("size title = %q", defs[1].Title)
+	}
+	// All defs have a cellText function that does not panic on a zero torrent.
+	for _, def := range allColumns {
+		_ = def.cellText(model.Torrent{})
+	}
+}
+
+func TestFilterOptionsAndParsing(t *testing.T) {
+	counts := map[model.Filter]int{
+		model.FilterAll: 1745, model.FilterActive: 4, model.FilterDownloading: 1,
+		model.FilterCompleted: 3, model.FilterStopped: 1738, model.FilterError: 0, model.FilterWaiting: 0,
+	}
+	opts := filterOptions(counts)
+	if opts[0] != "All (1745)" || opts[1] != "Active (4)" || opts[4] != "Stopped (1738)" {
+		t.Fatalf("filterOptions = %v", opts)
+	}
+	if got := filterForOption("Downloading (1)"); got != model.FilterDownloading {
+		t.Fatalf("filterForOption counted = %v", got)
+	}
+	if got := filterForOption("All"); got != model.FilterAll {
+		t.Fatalf("filterForOption plain = %v", got)
+	}
+	if got := filterForOption("Stopped (1738)"); got != model.FilterStopped {
+		t.Fatalf("filterForOption stopped = %v", got)
+	}
+}
+
+func TestLocationOptionsAndParsing(t *testing.T) {
+	counts := []model.LocationCount{
+		{Dir: "", Count: 2},
+		{Dir: "/data", Count: 10},
+	}
+	if opts := locationOptions(counts, false); len(opts) != 1 || opts[0] != "All locations" {
+		t.Fatalf("unknown locations opts = %v", opts)
+	}
+	opts := locationOptions(counts, true)
+	if len(opts) != 3 || opts[1] != "Unknown (2)" || opts[2] != "/data (10)" {
+		t.Fatalf("known location opts = %v", opts)
+	}
+	if got := locationFromOption("All locations"); got != "" {
+		t.Fatalf("all -> %q", got)
+	}
+	if got := locationFromOption("Unknown (2)"); got != model.LocationUnknown {
+		t.Fatalf("unknown -> %q", got)
+	}
+	if got := locationFromOption("/data (10)"); got != "/data" {
+		t.Fatalf("/data -> %q", got)
+	}
+	// Directory containing " (" in the name: lastIndex strips the count.
+	if got := locationFromOption("/data (old) (5)"); got != "/data (old)" {
+		t.Fatalf("paren dir -> %q", got)
+	}
+}
+
+func TestNormalizeThemeVariant(t *testing.T) {
+	if normalizeThemeVariant("light") != themeVariantLight {
+		t.Fatal("light should stay light")
+	}
+	if normalizeThemeVariant("dark") != themeVariantDark {
+		t.Fatal("dark should stay dark")
+	}
+	if normalizeThemeVariant("") != themeVariantDark {
+		t.Fatal("empty should default dark")
+	}
+	if normalizeThemeVariant("bogus") != themeVariantDark {
+		t.Fatal("bogus should default dark")
+	}
+}
+
+func TestFormDialogSize(t *testing.T) {
+	if got := formDialogSize(false, fyne.NewSize(1200, 800)); got != fyne.NewSize(480, 320) {
+		t.Fatalf("desktop dialog size = %v, want 480x320", got)
+	}
+	if got := formDialogSize(true, fyne.NewSize(400, 800)); got != fyne.NewSize(360, 720) {
+		t.Fatalf("mobile dialog size = %v, want 360x720 (90%%)", got)
+	}
+	if got := formDialogSize(true, fyne.NewSize(0, 0)); got != fyne.NewSize(480, 320) {
+		t.Fatalf("mobile unknown size = %v, want fallback 480x320", got)
+	}
+}
+
+func TestColumnCellText(t *testing.T) {
+	byID := make(map[string]columnDef, len(allColumns))
+	for _, def := range allColumns {
+		byID[def.ID] = def
+	}
+	tr := model.Torrent{
+		Name: "ubuntu.iso", Status: model.StatusDownloading,
+		SizeWhenDone: 1000, LeftUntilDone: 500, TotalSize: 1000,
+		Seeders: 3, Leechers: 2, ETA: 60,
+	}
+	if got := byID[colIDName].cellText(tr); !strings.Contains(got, "ubuntu.iso") {
+		t.Fatalf("name cell = %q", got)
+	}
+	if got := byID[colIDStatus].cellText(tr); got != "downloading" {
+		t.Fatalf("status cell = %q", got)
+	}
+	if got := byID[colIDProgress].cellText(tr); got != "50.0%" {
+		t.Fatalf("progress cell = %q", got)
+	}
+	if got := byID[colIDSeedsPeers].cellText(tr); got != "3/2" {
+		t.Fatalf("seeds/peers cell = %q", got)
+	}
+	if got := byID[colIDETA].cellText(tr); got != "1m 0s" {
+		t.Fatalf("eta cell = %q", got)
+	}
+}

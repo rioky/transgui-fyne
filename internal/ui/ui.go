@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/storage"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/model"
@@ -23,12 +24,14 @@ import (
 )
 
 const (
-	prefRPCURL      = "rpc.url"
-	prefUsername    = "rpc.username"
-	prefPassword    = "rpc.password"
-	prefInterval    = "poll.intervalSeconds"
-	defaultRPCURL   = "http://10.0.0.2:9091/transmission/rpc"
-	defaultInterval = 5 // desktop default poll interval (seconds)
+	prefRPCURL         = "rpc.url"
+	prefUsername       = "rpc.username"
+	prefPassword       = "rpc.password"
+	prefInterval       = "poll.intervalSeconds"
+	prefVisibleColumns = "ui.visibleColumns"
+	prefThemeVariant   = "ui.themeVariant"
+	defaultRPCURL      = "http://10.0.0.2:9091/transmission/rpc"
+	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
 	// background polling is cheaper / less chatty than on desktop
 	// (SPEC section 6: 15-30s in background). Users can still change it
@@ -56,14 +59,12 @@ func defaultIntervalForDevice() int {
 	return defaultInterval
 }
 
-var columnHeaders = []string{"Name", "Status", "Progress", "Down", "Up", "ETA", "Size", "Seeds/Peers"}
-
 // Run creates the Fyne app and window and blocks until it quits.
 // Desktop gets the 1200x800 table UI (ui.go); mobile gets the full-screen
 // card list (mobile.go) with no fixed size and no tray.
 func Run() {
 	a := app.NewWithID("transgui-fyne")
-	a.SetIcon(nil)
+	a.SetIcon(fyne.NewStaticResource("transgui-fyne", appIcon))
 	w := a.NewWindow("Transmission Remote GUI (Fyne)")
 	c := newController(a, w)
 	if c.isMobile {
@@ -102,6 +103,18 @@ type controller struct {
 
 	statusLabel *widget.Label
 	table       *widget.Table
+	tableHolder *fyne.Container // wraps c.table so it can be rebuilt on column change
+
+	// M5: column visibility, filter/location selects, appearance.
+	visibleColumns       []string
+	themeVariant         string
+	filterSelect         *widget.Select
+	locationSelect       *widget.Select
+	mobileFilterSelect   *widget.Select
+	mobileLocationSelect *widget.Select
+	pollCount            int
+	wantFullFetch        atomic.Bool
+	locationFetchFailed  bool
 
 	// Mobile UI (see mobile.go).
 	mobileList      *widget.List
@@ -174,6 +187,11 @@ func (c *controller) loadSettings() {
 	}
 	c.client = rpc.NewClient(url, user, pass)
 	c.interval = time.Duration(interval) * time.Second
+	// Restore saved theme before first window content, and saved
+	// desktop column visibility (all columns when none saved).
+	c.themeVariant = normalizeThemeVariant(p.StringWithFallback(prefThemeVariant, themeVariantDark))
+	applyThemeVariant(c.app, c.themeVariant)
+	c.visibleColumns = parseVisibleColumns(p.String(prefVisibleColumns))
 }
 
 func (c *controller) saveSettings(url, user, pass string, interval int) {
@@ -199,71 +217,93 @@ func (c *controller) build() fyne.CanvasObject {
 	toolbar := container.NewHBox(
 		c.statusLabel,
 		widget.NewSeparator(),
-		widget.NewButton("Start", c.startSelected),
-		widget.NewButton("Stop", c.stopSelected),
-		widget.NewButton("Verify", c.verifySelected),
-		widget.NewButton("Remove", c.removeSelected),
-		widget.NewButton("Add Torrent…", c.showAddTorrent),
+		widget.NewButtonWithIcon("Start", theme.MediaPlayIcon(), c.startSelected),
+		widget.NewButtonWithIcon("Stop", theme.MediaStopIcon(), c.stopSelected),
+		widget.NewButtonWithIcon("Verify", theme.ViewRefreshIcon(), c.verifySelected),
+		widget.NewButtonWithIcon("Remove", theme.DeleteIcon(), c.removeSelected),
+		widget.NewButtonWithIcon("Add Torrent…", theme.ContentAddIcon(), c.showAddTorrent),
 		widget.NewSeparator(),
-		widget.NewButton("Refresh now", func() { c.requestRefresh() }),
-		widget.NewButton("Connection settings…", c.showSettings),
+		widget.NewButtonWithIcon("Refresh now", theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
+		widget.NewButton("Columns…", c.showColumnsDialog),
+		widget.NewButton("Appearance…", c.showAppearance),
+		widget.NewButtonWithIcon("Connection settings…", theme.SettingsIcon(), c.showSettings),
 	)
 	toolbar.Resize(fyne.NewSize(0, 36))
 
 	c.table = c.buildTable()            // build first: SetSelected below fires callbacks that use c.table
 	detailsPane := c.buildDetailsPane() // before pollLoop: tables must exist for refreshPeersTrackers
+	c.tableHolder = container.NewMax(c.table)
 
 	sortSelect := widget.NewSelect([]string{
 		"Name", "ID", "Status", "Progress", "Down speed", "Up speed", "Size", "ETA",
 	}, func(s string) {
 		c.store.SetSort(sortFieldFor(s), false)
-		c.table.Refresh()
+		if c.table != nil {
+			c.table.Refresh()
+		}
 	})
 	sortSelect.SetSelected("Name")
 
 	descCheck := widget.NewCheck("Descending", func(checked bool) {
 		c.store.SetSort(c.store.SortField(), checked)
-		c.table.Refresh()
+		if c.table != nil {
+			c.table.Refresh()
+		}
 	})
 
-	filterSelect := widget.NewSelect([]string{
+	c.filterSelect = widget.NewSelect([]string{
 		"All", "Active", "Downloading", "Completed", "Stopped", "Error", "Waiting",
 	}, func(s string) {
-		c.store.SetFilter(filterFor(s))
-		c.table.Refresh()
+		c.store.SetFilter(filterForOption(s))
+		if c.table != nil {
+			c.table.Refresh()
+		}
 	})
-	filterSelect.SetSelected("All")
+	c.filterSelect.SetSelected("All")
+
+	c.locationSelect = widget.NewSelect([]string{"All locations"}, func(s string) {
+		c.store.SetLocation(locationFromOption(s))
+		if c.table != nil {
+			c.table.Refresh()
+		}
+	})
+	c.locationSelect.SetSelected("All locations")
 
 	search := widget.NewEntry()
 	search.SetPlaceHolder("Search by name…")
 	search.OnChanged = func(s string) {
 		c.store.SetQuery(s)
-		c.table.Refresh()
+		if c.table != nil {
+			c.table.Refresh()
+		}
 	}
 	search.Resize(fyne.NewSize(200, 0))
 
 	controls := container.NewHBox(
 		widget.NewLabel("Sort:"), sortSelect, descCheck,
-		widget.NewLabel("Filter:"), filterSelect,
+		widget.NewLabel("Filter:"), c.filterSelect,
+		widget.NewLabel("Location:"), c.locationSelect,
 		search,
 	)
 
 	go c.pollLoop()
 	// Table must be the Border centre so it expands to fill the window;
 	// wrapping it in a VBox gave it only its minimum (single-row) height.
-	// The details pane is the fixed-height (~260px) bottom.
+	// The details pane is the fixed-height (~260px) bottom. The table is
+	// wrapped in a Max holder so rebuildTable can swap in a new table.
 	return container.NewBorder(
 		container.NewVBox(toolbar, controls),
-		detailsPane, nil, nil, c.table)
+		detailsPane, nil, nil, c.tableHolder)
 }
 
 func (c *controller) buildTable() *widget.Table {
+	defs := columnDefsForVisible(c.visibleColumns)
 	table := widget.NewTable(
-		func() (int, int) { return c.store.ViewLen(), len(columnHeaders) },
+		func() (int, int) { return c.store.ViewLen(), len(defs) },
 		func() fyne.CanvasObject { return widget.NewLabel("") },
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
 			label, ok := obj.(*widget.Label)
-			if !ok {
+			if !ok || id.Col < 0 || id.Col >= len(defs) {
 				return
 			}
 			t, ok := c.store.TorrentAt(id.Row)
@@ -271,23 +311,18 @@ func (c *controller) buildTable() *widget.Table {
 				label.SetText("")
 				return
 			}
-			label.SetText(cellText(t, id.Col))
+			label.SetText(defs[id.Col].cellText(t))
 		},
 	)
 	table.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
 	table.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(columnHeaders) {
-			label.SetText(columnHeaders[id.Col])
+		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(defs) {
+			label.SetText(defs[id.Col].Title)
 		}
 	}
-	table.SetColumnWidth(0, 320)
-	table.SetColumnWidth(1, 110)
-	table.SetColumnWidth(2, 90)
-	table.SetColumnWidth(3, 100)
-	table.SetColumnWidth(4, 100)
-	table.SetColumnWidth(5, 80)
-	table.SetColumnWidth(6, 110)
-	table.SetColumnWidth(7, 110)
+	for i, def := range defs {
+		table.SetColumnWidth(i, def.Width)
+	}
 	table.SetRowHeight(-1, 32)
 	table.OnSelected = func(id widget.TableCellID) {
 		c.selectedRow = id.Row
@@ -511,33 +546,9 @@ func (c *controller) showAddTorrent() {
 	}, c.window).Show()
 }
 
-func cellText(t model.Torrent, col int) string {
-	switch col {
-	case 0:
-		return truncate(t.Name, 80)
-	case 1:
-		if t.IsError() {
-			return "error"
-		}
-		return t.Status.String()
-	case 2:
-		return fmt.Sprintf("%.1f%%", t.Progress()*100)
-	case 3:
-		return formatSpeed(t.SmoothedDownSpeed)
-	case 4:
-		return formatSpeed(t.SmoothedUpSpeed)
-	case 5:
-		return formatETA(t.ETA)
-	case 6:
-		return formatBytes(t.TotalSize)
-	case 7:
-		return fmt.Sprintf("%d/%d", t.Seeders, t.Leechers)
-	default:
-		return ""
-	}
-}
-
 func (c *controller) requestRefresh() {
+	// A manual refresh also refreshes downloadDir (full-info fetch).
+	c.wantFullFetch.Store(true)
 	select {
 	case c.trigger <- struct{}{}:
 	default:
@@ -595,12 +606,30 @@ func (c *controller) pollOnce() {
 		})
 		return
 	}
+	c.pollCount++
 	diff := c.store.ApplySnapshot(torrents)
+	// Full-info fetch (includes downloadDir, not present in the
+	// table-format poll): once at start, every 5th poll, or on a
+	// manual Refresh now.
+	if c.wantFullFetch.Load() || c.pollCount == 1 || c.pollCount%5 == 0 {
+		c.wantFullFetch.Store(false)
+		if full, ferr := client.TorrentGet(true); ferr != nil {
+			c.locationFetchFailed = true
+		} else {
+			c.locationFetchFailed = false
+			c.store.UpdateDownloadDirs(full)
+		}
+	}
 	fyne.Do(func() {
 		if c.statusLabel != nil {
-			c.statusLabel.SetText(fmt.Sprintf("Connected — %d torrents (%d new, %d updated, %d removed)",
-				c.store.Len(), diff.Added, diff.Updated, diff.Removed))
+			msg := fmt.Sprintf("Connected — %d torrents (%d new, %d updated, %d removed)",
+				c.store.Len(), diff.Added, diff.Updated, diff.Removed)
+			if c.locationFetchFailed {
+				msg += " (location info unavailable)"
+			}
+			c.statusLabel.SetText(msg)
 		}
+		c.refreshFilterSelects()
 		if c.mobileList != nil {
 			c.mobileList.Refresh()
 		} else if c.table != nil {
@@ -608,6 +637,115 @@ func (c *controller) pollOnce() {
 			c.refreshPeersTrackers()
 		}
 	})
+}
+
+// refreshFilterSelects rebuilds the status-filter and location select
+// options with current counts, preserving the current selection. It is
+// called on each successful poll for both desktop and mobile selects.
+func (c *controller) refreshFilterSelects() {
+	counts := c.store.FilterCounts()
+	opts := filterOptions(counts)
+	if c.filterSelect != nil {
+		c.filterSelect.SetOptions(opts)
+		c.filterSelect.SetSelected(filterOptionFor(c.store.Filter(), counts))
+	}
+	if c.mobileFilterSelect != nil {
+		c.mobileFilterSelect.SetOptions(opts)
+		c.mobileFilterSelect.SetSelected(filterOptionFor(c.store.Filter(), counts))
+	}
+	locCounts := c.store.LocationCounts()
+	locOpts := locationOptions(locCounts, c.store.DownloadDirsKnown())
+	if c.locationSelect != nil {
+		c.refreshLocationSelect(c.locationSelect, locOpts)
+	}
+	if c.mobileLocationSelect != nil {
+		c.refreshLocationSelect(c.mobileLocationSelect, locOpts)
+	}
+}
+
+// refreshLocationSelect sets location options, resetting to "All
+// locations" if the current location is no longer present.
+func (c *controller) refreshLocationSelect(sel *widget.Select, opts []string) {
+	if sel == nil {
+		return
+	}
+	current := c.store.Location()
+	want := "All locations"
+	if current != "" {
+		for _, o := range opts {
+			if locationFromOption(o) == current {
+				want = o
+				break
+			}
+		}
+		if want == "All locations" && current != "" {
+			c.store.SetLocation("")
+		}
+	}
+	sel.SetOptions(opts)
+	sel.SetSelected(want)
+}
+
+// filterOptions returns the status filter options with counts, in the
+// fixed order All/Active/Downloading/Completed/Stopped/Error/Waiting.
+func filterOptions(counts map[model.Filter]int) []string {
+	order := []model.Filter{
+		model.FilterAll, model.FilterActive, model.FilterDownloading,
+		model.FilterCompleted, model.FilterStopped, model.FilterError, model.FilterWaiting,
+	}
+	opts := make([]string, 0, len(order))
+	for _, f := range order {
+		opts = append(opts, fmt.Sprintf("%s (%d)", f.String(), counts[f]))
+	}
+	return opts
+}
+
+// filterOptionFor returns the counted option for f.
+func filterOptionFor(f model.Filter, counts map[model.Filter]int) string {
+	return fmt.Sprintf("%s (%d)", f.String(), counts[f])
+}
+
+// filterForOption maps a counted (or plain) filter option back to a Filter.
+func filterForOption(s string) model.Filter {
+	base := s
+	if i := strings.Index(s, " ("); i >= 0 {
+		base = s[:i]
+	}
+	return filterFor(base)
+}
+
+// locationOptions returns "All locations" plus one option per distinct
+// downloadDir with its count. When downloadDirs are not yet known only
+// "All locations" is offered.
+func locationOptions(counts []model.LocationCount, known bool) []string {
+	if !known {
+		return []string{"All locations"}
+	}
+	opts := []string{"All locations"}
+	for _, lc := range counts {
+		if lc.Dir == "" {
+			opts = append(opts, fmt.Sprintf("Unknown (%d)", lc.Count))
+		} else {
+			opts = append(opts, fmt.Sprintf("%s (%d)", lc.Dir, lc.Count))
+		}
+	}
+	return opts
+}
+
+// locationFromOption maps a location option back to a store location
+// value: "" for all, model.LocationUnknown for Unknown, or the directory.
+func locationFromOption(s string) string {
+	if strings.HasPrefix(s, "All locations") {
+		return ""
+	}
+	if strings.HasPrefix(s, "Unknown (") {
+		return model.LocationUnknown
+	}
+	// Strip a trailing " (count)" suffix.
+	if i := strings.LastIndex(s, " ("); i > 0 && strings.HasSuffix(s, ")") {
+		return s[:i]
+	}
+	return s
 }
 
 func (c *controller) showSettings() {
@@ -627,7 +765,7 @@ func (c *controller) showSettings() {
 		widget.NewFormItem("Password", passEntry),
 		widget.NewFormItem("Refresh interval (seconds)", intervalEntry),
 	}
-	dialog.ShowForm("Connection settings", "Save", "Cancel", form, func(ok bool) {
+	d := dialog.NewForm("Connection settings", "Save", "Cancel", form, func(ok bool) {
 		if !ok {
 			return
 		}
@@ -637,6 +775,25 @@ func (c *controller) showSettings() {
 		}
 		c.saveSettings(urlEntry.Text, userEntry.Text, passEntry.Text, interval)
 	}, c.window)
+	d.Resize(c.dialogSize())
+	d.Show()
+}
+
+// formDialogSize returns the size for form dialogs: 480x320 on desktop,
+// ~90% of the window on mobile.
+func formDialogSize(isMobile bool, windowSize fyne.Size) fyne.Size {
+	if isMobile && windowSize.Width > 0 && windowSize.Height > 0 {
+		return fyne.NewSize(windowSize.Width*0.9, windowSize.Height*0.9)
+	}
+	return fyne.NewSize(480, 320)
+}
+
+func (c *controller) dialogSize() fyne.Size {
+	var windowSize fyne.Size
+	if c.window != nil && c.window.Canvas() != nil {
+		windowSize = c.window.Canvas().Size()
+	}
+	return formDialogSize(c.isMobile, windowSize)
 }
 
 func sortFieldFor(s string) model.SortField {

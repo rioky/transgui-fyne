@@ -57,19 +57,19 @@ const (
 
 // Diff describes what changed in one ApplySnapshot call.
 type Diff struct {
-	Added       int
-	Updated     int
-	Removed     int
-	AddedIDs    []int64
-	RemovedIDs  []int64
+	Added      int
+	Updated    int
+	Removed    int
+	AddedIDs   []int64
+	RemovedIDs []int64
 }
 
 // speedHistory is a small ring buffer of recent down/up rates used to
 // compute smoothed speeds (the StoreSpeed analogue from the old code).
 type speedHistory struct {
-	down [10]int64
-	up   [10]int64
-	idx  int
+	down  [10]int64
+	up    [10]int64
+	idx   int
 	count int
 }
 
@@ -104,18 +104,32 @@ func (h *speedHistory) avgUp() int64 {
 	return sum / int64(h.count)
 }
 
+// LocationUnknown is the special location filter value matching torrents
+// whose downloadDir is not known (empty). It is distinct from "" which
+// means "all locations".
+const LocationUnknown = "\x00unknown"
+
+// LocationCount is one distinct downloadDir and how many torrents use it.
+// Dir may be empty for torrents whose downloadDir is not yet known.
+type LocationCount struct {
+	Dir   string
+	Count int
+}
+
 // Store holds the current torrent set, indexed by id, and maintains a
 // filtered+sorted view for the UI. It is safe for concurrent use.
 type Store struct {
-	mu      sync.RWMutex
-	byID    map[int64]*Torrent
-	order   []int64 // ids in last snapshot order
-	history map[int64]*speedHistory
-	filter  Filter
-	query   string
-	sortField SortField
-	sortDesc bool
-	view    []Torrent // filtered + sorted copy, for UI reads
+	mu                sync.RWMutex
+	byID              map[int64]*Torrent
+	order             []int64 // ids in last snapshot order
+	history           map[int64]*speedHistory
+	filter            Filter
+	location          string // "" = all locations, LocationUnknown, or a downloadDir
+	downloadDirsKnown bool
+	query             string
+	sortField         SortField
+	sortDesc          bool
+	view              []Torrent // filtered + sorted copy, for UI reads
 }
 
 // NewStore returns an empty store.
@@ -149,6 +163,108 @@ func (s *Store) Filter() Filter {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.filter
+}
+
+// SetLocation sets the downloadDir filter ("" = all, LocationUnknown, or a
+// specific directory) and recomputes the view. It combines with the status
+// filter and query.
+func (s *Store) SetLocation(loc string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.location == loc {
+		return
+	}
+	s.location = loc
+	s.refreshViewLocked()
+}
+
+// Location returns the current location filter ("" = all).
+func (s *Store) Location() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.location
+}
+
+// DownloadDirsKnown reports whether a full-info fetch has populated
+// downloadDir values. Before that, location filtering is not meaningful.
+func (s *Store) DownloadDirsKnown() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.downloadDirsKnown
+}
+
+// UpdateDownloadDirs merges only the downloadDir values from a full-info
+// fetch into the store, preserving all other fields (including speed
+// history). It marks downloadDirsKnown and recomputes the view if any
+// directory changed.
+func (s *Store) UpdateDownloadDirs(torrents []Torrent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.downloadDirsKnown = true
+	changed := false
+	for i := range torrents {
+		if torrents[i].DownloadDir == "" {
+			continue
+		}
+		if old, ok := s.byID[torrents[i].ID]; ok && old.DownloadDir != torrents[i].DownloadDir {
+			old.DownloadDir = torrents[i].DownloadDir
+			changed = true
+		}
+	}
+	if changed {
+		s.refreshViewLocked()
+	}
+}
+
+// FilterCounts returns the number of torrents (unfiltered) matching each
+// status filter. FilterAll counts every torrent; the other filters are
+// overlapping categories (e.g. Active includes Downloading).
+func (s *Store) FilterCounts() map[Filter]int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	counts := map[Filter]int{
+		FilterAll: 0, FilterActive: 0, FilterDownloading: 0,
+		FilterCompleted: 0, FilterStopped: 0, FilterError: 0, FilterWaiting: 0,
+	}
+	for _, id := range s.order {
+		t, ok := s.byID[id]
+		if !ok {
+			continue
+		}
+		for f := range counts {
+			if matchesFilter(t, f) {
+				counts[f]++
+			}
+		}
+	}
+	return counts
+}
+
+// LocationCounts returns distinct downloadDir values with counts, sorted
+// with the empty (unknown) directory first, then alphabetically.
+func (s *Store) LocationCounts() []LocationCount {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	byDir := make(map[string]int)
+	for _, id := range s.order {
+		if t, ok := s.byID[id]; ok {
+			byDir[t.DownloadDir]++
+		}
+	}
+	out := make([]LocationCount, 0, len(byDir))
+	for dir, n := range byDir {
+		out = append(out, LocationCount{Dir: dir, Count: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Dir == "" {
+			return true
+		}
+		if out[j].Dir == "" {
+			return false
+		}
+		return out[i].Dir < out[j].Dir
+	})
+	return out
 }
 
 // SetQuery sets the name search substring (case-insensitive) and
@@ -212,8 +328,15 @@ func (s *Store) ApplySnapshot(torrents []Torrent) Diff {
 		seen[t.ID] = struct{}{}
 		newOrder = append(newOrder, t.ID)
 		if old, ok := s.byID[t.ID]; ok {
-			// Update in place, preserving history.
+			// Update in place, preserving history and a cached
+			// downloadDir (polling uses format:"table", which does
+			// not include downloadDir, so an empty incoming value
+			// must not erase a value learned from a full-info fetch).
+			preservedDir := old.DownloadDir
 			*old = t
+			if old.DownloadDir == "" && preservedDir != "" {
+				old.DownloadDir = preservedDir
+			}
 			d.Updated++
 		} else {
 			cp := t
@@ -279,6 +402,13 @@ func (s *Store) refreshViewLocked() {
 			continue
 		}
 		if !matchesFilter(t, s.filter) {
+			continue
+		}
+		if s.location == LocationUnknown {
+			if t.DownloadDir != "" {
+				continue
+			}
+		} else if s.location != "" && t.DownloadDir != s.location {
 			continue
 		}
 		if s.query != "" && !strings.Contains(strings.ToLower(t.Name), strings.ToLower(s.query)) {
