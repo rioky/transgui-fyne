@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
@@ -172,5 +173,60 @@ func TestM17FileTableDirToggleTwiceViaSelect(t *testing.T) {
 	table.Select(widget.TableCellID{Row: 1, Col: 0})
 	if len(selectedPaths) != before+1 {
 		t.Fatalf("file re-Select paths = %v, want no new entry", selectedPaths)
+	}
+}
+
+func TestZeroPaddingThemeReportsZeroPadding(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	th := zeroPaddingTheme{base: fyne.CurrentApp().Settings().Theme()}
+	if got := th.Size(theme.SizeNamePadding); got != 0 {
+		t.Fatalf("zeroPadding SizeNamePadding = %v, want 0", got)
+	}
+	if got := th.Size(theme.SizeNameText); got <= 0 {
+		t.Fatalf("zeroPadding SizeNameText = %v, want delegated > 0", got)
+	}
+}
+
+// TestMainTableHasNoInterRowGap wraps a production-template table via
+// makeTableWithOverlayForRowHeight and taps at overlay Y=34 (header
+// 32 + 2px, which used to be the padding gap after row 0 and selected
+// row 0). With padding 0 there is no gap: row 0 is [32,64) and row 1
+// is [64,96) in table coordinates, so Y=34 selects row 1.
+func TestMainTableHasNoInterRowGap(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	lastRow := -1
+	table := widget.NewTable(
+		func() (int, int) { return 3, 1 },
+		func() fyne.CanvasObject { return newTorrentCell() },
+		func(id widget.TableCellID, obj fyne.CanvasObject) {},
+	)
+	table.ShowHeaderRow = true
+	table.CreateHeader = func() fyne.CanvasObject { return newHeaderCell(&controller{rowHeight: 32}) }
+	table.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
+		if hc, ok := template.(*headerCell); ok && id.Row == -1 {
+			hc.setHeader("", id.Col, "", false)
+		}
+	}
+	table.SetRowHeight(-1, 32)
+	table.SetColumnWidth(0, 200)
+	table.OnSelected = func(id widget.TableCellID) { lastRow = id.Row }
+	wrapped := makeTableWithOverlayForRowHeight(&controller{rowHeight: 32}, table)
+	wrapped.Resize(fyne.NewSize(300, 200))
+	// Reach the overlay inside the wrapped container (ThemeOverride
+	// holder -> tableOverlayLayout container -> [table, overlay]).
+	holder := wrapped.(*container.ThemeOverride).Content
+	inner := holder.(*fyne.Container)
+	if len(inner.Objects) < 2 {
+		t.Fatalf("wrapped inner objects = %d, want table+overlay", len(inner.Objects))
+	}
+	overlay, ok := inner.Objects[1].(*tableContextOverlay)
+	if !ok {
+		t.Fatalf("inner.Objects[1] = %T, want *tableContextOverlay", inner.Objects[1])
+	}
+	overlay.Tapped(&fyne.PointEvent{Position: fyne.NewPos(10, 34)})
+	if lastRow != 1 {
+		t.Fatalf("tap at overlay Y=34 selected row %d, want 1 (no gap)", lastRow)
 	}
 }

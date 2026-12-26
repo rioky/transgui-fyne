@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"image/color"
 	"math"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -70,14 +72,59 @@ var (
 	_ fyne.Tappable     = (*tableContextOverlay)(nil)
 )
 
+// zeroPaddingTheme delegates to the current app theme but reports
+// SizeNamePadding as 0, so widget.Table (which uses the padding as
+// the gap/separator between rows and columns) packs cells with no
+// inter-row gap at all. Everything else — colours, fonts, icons,
+// other sizes — follows the live app theme, so Light/Dark switches
+// still apply. Used only inside a ThemeOverride around the main
+// table; the rest of the UI keeps the normal 4px padding.
+type zeroPaddingTheme struct{ base fyne.Theme }
+
+func (t zeroPaddingTheme) current() fyne.Theme {
+	if fyne.CurrentApp() != nil {
+		if th := fyne.CurrentApp().Settings().Theme(); th != nil {
+			return th
+		}
+	}
+	return t.base
+}
+
+func (t zeroPaddingTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	return t.current().Color(name, variant)
+}
+
+func (t zeroPaddingTheme) Font(style fyne.TextStyle) fyne.Resource {
+	return t.current().Font(style)
+}
+
+func (t zeroPaddingTheme) Icon(name fyne.ThemeIconName) fyne.Resource {
+	return t.current().Icon(name)
+}
+
+func (t zeroPaddingTheme) Size(name fyne.ThemeSizeName) float32 {
+	if name == theme.SizeNamePadding {
+		return 0
+	}
+	return t.current().Size(name)
+}
+
 // makeTableWithOverlayForRowHeight builds the table+overlay container:
 // it wires the overlay to the controller and uses
-// headerHeightForRowHeight(rowHeight) for the overlay offset.
+// headerHeightForRowHeight(rowHeight) for the overlay offset. The
+// container is wrapped in a ThemeOverride with zeroPaddingTheme so
+// the table has no inter-row (or inter-column) gap: every Y is inside
+// a row, and zebra backgrounds touch instead of showing divider gaps.
 func makeTableWithOverlayForRowHeight(ctrl *controller, table *widget.Table) fyne.CanvasObject {
 	h := headerHeightForRowHeight(ctrl.rowHeight)
 	overlay := &tableContextOverlay{ctrl: ctrl, table: table, headerHeight: float32(h)}
 	overlay.ExtendBaseWidget(overlay)
-	return fyne.NewContainerWithLayout(tableOverlayLayout{headerHeight: float32(h)}, table, overlay)
+	inner := fyne.NewContainerWithLayout(tableOverlayLayout{headerHeight: float32(h)}, table, overlay)
+	var base fyne.Theme
+	if fyne.CurrentApp() != nil {
+		base = fyne.CurrentApp().Settings().Theme()
+	}
+	return container.NewThemeOverride(inner, zeroPaddingTheme{base: base})
 }
 
 func (o *tableContextOverlay) adjust(e *desktop.MouseEvent) desktop.MouseEvent {
