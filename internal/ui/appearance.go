@@ -34,9 +34,52 @@ func applyThemeVariant(a fyne.App, variant string) {
 	}
 }
 
-// showAppearance opens the Light/Dark theme dialog. The choice is persisted
-// in fyne.Preferences and applied immediately; it is also restored on
-// startup in loadSettings.
+// Allowed main-table row heights (M9).
+var allowedRowHeights = []int{24, 32, 40, 48}
+
+func isAllowedRowHeight(h int) bool {
+	for _, v := range allowedRowHeights {
+		if v == h {
+			return true
+		}
+	}
+	return false
+}
+
+func rowHeightLabel(h int) string {
+	switch h {
+	case 24:
+		return i18n.T(i18n.KeyRowHeightCompact)
+	case 40:
+		return i18n.T(i18n.KeyRowHeightLarge)
+	case 48:
+		return i18n.T(i18n.KeyRowHeightExtraLarge)
+	default:
+		return i18n.T(i18n.KeyRowHeightNormal)
+	}
+}
+
+func rowHeightOptions() []string {
+	opts := make([]string, 0, len(allowedRowHeights))
+	for _, h := range allowedRowHeights {
+		opts = append(opts, rowHeightLabel(h))
+	}
+	return opts
+}
+
+func rowHeightForLabel(s string) int {
+	for _, h := range allowedRowHeights {
+		if rowHeightLabel(h) == s {
+			return h
+		}
+	}
+	return 32
+}
+
+// showAppearance opens the Light/Dark theme dialog plus the M9 row-height
+// selector. Choices are persisted in fyne.Preferences and applied
+// immediately; the theme is also restored on startup in loadSettings.
+// A row-height change rebuilds the desktop table (mobile has no table).
 func (c *controller) showAppearance() {
 	darkLabel := i18n.T(i18n.KeyLabelDark)
 	lightLabel := i18n.T(i18n.KeyLabelLight)
@@ -46,8 +89,14 @@ func (c *controller) showAppearance() {
 	} else {
 		themeSelect.SetSelected(darkLabel)
 	}
+	rowHeightSelect := widget.NewSelect(rowHeightOptions(), nil)
+	if c.rowHeight <= 0 {
+		c.rowHeight = 32
+	}
+	rowHeightSelect.SetSelected(rowHeightLabel(c.rowHeight))
 	form := []*widget.FormItem{
 		widget.NewFormItem(i18n.T(i18n.KeyLabelTheme), themeSelect),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelRowHeight), rowHeightSelect),
 	}
 	d := dialog.NewForm(i18n.T(i18n.KeyDialogAppearance), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel), form, func(ok bool) {
 		if !ok {
@@ -60,6 +109,13 @@ func (c *controller) showAppearance() {
 		c.themeVariant = variant
 		c.app.Preferences().SetString(prefThemeVariant, variant)
 		applyThemeVariant(c.app, variant)
+		if h := rowHeightForLabel(rowHeightSelect.Selected); h != c.rowHeight {
+			c.rowHeight = h
+			c.app.Preferences().SetInt(prefRowHeight, h)
+			if !c.isMobile && c.tableHolder != nil {
+				c.rebuildTable()
+			}
+		}
 	}, c.window)
 	d.Resize(c.dialogSize())
 	d.Show()

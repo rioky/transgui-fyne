@@ -86,11 +86,15 @@ func (c *Client) setRPCVersion(v int) {
 }
 
 // SessionInfo is the subset of session-get arguments we care about.
+// SeedRatioLimit / SeedRatioLimited are reported by Transmission 4.x;
+// older daemons may omit them, leaving the zero values.
 type SessionInfo struct {
-	RPCVersion    int    `json:"rpc-version"`
-	Version       string `json:"version"`
-	MinRPCVersion int    `json:"min-rpc-version"`
-	DownloadDir   string `json:"download-dir"`
+	RPCVersion       int     `json:"rpc-version"`
+	Version          string  `json:"version"`
+	MinRPCVersion    int     `json:"min-rpc-version"`
+	DownloadDir      string  `json:"download-dir"`
+	SeedRatioLimit   float64 `json:"seedRatioLimit"`
+	SeedRatioLimited bool    `json:"seedRatioLimited"`
 }
 
 // SessionSet sends session-set with the given fields (e.g.

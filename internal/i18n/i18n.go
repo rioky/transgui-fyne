@@ -153,6 +153,14 @@ const (
 	KeyLabelAddMapping = "label.add_mapping"
 	KeyLabelRemoveMapping = "label.remove_mapping"
 	KeyLabelClose = "label.close"
+	KeyLabelRowHeight = "label.row_height"
+	KeyRowHeightCompact = "row_height.compact"
+	KeyRowHeightNormal = "row_height.normal"
+	KeyRowHeightLarge = "row_height.large"
+	KeyRowHeightExtraLarge = "row_height.extra_large"
+	KeyLabelSeedRatioLimit = "label.seed_ratio_limit"
+	KeyLabelSeedRatioLimited = "label.seed_ratio_limited"
+	KeyLabelSetSeedRatio = "label.set_seed_ratio"
 
 	KeySortName      = "sort.name"
 	KeySortID        = "sort.id"
@@ -320,6 +328,14 @@ var translations = map[string]map[string]string{
 		KeyLabelAddMapping:              "Add mapping",
 		KeyLabelRemoveMapping:            "Remove",
 		KeyLabelClose:                   "Close",
+		KeyLabelRowHeight:               "Row height",
+		KeyRowHeightCompact:             "Compact (24)",
+		KeyRowHeightNormal:              "Normal (32)",
+		KeyRowHeightLarge:              "Large (40)",
+		KeyRowHeightExtraLarge:          "Extra large (48)",
+		KeyLabelSeedRatioLimit:          "Seed ratio limit",
+		KeyLabelSeedRatioLimited:         "Seed ratio limited",
+		KeyLabelSetSeedRatio:             "Set seed ratio",
 		KeySortName:                    "Name",
 		KeySortID:                      "ID",
 		KeySortStatus:                  "Status",
@@ -480,6 +496,14 @@ var translations = map[string]map[string]string{
 		KeyLabelAddMapping:              "Добавить маппинг",
 		KeyLabelRemoveMapping:            "Удалить",
 		KeyLabelClose:                   "Закрыть",
+		KeyLabelRowHeight:               "Высота строки",
+		KeyRowHeightCompact:             "Компактная (24)",
+		KeyRowHeightNormal:              "Обычная (32)",
+		KeyRowHeightLarge:               "Большая (40)",
+		KeyRowHeightExtraLarge:           "Очень большая (48)",
+		KeyLabelSeedRatioLimit:          "Лимит коэффициента раздачи",
+		KeyLabelSeedRatioLimited:        "Ограничивать коэффициент раздачи",
+		KeyLabelSetSeedRatio:            "Установить коэффициент",
 		KeySortName:                    "Имя",
 		KeySortID:                      "ID",
 		KeySortStatus:                  "Статус",

@@ -233,8 +233,12 @@ func parsePort(s string) int {
 	return defaultPort
 }
 
-// showServerSettings shows session-get info, free space, and an editable
-// download-dir (session-set). Fetch is async; Set applies immediately.
+// showServerSettings shows session-get info (version, RPC version,
+// free space) and editable download-dir / seed-ratio settings
+// (session-set). Fetch is async; Set applies immediately. M9: the
+// dialog is 720x520 on desktop with the download-dir entry on its
+// own full-width row (label above), plus seed-ratio-limit /
+// seed-ratio-limited, in scrollable content.
 func (c *controller) showServerSettings() {
 	infoLabel := widget.NewLabel("Loading…")
 	infoLabel.Wrapping = fyne.TextWrapWord
@@ -242,6 +246,9 @@ func (c *controller) showServerSettings() {
 	freeLabel.Wrapping = fyne.TextWrapWord
 	downloadDirEntry := widget.NewEntry()
 	downloadDirEntry.SetPlaceHolder("/home/user/Downloads")
+	seedRatioEntry := widget.NewEntry()
+	seedRatioEntry.SetPlaceHolder("e.g. 2.0 (-1 = unlimited)")
+	seedRatioLimitedCheck := widget.NewCheck(i18n.T(i18n.KeyLabelSeedRatioLimited), nil)
 
 	refresh := func() {
 		infoLabel.SetText("Loading…")
@@ -256,13 +263,17 @@ func (c *controller) showServerSettings() {
 				return
 			}
 			fyne.Do(func() {
-				infoLabel.SetText(fmt.Sprintf("%s: %s  %s: %d  %s: %s",
+				infoLabel.SetText(fmt.Sprintf("%s: %s  %s: %d",
 					i18n.T(i18n.KeyLabelServerVersion), info.Version,
-					i18n.T(i18n.KeyLabelRPCVersion), info.RPCVersion,
-					i18n.T(i18n.KeyLabelDownloadDir), info.DownloadDir))
+					i18n.T(i18n.KeyLabelRPCVersion), info.RPCVersion))
 				if info.DownloadDir != "" && downloadDirEntry.Text == "" {
 					downloadDirEntry.SetText(info.DownloadDir)
 				}
+				// Populate seed-ratio fields from session-get when
+				// reported (Transmission 4.x); defaults 0/false if
+				// the daemon omits them.
+				seedRatioEntry.SetText(formatFloat(info.SeedRatioLimit))
+				seedRatioLimitedCheck.SetChecked(info.SeedRatioLimited)
 			})
 			if info.DownloadDir != "" {
 				free, ferr := client.FreeSpace(info.DownloadDir)
@@ -294,18 +305,41 @@ func (c *controller) showServerSettings() {
 			})
 		}()
 	})
+	setSeedRatioBtn := widget.NewButton(i18n.T(i18n.KeyLabelSetSeedRatio), func() {
+		limit, err := strconv.ParseFloat(strings.TrimSpace(seedRatioEntry.Text), 64)
+		if err != nil {
+			dialog.ShowError(fmt.Errorf("seed-ratio-limit: %v", err), c.window)
+			return
+		}
+		go func() {
+			err := c.currentClient().SessionSet(map[string]any{
+				"seed-ratio-limit":   limit,
+				"seed-ratio-limited": seedRatioLimitedCheck.Checked,
+			})
+			fyne.Do(func() {
+				if err != nil {
+					dialog.ShowError(err, c.window)
+					return
+				}
+				refresh()
+			})
+		}()
+	})
 	content := container.NewVBox(
 		infoLabel,
 		freeLabel,
 		widget.NewButton("Refresh", refresh),
-		container.NewHBox(
-			widget.NewLabel(i18n.T(i18n.KeyLabelDownloadDir)+":"),
-			downloadDirEntry, setBtn,
-		),
+		widget.NewLabel(i18n.T(i18n.KeyLabelDownloadDir)+":"),
+		downloadDirEntry,
+		setBtn,
+		widget.NewLabel(i18n.T(i18n.KeyLabelSeedRatioLimit)+":"),
+		seedRatioEntry,
+		seedRatioLimitedCheck,
+		setSeedRatioBtn,
 	)
-	d := dialog.NewCustom(i18n.T(i18n.KeyDialogServerSettings), i18n.T(i18n.KeyLabelClose), content, c.window)
+	d := dialog.NewCustom(i18n.T(i18n.KeyDialogServerSettings), i18n.T(i18n.KeyLabelClose), container.NewVScroll(content), c.window)
 	if !c.isMobile {
-		d.Resize(fyne.NewSize(560, 320))
+		d.Resize(fyne.NewSize(720, 520))
 	} else {
 		d.Resize(c.dialogSize())
 	}

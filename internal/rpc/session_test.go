@@ -54,6 +54,22 @@ func TestSessionSetAndFreeSpace(t *testing.T) {
 	}
 }
 
+func TestSessionGetSeedRatio(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"arguments":{"rpc-version":19,"version":"4.1.4","download-dir":"/home/user/Downloads","seedRatioLimit":2.0,"seedRatioLimited":true},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+	c := NewClient(srv.URL, "", "")
+	info, err := c.SessionGet()
+	if err != nil {
+		t.Fatalf("SessionGet: %v", err)
+	}
+	if info.SeedRatioLimit != 2.0 || !info.SeedRatioLimited {
+		t.Fatalf("seed ratio = %v/%v, want 2.0/true", info.SeedRatioLimit, info.SeedRatioLimited)
+	}
+}
+
 func TestSessionGetDownloadDir(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"arguments":{"rpc-version":19,"version":"4.1.4","download-dir":"/home/user/Downloads"},"result":"success"}`))

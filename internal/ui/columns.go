@@ -352,7 +352,8 @@ func (c *controller) rebuildTable() {
 	c.tableHolder.RemoveAll()
 	c.tableHolder.Add(newTable)
 	c.tableHolder.Refresh()
-	c.rebuildHeader()
+	// M9: sort dropdown options follow visible columns.
+	c.refreshSortOptions()
 	if c.hasSelection {
 		for row, t := range c.store.View() {
 			if t.ID == c.selectedID {
@@ -361,4 +362,5 @@ func (c *controller) rebuildTable() {
 			}
 		}
 	}
+	c.updateSelectionButtons()
 }

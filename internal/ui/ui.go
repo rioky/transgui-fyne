@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2/app"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -36,6 +37,7 @@ const (
 	prefColumnWidths   = "ui.columnWidths"
 	prefThemeVariant   = "ui.themeVariant"
 	prefLanguage       = "ui.language"
+	prefRowHeight      = "ui.rowHeight"
 	defaultRPCURL      = "http://10.0.0.2:9091/transmission/rpc"
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
@@ -69,6 +71,10 @@ func defaultIntervalForDevice() int {
 // Desktop gets the 1200x800 table UI (ui.go); mobile gets the full-screen
 // card list (mobile.go) with no fixed size and no tray.
 func Run() {
+	// Fyne's base.ru.json has no translation for "(Select one)" (used
+	// by widget.Select), so register one before any window is created;
+	// harmless on non-Russian systems.
+	_ = lang.AddTranslationsForLocale([]byte(`{"(Select one)": "(Выберите один)"}`), fyne.Locale("ru"))
 	a := app.NewWithID("transgui-fyne")
 	a.SetIcon(fyne.NewStaticResource("transgui-fyne", appIcon))
 	w := a.NewWindow("Transmission Remote GUI (Fyne)")
@@ -114,9 +120,17 @@ type controller struct {
 	statusLabel *widget.Label
 	table       *widget.Table
 	tableHolder *fyne.Container // wraps c.table so it can be rebuilt on column change
-	headerHolder *fyne.Container // wraps the custom header bar above the table
-	headerBar fyne.CanvasObject // current header bar (rebuilt by rebuildHeader)
-	headerLayout *headerLayout // layout of headerBar, updated live on drag
+
+	// M9: sort controls and selection-action buttons, kept so header
+	// clicks and selection changes can keep them in sync.
+	sortSelect   *widget.Select
+	descCheck    *widget.Check
+	suppressSort bool
+	startBtn     *widget.Button
+	stopBtn      *widget.Button
+	verifyBtn    *widget.Button
+	removeBtn    *widget.Button
+	rowHeight    int // M9: ui.rowHeight, default 32
 
 	// M8: server profiles, timeout and path mappings.
 	profiles       []ServerProfile
@@ -239,6 +253,10 @@ func (c *controller) loadSettings() {
 	applyThemeVariant(c.app, c.themeVariant)
 	c.visibleColumns = parseVisibleColumns(p.String(prefVisibleColumns))
 	c.columnWidths = parseColumnWidths(p.String(prefColumnWidths))
+	c.rowHeight = p.IntWithFallback(prefRowHeight, 32)
+	if !isAllowedRowHeight(c.rowHeight) {
+		c.rowHeight = 32
+	}
 }
 
 // applyProfile reloads the RPC client for prof and requests a refresh.
@@ -295,15 +313,20 @@ func (c *controller) savePathMappings(mappings []PathMapping) {
 func (c *controller) build() fyne.CanvasObject {
 	c.statusLabel = widget.NewLabel(i18n.T(i18n.KeyLabelStarting))
 
+	// M9: split toolbar into selected-torrent actions and general
+	// tasks, with a separator between the groups. Selection actions
+	// are disabled until a torrent is selected.
+	c.startBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), c.startSelected)
+	c.stopBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), c.stopSelected)
+	c.verifyBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), c.verifySelected)
+	c.removeBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyRemove), theme.DeleteIcon(), c.removeSelected)
+	c.updateSelectionButtons()
 	toolbar := container.NewHBox(
 		c.statusLabel,
 		widget.NewSeparator(),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), c.startSelected),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), c.stopSelected),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), c.verifySelected),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyRemove), theme.DeleteIcon(), c.removeSelected),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
+		c.startBtn, c.stopBtn, c.verifyBtn, c.removeBtn,
 		widget.NewSeparator(),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyRefreshNow), theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
 		widget.NewButton(i18n.T(i18n.KeyColumns), c.showColumnsDialog),
 		widget.NewButton(i18n.T(i18n.KeyAppearance), c.showAppearance),
@@ -316,24 +339,10 @@ func (c *controller) build() fyne.CanvasObject {
 	c.table = c.buildTable()            // build first: SetSelected below fires callbacks that use c.table
 	detailsPane := c.buildDetailsPane() // before pollLoop: tables must exist for refreshPeersTrackers
 	c.tableHolder = container.NewMax(c.table)
-	c.headerHolder = container.NewMax(c.buildHeaderBar())
 
-	sortSelect := widget.NewSelect(sortOptions(), func(s string) {
-		c.store.SetSort(sortFieldFor(s), false)
-		if c.table != nil {
-			c.table.Refresh()
-		}
-		c.rebuildHeader()
-	})
-	sortSelect.SetSelected(i18n.T(i18n.KeySortName))
-
-	descCheck := widget.NewCheck(i18n.T(i18n.KeyLabelDescending), func(checked bool) {
-		c.store.SetSort(c.store.SortField(), checked)
-		if c.table != nil {
-			c.table.Refresh()
-		}
-		c.rebuildHeader()
-	})
+	c.sortSelect = widget.NewSelect(c.sortOptionsFor(), c.onSortSelected)
+	c.descCheck = widget.NewCheck(i18n.T(i18n.KeyLabelDescending), c.onSortDescChanged)
+	c.syncSortControls()
 
 	c.filterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
 		c.store.SetFilter(filterForOption(s))
@@ -364,7 +373,7 @@ func (c *controller) build() fyne.CanvasObject {
 	// the full row width. No fixed Resize.
 	controls := container.NewVBox(
 		container.NewHBox(
-			widget.NewLabel(i18n.T(i18n.KeyLabelSort)+":"), sortSelect, descCheck,
+			widget.NewLabel(i18n.T(i18n.KeyLabelSort)+":"), c.sortSelect, c.descCheck,
 			widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.filterSelect,
 			widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.locationSelect,
 		),
@@ -376,11 +385,27 @@ func (c *controller) build() fyne.CanvasObject {
 	// wrapping it in a VBox gave it only its minimum (single-row) height.
 	// The details pane is the fixed-height (~340px) bottom. The table is
 	// wrapped in a Max holder so rebuildTable can swap in a new table.
-	// The custom header bar sits above the table in a Border top slot.
+	// M9: the header is the Table's built-in sticky header row, so no
+	// separate header bar above the table.
 	return container.NewBorder(
 		container.NewVBox(toolbar, controls),
 		detailsPane, nil, nil,
-		container.NewBorder(c.headerHolder, nil, nil, nil, c.tableHolder))
+		c.tableHolder)
+}
+
+// updateSelectionButtons enables/disables the selected-torrent toolbar
+// actions (Start/Stop/Verify/Remove) according to hasSelection.
+func (c *controller) updateSelectionButtons() {
+	for _, b := range []*widget.Button{c.startBtn, c.stopBtn, c.verifyBtn, c.removeBtn} {
+		if b == nil {
+			continue
+		}
+		if c.hasSelection {
+			b.Enable()
+		} else {
+			b.Disable()
+		}
+	}
 }
 
 func (c *controller) buildTable() *widget.Table {
@@ -401,27 +426,52 @@ func (c *controller) buildTable() *widget.Table {
 			label.SetText(defs[id.Col].cellText(t))
 		},
 	)
-	table.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
+	// M9: built-in sticky header row. Header cells are headerCell
+	// widgets (Tappable for sort, Draggable for resize, HResize cursor);
+	// they scroll with the table and use the column widths.
+	table.ShowHeaderRow = true
+	table.ShowHeaderColumn = false
+	table.CreateHeader = func() fyne.CanvasObject { return newHeaderCell(c) }
 	table.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(defs) {
-			label.SetText(defs[id.Col].Title())
+		hc, ok := template.(*headerCell)
+		if !ok || id.Row != -1 || id.Col < 0 || id.Col >= len(defs) {
+			return
 		}
+		def := defs[id.Col]
+		text := def.Title()
+		sortable := false
+		if field, ok := sortFieldForColumn(def.ID); ok {
+			sortable = true
+			if c.store.SortField() == field {
+				if c.store.SortDesc() {
+					text += " ↓"
+				} else {
+					text += " ↑"
+				}
+			}
+		}
+		hc.setHeader(def.ID, id.Col, text, sortable)
 	}
 	for i, def := range defs {
 		table.SetColumnWidth(i, c.columnWidthFor(def))
 	}
-	table.SetRowHeight(-1, 32)
+	if c.rowHeight <= 0 {
+		c.rowHeight = 32
+	}
+	table.SetRowHeight(-1, float32(c.rowHeight))
 	table.OnSelected = func(id widget.TableCellID) {
 		c.selectedRow = id.Row
 		if t, ok := c.store.TorrentAt(id.Row); ok {
 			c.selectedID = t.ID
 			c.hasSelection = true
+			c.updateSelectionButtons()
 			c.loadDetails(t.ID)
 		}
 	}
 	table.OnUnselected = func(id widget.TableCellID) {
 		if id.Row == c.selectedRow {
 			c.hasSelection = false
+			c.updateSelectionButtons()
 			c.detailGen.Add(1) // discard in-flight detail fetches
 			c.detailPeers = nil
 			c.detailFiles = nil
@@ -796,13 +846,130 @@ func filterSelectOptions() []string {
 	}
 }
 
-// sortOptions returns the localized sort-field labels.
+// sortOptions returns the localized sort-field labels for the
+// visible sortable columns only (M9), in canonical column order.
 func sortOptions() []string {
-	return []string{
-		i18n.T(i18n.KeySortName), i18n.T(i18n.KeySortID),
-		i18n.T(i18n.KeySortStatus), i18n.T(i18n.KeySortProgress),
-		i18n.T(i18n.KeySortDownSpeed), i18n.T(i18n.KeySortUpSpeed),
-		i18n.T(i18n.KeySortSize), i18n.T(i18n.KeySortETA),
+	return sortOptionsForVisible(nil)
+}
+
+// sortOptionsForVisible returns sort labels for visibleColumns if
+// non-empty, otherwise for the controller's current visible columns.
+// It is a method-free helper so it can be used from tests with an
+// explicit visible set; the controller variant is sortOptionsFor.
+func sortOptionsForVisible(visible []string) []string {
+	if len(visible) == 0 {
+		visible = defaultVisibleColumns
+	}
+	opts := make([]string, 0, len(visible))
+	for _, def := range columnDefsForVisible(visible) {
+		if field, ok := sortFieldForColumn(def.ID); ok {
+			opts = append(opts, sortFieldLabel(field))
+		}
+	}
+	return opts
+}
+
+func (c *controller) sortOptionsFor() []string {
+	if len(c.visibleColumns) == 0 {
+		return sortOptionsForVisible(nil)
+	}
+	return sortOptionsForVisible(c.visibleColumns)
+}
+
+func sortFieldLabel(field model.SortField) string {
+	switch field {
+	case model.SortByID:
+		return i18n.T(i18n.KeySortID)
+	case model.SortByStatus:
+		return i18n.T(i18n.KeySortStatus)
+	case model.SortByProgress:
+		return i18n.T(i18n.KeySortProgress)
+	case model.SortByDownSpeed:
+		return i18n.T(i18n.KeySortDownSpeed)
+	case model.SortByUpSpeed:
+		return i18n.T(i18n.KeySortUpSpeed)
+	case model.SortBySize:
+		return i18n.T(i18n.KeySortSize)
+	case model.SortByETA:
+		return i18n.T(i18n.KeySortETA)
+	case model.SortByAddedDate:
+		return i18n.T(i18n.KeyColAdded)
+	case model.SortByDoneDate:
+		return i18n.T(i18n.KeyColDone)
+	case model.SortByActivityDate:
+		return i18n.T(i18n.KeyColLastActivity)
+	case model.SortByRatio:
+		return i18n.T(i18n.KeyColRatio)
+	case model.SortByDownloaded:
+		return i18n.T(i18n.KeyColDownloaded)
+	case model.SortByUploaded:
+		return i18n.T(i18n.KeyColUploaded)
+	case model.SortByQueue:
+		return i18n.T(i18n.KeyColQueue)
+	case model.SortByPriority:
+		return i18n.T(i18n.KeyColPriority)
+	default:
+		return i18n.T(i18n.KeySortName)
+	}
+}
+
+// syncSortControls sets the sort dropdown and descending check from
+// the store, without firing their callbacks (suppressSort).
+func (c *controller) syncSortControls() {
+	if c.sortSelect == nil || c.descCheck == nil {
+		return
+	}
+	c.suppressSort = true
+	defer func() { c.suppressSort = false }()
+	opts := c.sortOptionsFor()
+	// If the current field is not among the visible sortable columns
+	// (e.g. a hidden column was the sort field), fall back to Name.
+	found := false
+	for _, o := range opts {
+		if o == sortFieldLabel(c.store.SortField()) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		c.store.SetSort(model.SortByName, false)
+	}
+	c.sortSelect.SetOptions(opts)
+	c.sortSelect.SetSelected(sortFieldLabel(c.store.SortField()))
+	c.descCheck.SetChecked(c.store.SortDesc())
+}
+
+// refreshSortOptions rebuilds the sort dropdown for the current
+// visible columns and re-syncs it with the store.
+func (c *controller) refreshSortOptions() {
+	if c.sortSelect == nil {
+		return
+	}
+	c.syncSortControls()
+}
+
+func (c *controller) onSortSelected(s string) {
+	if c.suppressSort {
+		return
+	}
+	c.store.SetSort(sortFieldFor(s), false)
+	c.suppressSort = true
+	if c.descCheck != nil {
+		c.descCheck.SetChecked(false)
+	}
+	c.suppressSort = false
+	if c.table != nil {
+		c.table.Refresh()
+	}
+}
+
+func (c *controller) onSortDescChanged(checked bool) {
+	if c.suppressSort {
+		return
+	}
+	c.store.SetSort(c.store.SortField(), checked)
+	if c.table != nil {
+		c.table.Refresh()
 	}
 }
 
@@ -913,6 +1080,22 @@ func sortFieldFor(s string) model.SortField {
 		return model.SortBySize
 	case i18n.T(i18n.KeySortETA), "ETA":
 		return model.SortByETA
+	case i18n.T(i18n.KeyColAdded), "Added":
+		return model.SortByAddedDate
+	case i18n.T(i18n.KeyColDone), "Done":
+		return model.SortByDoneDate
+	case i18n.T(i18n.KeyColLastActivity), "Last activity":
+		return model.SortByActivityDate
+	case i18n.T(i18n.KeyColRatio), "Ratio":
+		return model.SortByRatio
+	case i18n.T(i18n.KeyColDownloaded), "Downloaded":
+		return model.SortByDownloaded
+	case i18n.T(i18n.KeyColUploaded), "Uploaded":
+		return model.SortByUploaded
+	case i18n.T(i18n.KeyColQueue), "Queue":
+		return model.SortByQueue
+	case i18n.T(i18n.KeyColPriority), "Priority":
+		return model.SortByPriority
 	default:
 		return model.SortByName
 	}

@@ -17,6 +17,15 @@ func newTruncatedLabel() fyne.CanvasObject {
 	return l
 }
 
+// formatFloat renders a float without a trailing ".0" for integral
+// values, e.g. 2 for 2.0, 2.5 for 2.5.
+func formatFloat(f float64) string {
+	if f == float64(int64(f)) {
+		return fmt.Sprintf("%d", int64(f))
+	}
+	return fmt.Sprintf("%g", f)
+}
+
 // formatBytes renders a byte count with a binary unit.
 func formatBytes(n int64) string {
 	if n < 0 {

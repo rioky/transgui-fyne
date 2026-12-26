@@ -3,14 +3,12 @@ package ui
 import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/model"
 )
-
-const headerHeight = 32
 
 // sortFieldForColumn maps a column ID to a model.SortField, or false
 // for non-sortable columns.
@@ -51,170 +49,154 @@ func sortFieldForColumn(id string) (model.SortField, bool) {
 	}
 }
 
-// headerLayout lays header cells side by side at their column widths,
-// clipping overflow beyond the available width.
-type headerLayout struct {
-	widths []float32
-}
-
-func (l headerLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
-	var total float32
-	for _, w := range l.widths {
-		total += w
-	}
-	return fyne.NewSize(total, headerHeight)
-}
-
-func (l headerLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
-	x := float32(0)
-	for i, obj := range objects {
-		w := float32(0)
-		if i < len(l.widths) {
-			w = l.widths[i]
-		}
-		obj.Move(fyne.NewPos(x, 0))
-		obj.Resize(fyne.NewSize(w, size.Height))
-		x += w
-	}
-}
-
-// columnDragHandle is the grip at the right edge of a header cell. It
-// implements fyne.Draggable: dragging resizes the column live, DragEnd
-// persists ui.columnWidths.
-type columnDragHandle struct {
+// headerCell is a built-in Table header cell (CreateHeader template).
+// It is sticky with the table, so it scrolls horizontally with the
+// columns and its width is exactly the column width set via
+// SetColumnWidth. It implements Tappable (sort on click) and
+// Draggable (resize on drag) and reports an HResize cursor.
+//
+// The cell is pooled by widget.Table: UpdateHeader calls setHeader
+// before each display, so the stored colID/colIndex/text always match
+// the column currently shown by this instance.
+type headerCell struct {
 	widget.BaseWidget
+
+	ctrl     *controller
 	colID    string
 	colIndex int
-	dragging bool
-	startWidth int
-	totalDelta float32
-	// currentWidth returns the current effective width of the column.
-	currentWidth func() int
-	onChanged func(newWidth int)
-	onEnded   func(newWidth int)
+	sortable bool
+	text     string
+
+	dragging    bool
+	startWidth  int
+	totalDelta  float32
 }
 
-func newColumnDragHandle(colID string, colIndex int, currentWidth func() int, onChanged, onEnded func(int)) *columnDragHandle {
-	h := &columnDragHandle{colID: colID, colIndex: colIndex, currentWidth: currentWidth, onChanged: onChanged, onEnded: onEnded}
+var (
+	_ fyne.Tappable   = (*headerCell)(nil)
+	_ fyne.Draggable  = (*headerCell)(nil)
+	_ desktop.Cursorable = (*headerCell)(nil)
+)
+
+func newHeaderCell(ctrl *controller) *headerCell {
+	h := &headerCell{ctrl: ctrl}
 	h.ExtendBaseWidget(h)
 	return h
 }
 
-func (h *columnDragHandle) Dragged(e *fyne.DragEvent) {
+// setHeader configures the cell for the column shown in id. Called
+// from Table.UpdateHeader.
+func (h *headerCell) setHeader(colID string, colIndex int, text string, sortable bool) {
+	h.colID = colID
+	h.colIndex = colIndex
+	h.sortable = sortable
+	if h.text != text {
+		h.text = text
+		h.Refresh()
+	}
+}
+
+func (h *headerCell) Tapped(*fyne.PointEvent) {
+	if h.sortable && h.ctrl != nil {
+		h.ctrl.onHeaderClick(h.colID)
+	}
+}
+
+func (h *headerCell) Dragged(e *fyne.DragEvent) {
+	if h.ctrl == nil {
+		return
+	}
 	if !h.dragging {
 		h.dragging = true
-		h.startWidth = h.currentWidth()
+		h.startWidth = h.ctrl.columnWidthForID(h.colID)
 		h.totalDelta = 0
 	}
 	h.totalDelta += e.Dragged.DX
 	newWidth := clampColumnWidth(h.startWidth + int(h.totalDelta))
-	if h.onChanged != nil {
-		h.onChanged(newWidth)
-	}
+	h.ctrl.onColumnDragged(h.colID, h.colIndex, newWidth)
 }
 
-func (h *columnDragHandle) DragEnd() {
-	if !h.dragging {
+func (h *headerCell) DragEnd() {
+	if !h.dragging || h.ctrl == nil {
 		return
 	}
 	h.dragging = false
-	if h.onEnded != nil {
-		h.onEnded(clampColumnWidth(h.startWidth + int(h.totalDelta)))
+	h.ctrl.onColumnDragEnd(h.colID, clampColumnWidth(h.startWidth+int(h.totalDelta)))
+	h.totalDelta = 0
+}
+
+func (h *headerCell) Cursor() desktop.Cursor {
+	return desktop.HResizeCursor
+}
+
+type headerCellRenderer struct {
+	cell  *headerCell
+	label *widget.Label
+	grip  *canvas.Rectangle
+}
+
+func (r *headerCellRenderer) Layout(size fyne.Size) {
+	gripW := float32(10)
+	if size.Width < gripW {
+		gripW = size.Width
 	}
+	r.label.Resize(fyne.NewSize(size.Width-gripW, size.Height))
+	r.label.Move(fyne.NewPos(0, 0))
+	r.grip.Resize(fyne.NewSize(2, size.Height))
+	r.grip.Move(fyne.NewPos(size.Width-gripW+ (gripW-2)/2, 0))
 }
 
-type dragHandleRenderer struct {
-	handle *columnDragHandle
-	rect   *canvas.Rectangle
+func (r *headerCellRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(minColumnWidth, 28)
 }
 
-func (r *dragHandleRenderer) Layout(size fyne.Size) {
-	// A thin vertical grip line centred in the handle.
-	w := float32(2)
-	if size.Width < 2 {
-		w = size.Width
+func (r *headerCellRenderer) Paint(size fyne.Size) {}
+
+func (r *headerCellRenderer) Destroy() {}
+
+func (r *headerCellRenderer) Refresh() {
+	if r.label.Text != r.cell.text {
+		r.label.SetText(r.cell.text)
 	}
-	r.rect.Resize(fyne.NewSize(w, size.Height))
-	r.rect.Move(fyne.NewPos((size.Width-w)/2, 0))
-}
-
-func (r *dragHandleRenderer) MinSize() fyne.Size { return fyne.NewSize(10, headerHeight) }
-
-func (r *dragHandleRenderer) Paint(size fyne.Size) {}
-
-func (r *dragHandleRenderer) Destroy() {}
-
-func (r *dragHandleRenderer) Refresh() {
 	if fyne.CurrentApp() != nil {
-		r.rect.FillColor = fyne.CurrentApp().Settings().Theme().Color(theme.ColorNamePrimary, fyne.CurrentApp().Settings().ThemeVariant())
+		r.grip.FillColor = fyne.CurrentApp().Settings().Theme().Color(theme.ColorNamePrimary, fyne.CurrentApp().Settings().ThemeVariant())
 	}
-	r.rect.Refresh()
+	r.grip.Refresh()
+	r.label.Refresh()
 }
 
-func (r *dragHandleRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.rect} }
-
-func (h *columnDragHandle) CreateRenderer() fyne.WidgetRenderer {
-	rect := canvas.NewRectangle(theme.Color(theme.ColorNamePrimary))
-	return &dragHandleRenderer{handle: h, rect: rect}
+func (r *headerCellRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.label, r.grip}
 }
 
-// buildHeaderBar builds the custom header bar for the current visible
-// columns. It returns a container laid out by headerLayout.
-func (c *controller) buildHeaderBar() fyne.CanvasObject {
-	defs := columnDefsForVisible(c.visibleColumns)
-	widths := make([]float32, len(defs))
-	children := make([]fyne.CanvasObject, 0, len(defs))
-	for i, def := range defs {
-		w := int(c.columnWidthFor(def))
-		widths[i] = float32(w)
-		label := def.Title()
-		if field, ok := sortFieldForColumn(def.ID); ok && c.store.SortField() == field {
-			if c.store.SortDesc() {
-				label += " ↓"
-			} else {
-				label += " ↑"
-			}
+func (h *headerCell) CreateRenderer() fyne.WidgetRenderer {
+	label := widget.NewLabel("")
+	label.Truncation = fyne.TextTruncateEllipsis
+	label.TextStyle = fyne.TextStyle{Bold: true}
+	grip := canvas.NewRectangle(theme.Color(theme.ColorNamePrimary))
+	return &headerCellRenderer{cell: h, label: label, grip: grip}
+}
+
+// columnWidthForID returns the effective width for a column ID: the
+// saved override if present, otherwise the columnDef default.
+func (c *controller) columnWidthForID(id string) int {
+	if c != nil && c.columnWidths != nil {
+		if w, ok := c.columnWidths[id]; ok {
+			return clampColumnWidth(w)
 		}
-		var btn *widget.Button
-		if _, ok := sortFieldForColumn(def.ID); ok {
-			id := def.ID
-			btn = widget.NewButton(label, func() { c.onHeaderClick(id) })
-		} else {
-			btn = widget.NewButton(label, nil)
+	}
+	for _, def := range allColumns {
+		if def.ID == id {
+			return int(def.Width)
 		}
-		// The button must not force the cell wider than its column;
-		// the header layout resizes the cell container, and the
-		// Border layout gives the button the remaining width.
-		handle := newColumnDragHandle(def.ID, i,
-			func() int { return int(c.columnWidthFor(def)) },
-			func(newWidth int) { c.onColumnDragged(def.ID, i, newWidth) },
-			func(newWidth int) { c.onColumnDragEnd(def.ID, newWidth) },
-		)
-		cell := container.NewBorder(nil, nil, handle, nil, btn)
-		children = append(children, cell)
 	}
-	layout := headerLayout{widths: widths}
-	bar := container.New(layout, children...)
-	// Keep a reference so drag updates can relayout with new widths.
-	c.headerLayout = &layout
-	c.headerBar = bar
-	return bar
-}
-
-// rebuildHeader rebuilds the header bar from current visible columns
-// and sort state. It is a no-op before build() created the holder.
-func (c *controller) rebuildHeader() {
-	if c.headerHolder == nil {
-		return
-	}
-	bar := c.buildHeaderBar()
-	c.headerHolder.RemoveAll()
-	c.headerHolder.Add(bar)
-	c.headerHolder.Refresh()
+	return 100
 }
 
 // onHeaderClick toggles sort for a sortable column: first click asc,
-// second desc, third asc again.
+// second desc, third asc again. It updates the sort dropdown and
+// descending check to match, then refreshes the table (which updates
+// the built-in header text via UpdateHeader).
 func (c *controller) onHeaderClick(colID string) {
 	field, ok := sortFieldForColumn(colID)
 	if !ok {
@@ -225,10 +207,10 @@ func (c *controller) onHeaderClick(colID string) {
 	} else {
 		c.store.SetSort(field, false)
 	}
+	c.syncSortControls()
 	if c.table != nil {
 		c.table.Refresh()
 	}
-	c.rebuildHeader()
 }
 
 // onColumnDragged updates the column width live during a drag.
@@ -239,13 +221,6 @@ func (c *controller) onColumnDragged(colID string, colIndex int, newWidth int) {
 	c.columnWidths[colID] = newWidth
 	if c.table != nil {
 		c.table.SetColumnWidth(colIndex, float32(newWidth))
-	}
-	// Relayout the header so subsequent cells shift.
-	if c.headerLayout != nil && colIndex >= 0 && colIndex < len(c.headerLayout.widths) {
-		c.headerLayout.widths[colIndex] = float32(newWidth)
-		if c.headerBar != nil {
-			c.headerBar.Refresh()
-		}
 	}
 }
 
