@@ -36,7 +36,7 @@ func Run() {
 	a.SetIcon(nil)
 	w := a.NewWindow("Transmission Remote GUI (Fyne)")
 	w.SetContent(newController(a, w).build())
-	w.Resize(fyne.NewSize(1000, 620))
+	w.Resize(fyne.NewSize(1200, 800))
 	w.ShowAndRun()
 }
 
@@ -150,8 +150,11 @@ func (c *controller) build() fyne.CanvasObject {
 	)
 
 	go c.pollLoop()
-	return container.NewBorder(toolbar, c.detailsLabel, nil, nil,
-		container.NewVBox(controls, c.table))
+	// Table must be the Border centre so it expands to fill the window;
+	// wrapping it in a VBox gave it only its minimum (single-row) height.
+	return container.NewBorder(
+		container.NewVBox(toolbar, controls),
+		c.detailsLabel, nil, nil, c.table)
 }
 
 func (c *controller) buildTable() *widget.Table {
@@ -185,6 +188,7 @@ func (c *controller) buildTable() *widget.Table {
 	table.SetColumnWidth(5, 80)
 	table.SetColumnWidth(6, 110)
 	table.SetColumnWidth(7, 110)
+	table.SetRowHeight(-1, 32)
 	table.OnSelected = func(id widget.TableCellID) {
 		if t, ok := c.store.TorrentAt(id.Row); ok {
 			c.detailsLabel.SetText(detailsText(t))
