@@ -19,6 +19,23 @@ func TestCardStatusText(t *testing.T) {
 	}
 }
 
+func TestCardStatusIconText(t *testing.T) {
+	cases := []struct {
+		name string
+		tr   model.Torrent
+		want string
+	}{
+		{"downloading", model.Torrent{Status: model.StatusDownloading, SizeWhenDone: 100, LeftUntilDone: 50}, "↓ downloading"},
+		{"stopped", model.Torrent{Status: model.StatusStopped}, "⏸ stopped"},
+		{"error", model.Torrent{Status: model.StatusDownloading, ErrorString: "boom"}, "✗ error"},
+	}
+	for _, tc := range cases {
+		if got := cardStatusLine(tc.tr); got != tc.want {
+			t.Errorf("%s: cardStatusLine = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestCardInfoText(t *testing.T) {
 	tr := model.Torrent{
 		Status:            model.StatusDownloading,

@@ -37,6 +37,12 @@ func cardStatusText(t model.Torrent) string {
 	return i18n.StatusName(int(t.Status))
 }
 
+// cardStatusLine is the status label shown on a card: the status icon
+// followed by the short status text, e.g. "↓ downloading".
+func cardStatusLine(t model.Torrent) string {
+	return statusIcon(t) + " " + cardStatusText(t)
+}
+
 // cardInfoText is the one-line speeds/ETA/size summary shown under a
 // card's progress bar.
 func cardInfoText(t model.Torrent) string {
@@ -56,10 +62,11 @@ func cardProgress(t model.Torrent) float64 {
 func (c *controller) buildMobile() fyne.CanvasObject {
 	c.statusLabel = widget.NewLabel(i18n.T(i18n.KeyLabelStarting))
 
+	// Icon-only: icon+text buttons overflow a ~360px phone toolbar.
 	toolbar := container.NewHBox(
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelFilters), theme.MenuIcon(), c.toggleShowFilters),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeySettings), theme.SettingsIcon(), c.showSettings),
+		widget.NewButtonWithIcon("", theme.MenuIcon(), c.toggleShowFilters),
+		widget.NewButtonWithIcon("", theme.ContentAddIcon(), c.showAddTorrent),
+		widget.NewButtonWithIcon("", theme.SettingsIcon(), c.showSettings),
 	)
 
 	c.mobileFilterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
@@ -99,11 +106,16 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 				info:   widget.NewLabel(""),
 			}
 			card.name.Truncation = fyne.TextTruncateEllipsis
+			card.status.Truncation = fyne.TextTruncateEllipsis
 			card.info.Truncation = fyne.TextTruncateEllipsis
+			// Name is full-width on its own row (an HBox with status
+			// squeezed it to nothing). The bottom row gives the info
+			// label the full remaining width via Border's centre, so
+			// it truncates instead of pushing the status off-screen.
 			card.root = container.NewVBox(
-				container.NewHBox(card.name, card.status),
+				card.name,
 				card.bar,
-				card.info,
+				container.NewBorder(container.NewHBox(card.status), nil, nil, nil, card.info),
 			)
 			c.mobileCards[card.root] = card
 			return card.root
@@ -121,8 +133,8 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 				card.info.SetText("")
 				return
 			}
-			card.name.SetText(truncate(t.Name, 80))
-			card.status.SetText(cardStatusText(t))
+			card.name.SetText(t.Name)
+			card.status.SetText(cardStatusLine(t))
 			card.bar.SetValue(cardProgress(t))
 			card.info.SetText(cardInfoText(t))
 		},
@@ -130,16 +142,21 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	c.mobileList.OnSelected = func(id widget.ListItemID) {
 		if t, ok := c.store.TorrentAt(id); ok {
 			c.window.SetContent(c.buildMobileDetail(t))
+			// Clear the selection so tapping the same card again after
+			// Back fires OnSelected again: List.Select early-returns
+			// when the id is already selected.
+			c.mobileList.UnselectAll()
 		}
 	}
 	c.mobileList.HideSeparators = false
 
-	// Search is a lone VBox child (its own row, no fixed Resize), so
-	// it expands to full width and is not squeezed by the filter/
-	// location HBoxes above it.
+	// Label above select (VBox, not HBox): the selects get the full
+	// width instead of being squeezed beside their labels. Search is
+	// a lone VBox child (its own row, no fixed Resize), so it also
+	// expands to full width.
 	c.filtersPanel = container.NewVBox(
-		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.mobileFilterSelect),
-		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.mobileLocationSelect),
+		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.mobileFilterSelect),
+		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.mobileLocationSelect),
 		search,
 	)
 	c.filtersHolder = container.NewMax()
@@ -290,16 +307,24 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	)
 	tabs.SetTabLocation(container.TabLocationTop)
 
+	nameLabel := widget.NewLabel(truncate(name, 60))
+	nameLabel.Truncation = fyne.TextTruncateEllipsis
 	header := container.NewHBox(
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelBack), theme.NavigateBackIcon(), func() {
 			c.mobileDetailGen.Add(1) // discard in-flight detail fetches
 			if c.mobileRoot != nil {
+				if c.mobileList != nil {
+					c.mobileList.UnselectAll()
+				}
 				c.window.SetContent(c.mobileRoot)
 			}
 		}),
-		widget.NewLabel(truncate(name, 60)),
+		nameLabel,
 	)
-	actions := container.NewHBox(
+	// Two columns: Start/Stop, Verify/Remove, then Refresh details
+	// alone in the third row. One HBox overflowed a phone and
+	// squeezed the Russian "Обновить детали" label.
+	actions := container.NewGridWithColumns(2,
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), func() { c.startByID(id, name) }),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), func() { c.stopByID(id, name) }),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), func() { c.verifyByID(id, name) }),
