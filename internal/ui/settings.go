@@ -149,18 +149,18 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 		}
 	})
 
-	form := widget.NewForm(
-		widget.NewFormItem(i18n.T(i18n.KeyLabelProfileName), nameEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelHost), hostEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelPort), portEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelUsername), userEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelPassword), passEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelScheme), schemeSelect),
-		widget.NewFormItem("", urlInfo),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelRefreshInterval), intervalEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelConnectionTimeout), timeoutEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelLanguage), langSelect),
-	)
+	form := c.makeForm([]formField{
+		{label: i18n.T(i18n.KeyLabelProfileName), widget: nameEntry},
+		{label: i18n.T(i18n.KeyLabelHost), widget: hostEntry},
+		{label: i18n.T(i18n.KeyLabelPort), widget: portEntry},
+		{label: i18n.T(i18n.KeyLabelUsername), widget: userEntry},
+		{label: i18n.T(i18n.KeyLabelPassword), widget: passEntry},
+		{label: i18n.T(i18n.KeyLabelScheme), widget: schemeSelect},
+		{label: "", widget: urlInfo},
+		{label: i18n.T(i18n.KeyLabelRefreshInterval), widget: intervalEntry},
+		{label: i18n.T(i18n.KeyLabelConnectionTimeout), widget: timeoutEntry},
+		{label: i18n.T(i18n.KeyLabelLanguage), widget: langSelect},
+	})
 	saveConn := func() {
 		// Save as the current profile. If the name was changed, the
 		// old entry is replaced by name match on the old selected
@@ -211,17 +211,33 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 			i18n.SetLanguage(lang)
 		}
 	}
-	content := container.NewVBox(
-		container.NewHBox(
+	profileRow := func() fyne.CanvasObject {
+		if c.isMobile {
+			// Full-width profile select above a 3-up button grid,
+			// instead of a single HBox that overflows ~360px.
+			return container.NewVBox(
+				profileSelect,
+				container.NewGridWithColumns(3, addBtn, editBtn, deleteBtn),
+			)
+		}
+		return container.NewHBox(
 			widget.NewLabel(i18n.T(i18n.KeyLabelProfile)+":"), profileSelect,
 			addBtn, editBtn, deleteBtn,
-		),
+		)
+	}
+	buttonRow := func() fyne.CanvasObject {
+		pathMappingsBtn := widget.NewButton(i18n.T(i18n.KeyPathMappings), c.showPathMappingsDialog)
+		saveBtn := widget.NewButton(i18n.T(i18n.KeyLabelSave), saveConn)
+		if c.isMobile {
+			return container.NewGridWithColumns(2, pathMappingsBtn, saveBtn)
+		}
+		return container.NewHBox(pathMappingsBtn, saveBtn)
+	}
+	content := container.NewVBox(
+		profileRow(),
 		form,
 		restartNote,
-		container.NewHBox(
-			widget.NewButton(i18n.T(i18n.KeyPathMappings), c.showPathMappingsDialog),
-			widget.NewButton(i18n.T(i18n.KeyLabelSave), saveConn),
-		),
+		buttonRow(),
 	)
 	// Use a scrollable container so the tab is not cut off. The
 	// dialog-level Close button closes the whole Settings dialog.
@@ -455,37 +471,43 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 			})
 		}()
 	})
-	cacheForm := widget.NewForm(
-		widget.NewFormItem(i18n.T(i18n.KeyLabelCacheSizeMB), cacheSizeEntry),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelIdleSeedingLimit), idleSeedingLimitEntry),
-		widget.NewFormItem("", idleSeedingLimitEnabledCheck),
-	)
-	peerForm := widget.NewForm(
-		widget.NewFormItem(i18n.T(i18n.KeyLabelPeerPort), peerPortEntry),
-		widget.NewFormItem("", portForwardingEnabledCheck),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelEncryption), encryptionSelect),
-	)
-	discoveryForm := widget.NewForm(
-		widget.NewFormItem(i18n.T(i18n.KeyLabelPeerLimitGlobal), peerLimitGlobalEntry),
-		widget.NewFormItem("", pexEnabledCheck),
-		widget.NewFormItem("", dhtEnabledCheck),
-		widget.NewFormItem("", lpdEnabledCheck),
-		widget.NewFormItem("", utpEnabledCheck),
-	)
-	speedForm := widget.NewForm(
-		widget.NewFormItem(i18n.T(i18n.KeyLabelSpeedLimitDown), speedLimitDownEntry),
-		widget.NewFormItem("", speedLimitDownEnabledCheck),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelSpeedLimitUp), speedLimitUpEntry),
-		widget.NewFormItem("", speedLimitUpEnabledCheck),
-	)
-	queueForm := widget.NewForm(
-		widget.NewFormItem("", downloadQueueEnabledCheck),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelDownloadQueueSize), downloadQueueSizeEntry),
-		widget.NewFormItem("", seedQueueEnabledCheck),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelSeedQueueSize), seedQueueSizeEntry),
-		widget.NewFormItem("", queueStalledEnabledCheck),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelQueueStalledMinutes), queueStalledMinutesEntry),
-	)
+	cacheForm := c.makeForm([]formField{
+		{label: i18n.T(i18n.KeyLabelCacheSizeMB), widget: cacheSizeEntry},
+		{label: i18n.T(i18n.KeyLabelIdleSeedingLimit), widget: idleSeedingLimitEntry},
+		{label: "", widget: idleSeedingLimitEnabledCheck},
+	})
+	peerForm := c.makeForm([]formField{
+		{label: i18n.T(i18n.KeyLabelPeerPort), widget: peerPortEntry},
+		{label: "", widget: portForwardingEnabledCheck},
+		{label: i18n.T(i18n.KeyLabelEncryption), widget: encryptionSelect},
+	})
+	discoveryForm := c.makeForm([]formField{
+		{label: i18n.T(i18n.KeyLabelPeerLimitGlobal), widget: peerLimitGlobalEntry},
+		{label: "", widget: pexEnabledCheck},
+		{label: "", widget: dhtEnabledCheck},
+		{label: "", widget: lpdEnabledCheck},
+		{label: "", widget: utpEnabledCheck},
+	})
+	speedForm := c.makeForm([]formField{
+		{label: i18n.T(i18n.KeyLabelSpeedLimitDown), widget: speedLimitDownEntry},
+		{label: "", widget: speedLimitDownEnabledCheck},
+		{label: i18n.T(i18n.KeyLabelSpeedLimitUp), widget: speedLimitUpEntry},
+		{label: "", widget: speedLimitUpEnabledCheck},
+	})
+	queueForm := c.makeForm([]formField{
+		{label: "", widget: downloadQueueEnabledCheck},
+		{label: i18n.T(i18n.KeyLabelDownloadQueueSize), widget: downloadQueueSizeEntry},
+		{label: "", widget: seedQueueEnabledCheck},
+		{label: i18n.T(i18n.KeyLabelSeedQueueSize), widget: seedQueueSizeEntry},
+		{label: "", widget: queueStalledEnabledCheck},
+		{label: i18n.T(i18n.KeyLabelQueueStalledMinutes), widget: queueStalledMinutesEntry},
+	})
+	testPortRow := func() fyne.CanvasObject {
+		if c.isMobile {
+			return container.NewVBox(testPortBtn, portTestResult)
+		}
+		return container.NewHBox(testPortBtn, portTestResult)
+	}
 	content := container.NewVBox(
 		infoLabel,
 		freeLabel,
@@ -501,7 +523,7 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 		cacheForm,
 		widget.NewLabel(i18n.T(i18n.KeyLabelPeerSection)),
 		peerForm,
-		container.NewHBox(testPortBtn, portTestResult),
+		testPortRow(),
 		widget.NewLabel(i18n.T(i18n.KeyLabelDiscoverySection)),
 		discoveryForm,
 		widget.NewLabel(i18n.T(i18n.KeyLabelSpeedLimitsSection)),

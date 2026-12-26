@@ -112,10 +112,10 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 		c.rowHeight = 32
 	}
 	rowHeightSelect.SetSelected(rowHeightLabel(c.rowHeight))
-	form := widget.NewForm(
-		widget.NewFormItem(i18n.T(i18n.KeyLabelTheme), themeSelect),
-		widget.NewFormItem(i18n.T(i18n.KeyLabelRowHeight), rowHeightSelect),
-	)
+	form := c.makeForm([]formField{
+		{label: i18n.T(i18n.KeyLabelTheme), widget: themeSelect},
+		{label: i18n.T(i18n.KeyLabelRowHeight), widget: rowHeightSelect},
+	})
 	saveBtn := widget.NewButton(i18n.T(i18n.KeyLabelSave), func() {
 		variant := themeVariantDark
 		if themeSelect.Selected == lightLabel {
