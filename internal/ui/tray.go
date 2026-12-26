@@ -22,10 +22,7 @@ func (c *controller) setupTray() bool {
 	}
 	quitItem := fyne.NewMenuItem(i18n.T(i18n.KeyQuit), func() {
 		c.quitting = true
-		if desk, ok := c.app.(desktop.App); ok {
-			desk.SetSystemTrayMenu(nil)
-			desk.SetSystemTrayIcon(nil)
-		}
+		c.clearTray()
 		c.app.Quit()
 	})
 	// IsQuit=true suppresses the glfw driver's auto-appended English
@@ -50,4 +47,28 @@ func (c *controller) setupTray() bool {
 		c.window.Hide()
 	})
 	return true
+}
+
+// clearTray removes the system-tray menu and icon before quitting.
+// Fyne v2.8.5's glfw driver panics on nil: SetSystemTrayMenu(nil)
+// dereferences the menu in addMissingQuitForMenu, and
+// SetSystemTrayIcon(nil) dereferences the resource in
+// svg.IsResourceSVG. Each call is therefore guarded by its own
+// recover, so a panic in either one cannot stop the other or the
+// subsequent Quit() (which itself calls trayStop() and removes the
+// icon). The menu is reset by the driver before the panic, so the
+// menu is cleared even when the call panics.
+func (c *controller) clearTray() {
+	desk, ok := c.app.(desktop.App)
+	if !ok {
+		return
+	}
+	func() {
+		defer func() { _ = recover() }()
+		desk.SetSystemTrayMenu(nil)
+	}()
+	func() {
+		defer func() { _ = recover() }()
+		desk.SetSystemTrayIcon(nil)
+	}()
 }
