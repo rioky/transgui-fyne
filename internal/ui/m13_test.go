@@ -63,11 +63,11 @@ func TestSidebarLongLocationButtonText(t *testing.T) {
 	if len(texts) != 2 || texts[1] != "/very/long/download/directory/path (1)" {
 		t.Fatalf("long location buttons = %v", texts)
 	}
-	// The location buttons live in a VBox inside HScroll/VScroll:
-	// verify the box is non-empty (horizontal scroll is provided
-	// by the wrapping scroll containers in buildFilterSidebar).
-	if len(c.sidebarLocationBox.Objects) != 2 {
-		t.Fatalf("sidebarLocationBox objects = %d, want 2", len(c.sidebarLocationBox.Objects))
+	// The location rows live in a VBox inside a ScrollBoth
+	// container; a 600px spacer keeps content taller than the
+	// viewport so the wheel scrolls vertically.
+	if len(c.sidebarLocationBox.Objects) != 3 {
+		t.Fatalf("sidebarLocationBox objects = %d, want 3 (2 rows + spacer)", len(c.sidebarLocationBox.Objects))
 	}
 }
 

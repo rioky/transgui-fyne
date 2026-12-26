@@ -44,7 +44,7 @@ func TestHeaderCellCursor(t *testing.T) {
 		t.Fatalf("grip Cursor = %v, want HResizeCursor", got)
 	}
 	// Sort button reports the explicit default cursor, so HResize
-	// only appears over the 12px grip.
+	// only appears over the 16px grip.
 	if _, ok := interface{}(h.sortButton).(desktop.Cursorable); !ok {
 		t.Fatal("sort button should be Cursorable")
 	}
@@ -53,22 +53,40 @@ func TestHeaderCellCursor(t *testing.T) {
 	}
 }
 
-func TestHeaderGripWidthTwelve(t *testing.T) {
+func TestHeaderGripWidthSixteen(t *testing.T) {
 	h := newHeaderCell(nil)
 	r := &headerCellRenderer{cell: h}
 	r.Layout(fyne.NewSize(200, 32))
-	if got := h.grip.Size().Width; got != 12 {
-		t.Fatalf("grip width = %v, want 12", got)
+	if got := h.grip.Size().Width; got != 16 {
+		t.Fatalf("grip width = %v, want 16", got)
 	}
-	if got := h.grip.Position().X; got != 188 {
-		t.Fatalf("grip X = %v, want 188", got)
+	if got := h.grip.Position().X; got != 184 {
+		t.Fatalf("grip X = %v, want 184", got)
 	}
-	if got := h.sortButton.Size().Width; got != 188 {
-		t.Fatalf("sort button width = %v, want 188", got)
+	if got := h.sortButton.Size().Width; got != 184 {
+		t.Fatalf("sort button width = %v, want 184", got)
 	}
 	gripR := &headerGripRenderer{}
-	if got := gripR.MinSize().Width; got != 12 {
-		t.Fatalf("grip MinSize width = %v, want 12", got)
+	if got := gripR.MinSize().Width; got != 16 {
+		t.Fatalf("grip MinSize width = %v, want 16", got)
+	}
+}
+
+func TestHeaderGripMouseableDrag(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	c := &controller{app: app, columnWidths: map[string]int{}}
+	h := newHeaderCell(c)
+	h.setHeader(colIDSize, 1, "Size", true)
+	// Default size width is 110; press at X=8, move to X=58 (+50).
+	h.grip.MouseDown(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(8, 0)}})
+	h.grip.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(58, 0)}})
+	if got := c.columnWidths[colIDSize]; got != 160 {
+		t.Fatalf("MouseMoved resize = %d, want 160", got)
+	}
+	h.grip.MouseUp(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(58, 0)}})
+	if got := c.columnWidths[colIDSize]; got != 160 {
+		t.Fatalf("MouseUp persisted width = %d, want 160", got)
 	}
 }
 

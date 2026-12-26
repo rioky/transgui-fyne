@@ -113,12 +113,12 @@ func TestSidebarStatusButtonsAndLocations(t *testing.T) {
 	if c.store.Filter() != model.FilterStopped {
 		t.Fatalf("after Stopped tap filter = %v, want Stopped", c.store.Filter())
 	}
-	// Clicking a location button sets the location filter.
-	c.sidebarLocationButtons[1].OnTapped()
+	// Clicking a location row sets the location filter.
+	c.sidebarLocationButtons[1].Tapped(&fyne.PointEvent{})
 	if c.store.Location() != "/dl" {
 		t.Fatalf("location after /dl tap = %q, want /dl", c.store.Location())
 	}
-	c.sidebarLocationButtons[0].OnTapped()
+	c.sidebarLocationButtons[0].Tapped(&fyne.PointEvent{})
 	if c.store.Location() != "" {
 		t.Fatalf("location after All tap = %q, want empty", c.store.Location())
 	}
@@ -138,7 +138,7 @@ func TestSidebarLocationUnknown(t *testing.T) {
 	if got := c.sidebarLocationButtonTexts(); len(got) != 2 || got[1] != "Unknown (1)" {
 		t.Fatalf("location buttons = %v, want [All locations Unknown (1)]", got)
 	}
-	c.sidebarLocationButtons[1].OnTapped()
+	c.sidebarLocationButtons[1].Tapped(&fyne.PointEvent{})
 	if c.store.Location() != model.LocationUnknown {
 		t.Fatalf("unknown location filter = %q, want LocationUnknown", c.store.Location())
 	}

@@ -142,7 +142,7 @@ type controller struct {
 	sidebarPanel           fyne.CanvasObject               // desktop filter sidebar (~240px)
 	sidebarFilterButtons   map[model.Filter]*widget.Button // desktop sidebar status buttons
 	sidebarLocationBox     *fyne.Container                 // VBox of desktop sidebar location buttons (M13)
-	sidebarLocationButtons []*widget.Button                // current desktop sidebar location buttons
+	sidebarLocationButtons []*sidebarLocationRow           // current desktop sidebar location rows
 	sidebarSearch          *widget.Entry                   // desktop sidebar search entry
 	mainSplit              *container.Split                // M13: resizable sidebar/table HSplit
 	freeSpaceLabel         *widget.Label                   // M10: bottom status bar free-space label (desktop)
@@ -165,6 +165,8 @@ type controller struct {
 	pollCount            int
 	wantFullFetch        atomic.Bool
 	locationFetchFailed  bool
+	serverVersion        string
+	serverRPCVersion     int
 
 	// Mobile UI (see mobile.go).
 	mobileList      *widget.List
@@ -460,7 +462,7 @@ func (c *controller) buildTable() *widget.Table {
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 				return
 			}
-			cell.text.Text = defs[id.Col].cellText(t)
+			cell.text.Text = truncateToWidth(defs[id.Col].cellText(t), c.columnWidthFor(defs[id.Col])-8)
 			cell.text.Refresh()
 			if c.hasSelection && id.Row == c.selectedRow {
 				cell.bg.FillColor = selectedRowColor()
@@ -470,7 +472,7 @@ func (c *controller) buildTable() *widget.Table {
 		},
 	)
 	// M9/M10: built-in sticky header row. Header cells are headerCell
-	// containers: a sort button plus a 12px HResize grip for resizing.
+	// containers: a sort button plus a 16px HResize grip for resizing.
 	table.ShowHeaderRow = true
 	table.ShowHeaderColumn = false
 	table.CreateHeader = func() fyne.CanvasObject { return newHeaderCell(c) }
@@ -815,10 +817,12 @@ func (c *controller) pollOnce() {
 			c.locationFetchFailed = false
 			c.store.UpdateDownloadDirs(full)
 		}
-		// Free space in the bottom status bar (desktop only):
-		// session-get download-dir, then free-space.
-		if c.freeSpaceLabel != nil {
-			if info, serr := client.SessionGet(); serr == nil && info.DownloadDir != "" {
+		// Cache server version/rpc-version for the status bar, and
+		// use the same session-get for free space (desktop only).
+		if info, serr := client.SessionGet(); serr == nil {
+			c.serverVersion = info.Version
+			c.serverRPCVersion = info.RPCVersion
+			if c.freeSpaceLabel != nil && info.DownloadDir != "" {
 				if free, ferr := client.FreeSpace(info.DownloadDir); ferr == nil {
 					freeText := fmt.Sprintf("%s: %s", i18n.T(i18n.KeyLabelFreeSpace), formatBytes(free))
 					fyne.Do(func() {
@@ -829,11 +833,23 @@ func (c *controller) pollOnce() {
 						c.freeSpaceLabel.SetText(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
 					})
 				}
-			} else {
+			} else if c.freeSpaceLabel != nil {
 				fyne.Do(func() {
 					c.freeSpaceLabel.SetText(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
 				})
 			}
+		} else if c.freeSpaceLabel != nil {
+			fyne.Do(func() {
+				c.freeSpaceLabel.SetText(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
+			})
+		}
+	}
+	// Total speeds from smoothed values updated by ApplySnapshot.
+	var totalDown, totalUp int64
+	for _, t := range torrents {
+		if cur, ok := c.store.GetByID(t.ID); ok {
+			totalDown += cur.SmoothedDownSpeed
+			totalUp += cur.SmoothedUpSpeed
 		}
 	}
 	fyne.Do(func() {
@@ -841,8 +857,14 @@ func (c *controller) pollOnce() {
 			c.notifyCompletion(t)
 		}
 		if c.statusLabel != nil {
-			msg := fmt.Sprintf(i18n.T(i18n.KeyStatusConnected),
-				c.store.Len(), diff.Added, diff.Updated, diff.Removed)
+			var msg string
+			if c.serverVersion != "" {
+				msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnectedServer),
+					c.serverVersion, c.serverRPCVersion, formatSpeed(totalDown), formatSpeed(totalUp))
+			} else {
+				msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnected),
+					c.store.Len(), diff.Added, diff.Updated, diff.Removed)
+			}
 			if c.locationFetchFailed {
 				msg += " (location info unavailable)"
 			}

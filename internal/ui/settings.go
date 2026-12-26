@@ -243,11 +243,11 @@ func (c *controller) showServerSettings() {
 }
 
 // buildServerSettingsContent builds the Server tab content:
-// session-get info (version, RPC version, free space) and editable
-// download-dir / seed-ratio settings (session-set). Fetch is async;
-// Set applies immediately. The download-dir entry is on its own
-// full-width row (label above), plus seed-ratio-limit /
-// seed-ratio-limited, in scrollable content.
+// session-get info (version, RPC version, free space), download-dir
+// / seed-ratio (own Set buttons), plus cache/idle-seeding, peer port
+// & forwarding, encryption, peer limits & discovery, speed limits and
+// queues, applied together by one "Save server settings" button.
+// Fetch is async; refresh populates all fields from session-get.
 func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 	infoLabel := widget.NewLabel("Loading…")
 	infoLabel.Wrapping = fyne.TextWrapWord
@@ -258,6 +258,29 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 	seedRatioEntry := widget.NewEntry()
 	seedRatioEntry.SetPlaceHolder("e.g. 2.0 (-1 = unlimited)")
 	seedRatioLimitedCheck := widget.NewCheck(i18n.T(i18n.KeyLabelSeedRatioLimited), nil)
+
+	cacheSizeEntry := widget.NewEntry()
+	idleSeedingLimitEntry := widget.NewEntry()
+	idleSeedingLimitEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelIdleSeedingLimitEnabled), nil)
+	peerPortEntry := widget.NewEntry()
+	portForwardingEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelPortForwardingEnabled), nil)
+	portTestResult := widget.NewLabel("")
+	encryptionSelect := widget.NewSelect([]string{"required", "preferred", "allowed", "tolerated"}, nil)
+	peerLimitGlobalEntry := widget.NewEntry()
+	pexEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelPexEnabled), nil)
+	dhtEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelDHTEnabled), nil)
+	lpdEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelLPDEnabled), nil)
+	utpEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelUTPEnabled), nil)
+	speedLimitDownEntry := widget.NewEntry()
+	speedLimitDownEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelSpeedLimitDownEnabled), nil)
+	speedLimitUpEntry := widget.NewEntry()
+	speedLimitUpEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelSpeedLimitUpEnabled), nil)
+	downloadQueueEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelDownloadQueueEnabled), nil)
+	downloadQueueSizeEntry := widget.NewEntry()
+	seedQueueEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelSeedQueueEnabled), nil)
+	seedQueueSizeEntry := widget.NewEntry()
+	queueStalledEnabledCheck := widget.NewCheck(i18n.T(i18n.KeyLabelQueueStalledEnabled), nil)
+	queueStalledMinutesEntry := widget.NewEntry()
 
 	refresh := func() {
 		infoLabel.SetText("Loading…")
@@ -278,11 +301,31 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 				if info.DownloadDir != "" && downloadDirEntry.Text == "" {
 					downloadDirEntry.SetText(info.DownloadDir)
 				}
-				// Populate seed-ratio fields from session-get when
-				// reported (Transmission 4.x); defaults 0/false if
-				// the daemon omits them.
 				seedRatioEntry.SetText(formatFloat(info.SeedRatioLimit))
 				seedRatioLimitedCheck.SetChecked(info.SeedRatioLimited)
+				cacheSizeEntry.SetText(strconv.Itoa(info.CacheSizeMB))
+				idleSeedingLimitEntry.SetText(strconv.Itoa(info.IdleSeedingLimit))
+				idleSeedingLimitEnabledCheck.SetChecked(info.IdleSeedingLimitEnabled)
+				peerPortEntry.SetText(strconv.Itoa(info.PeerPort))
+				portForwardingEnabledCheck.SetChecked(info.PortForwardingEnabled)
+				if info.Encryption != "" {
+					encryptionSelect.SetSelected(info.Encryption)
+				}
+				peerLimitGlobalEntry.SetText(strconv.Itoa(info.PeerLimitGlobal))
+				pexEnabledCheck.SetChecked(info.PexEnabled)
+				dhtEnabledCheck.SetChecked(info.DHTEnabled)
+				lpdEnabledCheck.SetChecked(info.LPDEnabled)
+				utpEnabledCheck.SetChecked(info.UTPEnabled)
+				speedLimitDownEntry.SetText(strconv.Itoa(info.SpeedLimitDown))
+				speedLimitDownEnabledCheck.SetChecked(info.SpeedLimitDownEnabled)
+				speedLimitUpEntry.SetText(strconv.Itoa(info.SpeedLimitUp))
+				speedLimitUpEnabledCheck.SetChecked(info.SpeedLimitUpEnabled)
+				downloadQueueEnabledCheck.SetChecked(info.DownloadQueueEnabled)
+				downloadQueueSizeEntry.SetText(strconv.Itoa(info.DownloadQueueSize))
+				seedQueueEnabledCheck.SetChecked(info.SeedQueueEnabled)
+				seedQueueSizeEntry.SetText(strconv.Itoa(info.SeedQueueSize))
+				queueStalledEnabledCheck.SetChecked(info.QueueStalledEnabled)
+				queueStalledMinutesEntry.SetText(strconv.Itoa(info.QueueStalledMinutes))
 			})
 			if info.DownloadDir != "" {
 				free, ferr := client.FreeSpace(info.DownloadDir)
@@ -334,6 +377,115 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 			})
 		}()
 	})
+	testPortBtn := widget.NewButton(i18n.T(i18n.KeyLabelTestPort), func() {
+		go func() {
+			open, err := c.currentClient().PortTest()
+			fyne.Do(func() {
+				if err != nil {
+					portTestResult.SetText(fmt.Sprintf("%s: %v", i18n.T(i18n.KeyLabelTestPort), err))
+					return
+				}
+				if open {
+					portTestResult.SetText(i18n.T(i18n.KeyLabelPortTestOpen))
+				} else {
+					portTestResult.SetText(i18n.T(i18n.KeyLabelPortTestClosed))
+				}
+			})
+		}()
+	})
+	saveServerSettingsBtn := widget.NewButton(i18n.T(i18n.KeyLabelSaveServerSettings), func() {
+		fields := make(map[string]any)
+		addInt := func(entry *widget.Entry, key string) bool {
+			s := strings.TrimSpace(entry.Text)
+			if s == "" {
+				return true
+			}
+			v, err := strconv.Atoi(s)
+			if err != nil {
+				dialog.ShowError(fmt.Errorf("%s: %v", key, err), c.window)
+				return false
+			}
+			fields[key] = v
+			return true
+		}
+		for _, p := range []struct {
+			entry *widget.Entry
+			key   string
+		}{
+			{cacheSizeEntry, "cache-size-mb"},
+			{idleSeedingLimitEntry, "idle-seeding-limit"},
+			{peerPortEntry, "peer-port"},
+			{peerLimitGlobalEntry, "peer-limit-global"},
+			{speedLimitDownEntry, "speed-limit-down"},
+			{speedLimitUpEntry, "speed-limit-up"},
+			{downloadQueueSizeEntry, "download-queue-size"},
+			{seedQueueSizeEntry, "seed-queue-size"},
+			{queueStalledMinutesEntry, "queue-stalled-minutes"},
+		} {
+			if !addInt(p.entry, p.key) {
+				return
+			}
+		}
+		fields["idle-seeding-limit-enabled"] = idleSeedingLimitEnabledCheck.Checked
+		fields["port-forwarding-enabled"] = portForwardingEnabledCheck.Checked
+		if encryptionSelect.Selected != "" {
+			fields["encryption"] = encryptionSelect.Selected
+		}
+		fields["pex-enabled"] = pexEnabledCheck.Checked
+		fields["dht-enabled"] = dhtEnabledCheck.Checked
+		fields["lpd-enabled"] = lpdEnabledCheck.Checked
+		fields["utp-enabled"] = utpEnabledCheck.Checked
+		fields["speed-limit-down-enabled"] = speedLimitDownEnabledCheck.Checked
+		fields["speed-limit-up-enabled"] = speedLimitUpEnabledCheck.Checked
+		fields["download-queue-enabled"] = downloadQueueEnabledCheck.Checked
+		fields["seed-queue-enabled"] = seedQueueEnabledCheck.Checked
+		fields["queue-stalled-enabled"] = queueStalledEnabledCheck.Checked
+		if len(fields) == 0 {
+			return
+		}
+		go func() {
+			err := c.currentClient().SessionSet(fields)
+			fyne.Do(func() {
+				if err != nil {
+					dialog.ShowError(err, c.window)
+					return
+				}
+				refresh()
+				c.requestRefresh()
+			})
+		}()
+	})
+	cacheForm := widget.NewForm(
+		widget.NewFormItem(i18n.T(i18n.KeyLabelCacheSizeMB), cacheSizeEntry),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelIdleSeedingLimit), idleSeedingLimitEntry),
+		widget.NewFormItem("", idleSeedingLimitEnabledCheck),
+	)
+	peerForm := widget.NewForm(
+		widget.NewFormItem(i18n.T(i18n.KeyLabelPeerPort), peerPortEntry),
+		widget.NewFormItem("", portForwardingEnabledCheck),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelEncryption), encryptionSelect),
+	)
+	discoveryForm := widget.NewForm(
+		widget.NewFormItem(i18n.T(i18n.KeyLabelPeerLimitGlobal), peerLimitGlobalEntry),
+		widget.NewFormItem("", pexEnabledCheck),
+		widget.NewFormItem("", dhtEnabledCheck),
+		widget.NewFormItem("", lpdEnabledCheck),
+		widget.NewFormItem("", utpEnabledCheck),
+	)
+	speedForm := widget.NewForm(
+		widget.NewFormItem(i18n.T(i18n.KeyLabelSpeedLimitDown), speedLimitDownEntry),
+		widget.NewFormItem("", speedLimitDownEnabledCheck),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelSpeedLimitUp), speedLimitUpEntry),
+		widget.NewFormItem("", speedLimitUpEnabledCheck),
+	)
+	queueForm := widget.NewForm(
+		widget.NewFormItem("", downloadQueueEnabledCheck),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelDownloadQueueSize), downloadQueueSizeEntry),
+		widget.NewFormItem("", seedQueueEnabledCheck),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelSeedQueueSize), seedQueueSizeEntry),
+		widget.NewFormItem("", queueStalledEnabledCheck),
+		widget.NewFormItem(i18n.T(i18n.KeyLabelQueueStalledMinutes), queueStalledMinutesEntry),
+	)
 	content := container.NewVBox(
 		infoLabel,
 		freeLabel,
@@ -345,6 +497,18 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 		seedRatioEntry,
 		seedRatioLimitedCheck,
 		setSeedRatioBtn,
+		widget.NewLabel(i18n.T(i18n.KeyLabelCacheIdleSection)),
+		cacheForm,
+		widget.NewLabel(i18n.T(i18n.KeyLabelPeerSection)),
+		peerForm,
+		container.NewHBox(testPortBtn, portTestResult),
+		widget.NewLabel(i18n.T(i18n.KeyLabelDiscoverySection)),
+		discoveryForm,
+		widget.NewLabel(i18n.T(i18n.KeyLabelSpeedLimitsSection)),
+		speedForm,
+		widget.NewLabel(i18n.T(i18n.KeyLabelQueuesSection)),
+		queueForm,
+		saveServerSettingsBtn,
 	)
 	refresh()
 	return container.NewVScroll(content)

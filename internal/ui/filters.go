@@ -4,7 +4,9 @@ import (
 	"fmt"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/i18n"
@@ -49,10 +51,12 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 	statusSection := container.NewVBox(statusButtons...)
 
 	c.sidebarLocationBox = container.NewVBox()
-	// Both vertical and horizontal scrolling: the VBox of location
-	// buttons expands to the widest button text, so a long path shows
-	// a horizontal scrollbar when it is wider than the sidebar.
-	locationScroll := container.NewVScroll(container.NewHScroll(c.sidebarLocationBox))
+	// Single ScrollBoth container: the wheel scrolls vertically
+	// (a 600px spacer at the end of the box keeps the content
+	// taller than the viewport, so Scroll's height-fits swap to
+	// horizontal scrolling never triggers). Horizontal scrolling
+	// is via the horizontal scrollbar / Shift+wheel.
+	locationScroll := container.NewScroll(c.sidebarLocationBox)
 	locationSection := container.NewBorder(
 		widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"),
 		nil, nil, nil, locationScroll,
@@ -89,20 +93,147 @@ func sidebarLocationButtonText(dir string, count int) string {
 }
 
 // sidebarLocationButtonTexts returns the texts of the current location
-// buttons, in order ("All locations" first), for tests / inspection.
+// rows, in order ("All locations" first), for tests / inspection.
 func (c *controller) sidebarLocationButtonTexts() []string {
 	texts := make([]string, 0, len(c.sidebarLocationButtons))
-	for _, btn := range c.sidebarLocationButtons {
-		texts = append(texts, btn.Text)
+	for _, row := range c.sidebarLocationButtons {
+		texts = append(texts, row.text)
 	}
 	return texts
 }
 
-// rebuildSidebarLocations clears the location button VBox and re-adds a
-// button for "All locations" plus one per distinct downloadDir from
+// sidebarLocationRow is a left-aligned, tappable location row (32px
+// high) replacing the centred widget.Button. The text is drawn
+// left-aligned with 4px padding; the selected row uses the theme
+// selection colour as its background.
+type sidebarLocationRow struct {
+	widget.BaseWidget
+	ctrl     *controller
+	text     string
+	loc      string
+	selected bool
+	bg       *canvas.Rectangle
+	textObj  *canvas.Text
+}
+
+var _ fyne.Tappable = (*sidebarLocationRow)(nil)
+
+func newSidebarLocationRow(ctrl *controller, text, loc string, selected bool) *sidebarLocationRow {
+	r := &sidebarLocationRow{ctrl: ctrl, text: text, loc: loc, selected: selected}
+	r.bg = canvas.NewRectangle(theme.Color(theme.ColorNameBackground))
+	r.textObj = canvas.NewText(text, headerTextColor())
+	r.textObj.TextSize = headerTextSize()
+	r.textObj.Alignment = fyne.TextAlignLeading
+	r.ExtendBaseWidget(r)
+	return r
+}
+
+func (r *sidebarLocationRow) Tapped(*fyne.PointEvent) {
+	if r.ctrl == nil || r.ctrl.store == nil {
+		return
+	}
+	r.ctrl.store.SetLocation(r.loc)
+	if r.ctrl.table != nil {
+		r.ctrl.table.Refresh()
+	}
+	r.ctrl.rebuildSidebarLocations()
+}
+
+func (r *sidebarLocationRow) CreateRenderer() fyne.WidgetRenderer {
+	return &sidebarLocationRowRenderer{row: r}
+}
+
+type sidebarLocationRowRenderer struct {
+	row *sidebarLocationRow
+}
+
+func (r *sidebarLocationRowRenderer) Layout(size fyne.Size) {
+	r.row.bg.Resize(size)
+	r.row.bg.Move(fyne.NewPos(0, 0))
+	const pad = float32(4)
+	textH := headerTextHeight(r.row.textObj)
+	if textH > size.Height {
+		textH = size.Height
+	}
+	if textH < 0 {
+		textH = 0
+	}
+	width := size.Width - pad
+	if width < 0 {
+		width = 0
+	}
+	y := (size.Height - textH) / 2
+	if y < 0 {
+		y = 0
+	}
+	r.row.textObj.Resize(fyne.NewSize(width, textH))
+	r.row.textObj.Move(fyne.NewPos(pad, y))
+}
+
+func (r *sidebarLocationRowRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(0, 32)
+}
+
+func (r *sidebarLocationRowRenderer) Paint(size fyne.Size) {}
+
+func (r *sidebarLocationRowRenderer) Destroy() {}
+
+func (r *sidebarLocationRowRenderer) Refresh() {
+	if r.row.selected {
+		if fyne.CurrentApp() != nil {
+			r.row.bg.FillColor = theme.Color(theme.ColorNameSelection)
+		}
+	} else {
+		r.row.bg.FillColor = theme.Color(theme.ColorNameBackground)
+	}
+	if r.row.textObj != nil {
+		r.row.textObj.Text = r.row.text
+		r.row.textObj.TextSize = headerTextSize()
+		r.row.textObj.Color = headerTextColor()
+		r.row.textObj.Refresh()
+	}
+	r.row.bg.Refresh()
+}
+
+func (r *sidebarLocationRowRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.row.bg, r.row.textObj}
+}
+
+// sidebarSpacer is an invisible object with a fixed minimum height,
+// appended at the end of the location box so the scroll content is
+// always taller than the viewport (wheel scrolls vertically).
+type sidebarSpacer struct {
+	widget.BaseWidget
+}
+
+func newSidebarSpacer() *sidebarSpacer {
+	s := &sidebarSpacer{}
+	s.ExtendBaseWidget(s)
+	return s
+}
+
+func (s *sidebarSpacer) CreateRenderer() fyne.WidgetRenderer {
+	return &sidebarSpacerRenderer{}
+}
+
+type sidebarSpacerRenderer struct{}
+
+func (r *sidebarSpacerRenderer) Layout(size fyne.Size) {}
+func (r *sidebarSpacerRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(0, 600)
+}
+func (r *sidebarSpacerRenderer) Paint(size fyne.Size)         {}
+func (r *sidebarSpacerRenderer) Destroy()                     {}
+func (r *sidebarSpacerRenderer) Refresh()                     {}
+func (r *sidebarSpacerRenderer) Objects() []fyne.CanvasObject { return nil }
+
+// rebuildSidebarLocations clears the location VBox and re-adds a row
+// for "All locations" plus one per distinct downloadDir from
 // store.LocationCounts(). Before downloadDirs are known only "All
 // locations" is offered, matching the old locationSelect behaviour.
-// The currently selected location is highlighted (HighImportance).
+// The currently selected location is highlighted. A spacer keeps the
+// scroll content taller than the viewport so the wheel scrolls
+// vertically.
 func (c *controller) rebuildSidebarLocations() {
 	if c.sidebarLocationBox == nil {
 		return
@@ -113,31 +244,22 @@ func (c *controller) rebuildSidebarLocations() {
 	if c.store != nil {
 		current = c.store.Location()
 	}
-	addBtn := func(text, loc string) {
-		btn := widget.NewButton(text, func() {
-			c.store.SetLocation(loc)
-			if c.table != nil {
-				c.table.Refresh()
-			}
-			c.rebuildSidebarLocations()
-		})
-		btn.Importance = widget.LowImportance
-		if loc == current {
-			btn.Importance = widget.HighImportance
-		}
-		c.sidebarLocationButtons = append(c.sidebarLocationButtons, btn)
-		c.sidebarLocationBox.Add(btn)
+	addRow := func(text, loc string) {
+		row := newSidebarLocationRow(c, text, loc, loc == current)
+		c.sidebarLocationButtons = append(c.sidebarLocationButtons, row)
+		c.sidebarLocationBox.Add(row)
 	}
-	addBtn(i18n.T(i18n.KeyLabelAllLocations), "")
+	addRow(i18n.T(i18n.KeyLabelAllLocations), "")
 	if c.store != nil && c.store.DownloadDirsKnown() {
 		for _, lc := range c.store.LocationCounts() {
 			loc := lc.Dir
 			if loc == "" {
 				loc = model.LocationUnknown
 			}
-			addBtn(sidebarLocationButtonText(lc.Dir, lc.Count), loc)
+			addRow(sidebarLocationButtonText(lc.Dir, lc.Count), loc)
 		}
 	}
+	c.sidebarLocationBox.Add(newSidebarSpacer())
 	c.sidebarLocationBox.Refresh()
 }
 

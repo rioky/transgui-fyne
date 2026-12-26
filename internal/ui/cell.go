@@ -108,6 +108,41 @@ func uint64ToUint8(v float64) uint8 {
 	return uint8(v)
 }
 
+// truncateToWidth truncates text to fit maxWidth (px) using the theme
+// text size, appending "…" when truncated. Returns text unchanged if
+// it already fits or when no app/driver is available (tests).
+func truncateToWidth(text string, maxWidth float32) string {
+	if text == "" || maxWidth <= 0 {
+		return text
+	}
+	if fyne.CurrentApp() == nil {
+		return text
+	}
+	size, _ := fyne.CurrentApp().Driver().RenderedTextSize(text, headerTextSize(), fyne.TextStyle{}, nil)
+	if size.Width <= maxWidth {
+		return text
+	}
+	ellipsis, _ := fyne.CurrentApp().Driver().RenderedTextSize("…", headerTextSize(), fyne.TextStyle{}, nil)
+	if ellipsis.Width >= maxWidth {
+		return ""
+	}
+	runes := []rune(text)
+	fits := func(k int) bool {
+		s, _ := fyne.CurrentApp().Driver().RenderedTextSize(string(runes[:k])+"…", headerTextSize(), fyne.TextStyle{}, nil)
+		return s.Width <= maxWidth
+	}
+	lo, hi := 0, len(runes)
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if fits(mid) {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return string(runes[:lo]) + "…"
+}
+
 // rowBackgroundColor returns the background for a data row: theme
 // background for odd rows, darkened by ~8% for even rows. Selected
 // rows use the theme selection colour instead (handled by caller).

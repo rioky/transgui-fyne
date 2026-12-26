@@ -64,8 +64,8 @@ func headerHeightForRowHeight(rowHeight int) int {
 // headerCell is a built-in Table header cell (CreateHeader template).
 // It is a container of two sub-widgets: a sort button (Tappable,
 // default cursor) occupying the cell except for the right edge,
-// and a 12px grip (Draggable, HResize cursor) on the right edge. Only
-// the grip drags; only the button sorts. The cell is pooled by
+// and a 16px grip (Draggable + Mouseable/Hoverable, HResize cursor)
+// on the right edge. Only the grip drags; only the button sorts. The cell is pooled by
 // widget.Table: UpdateHeader calls setHeader before each display, so
 // the stored colID/colIndex/text always match the column currently
 // shown by this instance.
@@ -111,9 +111,9 @@ type headerCellRenderer struct {
 }
 
 func (r *headerCellRenderer) Layout(size fyne.Size) {
-	// Grip is exactly 12px: the HResize cursor zone and the drag zone
-	// are the same 12px, with the 3px visible line centred in it.
-	gripW := float32(12)
+	// Grip is exactly 16px: the HResize cursor zone and the drag zone
+	// are the same 16px, with the 4px visible line centred in it.
+	gripW := float32(16)
 	if size.Width < gripW {
 		gripW = size.Width
 	}
@@ -158,7 +158,7 @@ func (r *headerCellRenderer) Objects() []fyne.CanvasObject {
 // headerSortButton is the sortable part of a header cell. It is
 // Tappable (sort on primary click) and SecondaryTappable (right-click
 // opens the Columns dialog). Its cursor is explicitly the default
-// arrow cursor, so the HResize cursor only appears over the 12px grip.
+// arrow cursor, so the HResize cursor only appears over the 16px grip.
 type headerSortButton struct {
 	widget.BaseWidget
 
@@ -304,10 +304,12 @@ func (r *headerSortButtonRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.text}
 }
 
-// headerGrip is the 12px right-edge handle of a header cell. It is
-// Draggable (resize on drag) and reports an HResize cursor. The
-// visible 3px line is centred in the 12px grip, so cursor zone ==
-// drag zone.
+// headerGrip is the 16px right-edge handle of a header cell. It is
+// Draggable (resize on drag, handles movement beyond the grip) and
+// Mouseable/Hoverable (immediate resize while pressed over the grip,
+// so a drag starts on press without waiting for the Draggable
+// threshold), and reports an HResize cursor. The visible 4px line
+// is centred in the 16px grip, so cursor zone == drag zone.
 type headerGrip struct {
 	widget.BaseWidget
 
@@ -320,12 +322,64 @@ type headerGrip struct {
 	startWidth int
 	totalDelta float32
 	dragAbs    float32
+	// Mouseable drag state.
+	mouseDragging   bool
+	mouseStartX     float32
+	mouseStartWidth int
+	mouseLastWidth  int
 }
 
 var (
 	_ fyne.Draggable     = (*headerGrip)(nil)
 	_ desktop.Cursorable = (*headerGrip)(nil)
+	_ desktop.Mouseable  = (*headerGrip)(nil)
+	_ desktop.Hoverable  = (*headerGrip)(nil)
 )
+
+func (g *headerGrip) MouseDown(e *desktop.MouseEvent) {
+	if g.ctrl == nil || e.Button != desktop.MouseButtonPrimary {
+		return
+	}
+	g.mouseDragging = true
+	g.mouseStartX = e.Position.X
+	g.mouseStartWidth = g.ctrl.columnWidthForID(g.colID)
+	g.mouseLastWidth = g.mouseStartWidth
+}
+
+func (g *headerGrip) MouseUp(e *desktop.MouseEvent) {
+	if !g.mouseDragging {
+		return
+	}
+	g.mouseDragging = false
+	if !g.dragging && g.ctrl != nil {
+		// No Draggable drag started: persist from the Mouseable
+		// position. If a Draggable drag did start, DragEnd
+		// persists instead.
+		newWidth := clampColumnWidth(g.mouseStartWidth + int(e.Position.X-g.mouseStartX))
+		if newWidth != g.mouseLastWidth {
+			g.ctrl.onColumnDragged(g.colID, g.colIndex, newWidth)
+		}
+		g.ctrl.onColumnDragEnd(g.colID, newWidth)
+		if int(e.Position.X-g.mouseStartX) > 4 || int(e.Position.X-g.mouseStartX) < -4 {
+			if g.parent != nil {
+				g.parent.suppressNextTap = true
+			}
+		}
+	}
+}
+
+func (g *headerGrip) MouseIn(*desktop.MouseEvent) {}
+
+func (g *headerGrip) MouseOut() {}
+
+func (g *headerGrip) MouseMoved(e *desktop.MouseEvent) {
+	if !g.mouseDragging || g.ctrl == nil {
+		return
+	}
+	newWidth := clampColumnWidth(g.mouseStartWidth + int(e.Position.X-g.mouseStartX))
+	g.mouseLastWidth = newWidth
+	g.ctrl.onColumnDragged(g.colID, g.colIndex, newWidth)
+}
 
 func (g *headerGrip) Dragged(e *fyne.DragEvent) {
 	if g.ctrl == nil {
@@ -344,6 +398,7 @@ func (g *headerGrip) Dragged(e *fyne.DragEvent) {
 		g.dragAbs += e.Dragged.DX
 	}
 	newWidth := clampColumnWidth(g.startWidth + int(g.totalDelta))
+	g.mouseLastWidth = newWidth
 	g.ctrl.onColumnDragged(g.colID, g.colIndex, newWidth)
 }
 
@@ -352,6 +407,7 @@ func (g *headerGrip) DragEnd() {
 		return
 	}
 	g.dragging = false
+	g.mouseDragging = false
 	if g.dragAbs > 4 {
 		if g.parent != nil {
 			g.parent.suppressNextTap = true
@@ -376,7 +432,7 @@ type headerGripRenderer struct {
 }
 
 func (r *headerGripRenderer) Layout(size fyne.Size) {
-	gripW := float32(3)
+	gripW := float32(4)
 	if size.Width < gripW {
 		gripW = size.Width
 	}
@@ -385,7 +441,7 @@ func (r *headerGripRenderer) Layout(size fyne.Size) {
 }
 
 func (r *headerGripRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(12, 20)
+	return fyne.NewSize(16, 20)
 }
 
 func (r *headerGripRenderer) Paint(size fyne.Size) {}

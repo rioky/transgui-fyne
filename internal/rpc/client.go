@@ -95,6 +95,28 @@ type SessionInfo struct {
 	DownloadDir      string  `json:"download-dir"`
 	SeedRatioLimit   float64 `json:"seedRatioLimit"`
 	SeedRatioLimited bool    `json:"seedRatioLimited"`
+
+	CacheSizeMB             int    `json:"cache-size-mb"`
+	IdleSeedingLimit        int    `json:"idle-seeding-limit"`
+	IdleSeedingLimitEnabled bool   `json:"idle-seeding-limit-enabled"`
+	PeerPort                int    `json:"peer-port"`
+	PortForwardingEnabled   bool   `json:"port-forwarding-enabled"`
+	Encryption              string `json:"encryption"`
+	PeerLimitGlobal         int    `json:"peer-limit-global"`
+	PexEnabled              bool   `json:"pex-enabled"`
+	DHTEnabled              bool   `json:"dht-enabled"`
+	LPDEnabled              bool   `json:"lpd-enabled"`
+	UTPEnabled              bool   `json:"utp-enabled"`
+	SpeedLimitDown          int    `json:"speed-limit-down"`
+	SpeedLimitDownEnabled   bool   `json:"speed-limit-down-enabled"`
+	SpeedLimitUp            int    `json:"speed-limit-up"`
+	SpeedLimitUpEnabled     bool   `json:"speed-limit-up-enabled"`
+	DownloadQueueEnabled    bool   `json:"download-queue-enabled"`
+	DownloadQueueSize       int    `json:"download-queue-size"`
+	SeedQueueEnabled        bool   `json:"seed-queue-enabled"`
+	SeedQueueSize           int    `json:"seed-queue-size"`
+	QueueStalledEnabled     bool   `json:"queue-stalled-enabled"`
+	QueueStalledMinutes     int    `json:"queue-stalled-minutes"`
 }
 
 // SessionSet sends session-set with the given fields (e.g.
@@ -147,6 +169,21 @@ func (c *Client) SessionGet() (*SessionInfo, error) {
 	}
 	c.setRPCVersion(info.RPCVersion)
 	return &info, nil
+}
+
+// PortTest calls port-test and returns whether the peer port is open.
+func (c *Client) PortTest() (bool, error) {
+	raw, err := c.doRequest("port-test", map[string]any{})
+	if err != nil {
+		return false, err
+	}
+	var resp struct {
+		PortTest bool `json:"port-test"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return false, fmt.Errorf("port-test: %w", err)
+	}
+	return resp.PortTest, nil
 }
 
 func (c *Client) ensureRPCVersion() {

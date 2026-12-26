@@ -104,6 +104,56 @@ func TestSessionGetSeedRatio(t *testing.T) {
 	}
 }
 
+func TestSessionGetNewFields(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"arguments":{"rpc-version":19,"version":"4.1.4","download-dir":"/dl","cache-size-mb":64,"idle-seeding-limit":30,"idle-seeding-limit-enabled":true,"peer-port":51413,"port-forwarding-enabled":true,"encryption":"preferred","peer-limit-global":240,"pex-enabled":true,"dht-enabled":true,"lpd-enabled":false,"utp-enabled":true,"speed-limit-down":100,"speed-limit-down-enabled":true,"speed-limit-up":50,"speed-limit-up-enabled":false,"download-queue-enabled":true,"download-queue-size":5,"seed-queue-enabled":true,"seed-queue-size":10,"queue-stalled-enabled":true,"queue-stalled-minutes":60},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+	c := NewClient(srv.URL, "", "")
+	info, err := c.SessionGet()
+	if err != nil {
+		t.Fatalf("SessionGet: %v", err)
+	}
+	if info.CacheSizeMB != 64 || info.IdleSeedingLimit != 30 || !info.IdleSeedingLimitEnabled {
+		t.Fatalf("cache/idle = %d/%d/%v", info.CacheSizeMB, info.IdleSeedingLimit, info.IdleSeedingLimitEnabled)
+	}
+	if info.PeerPort != 51413 || !info.PortForwardingEnabled || info.Encryption != "preferred" || info.PeerLimitGlobal != 240 {
+		t.Fatalf("peer = %d/%v/%q/%d", info.PeerPort, info.PortForwardingEnabled, info.Encryption, info.PeerLimitGlobal)
+	}
+	if !info.PexEnabled || !info.DHTEnabled || info.LPDEnabled || !info.UTPEnabled {
+		t.Fatalf("discovery = pex:%v dht:%v lpd:%v utp:%v", info.PexEnabled, info.DHTEnabled, info.LPDEnabled, info.UTPEnabled)
+	}
+	if info.SpeedLimitDown != 100 || !info.SpeedLimitDownEnabled || info.SpeedLimitUp != 50 || info.SpeedLimitUpEnabled {
+		t.Fatalf("speed limits = %d/%v %d/%v", info.SpeedLimitDown, info.SpeedLimitDownEnabled, info.SpeedLimitUp, info.SpeedLimitUpEnabled)
+	}
+	if !info.DownloadQueueEnabled || info.DownloadQueueSize != 5 || !info.SeedQueueEnabled || info.SeedQueueSize != 10 || !info.QueueStalledEnabled || info.QueueStalledMinutes != 60 {
+		t.Fatalf("queues = dl:%v/%d seed:%v/%d stalled:%v/%d", info.DownloadQueueEnabled, info.DownloadQueueSize, info.SeedQueueEnabled, info.SeedQueueSize, info.QueueStalledEnabled, info.QueueStalledMinutes)
+	}
+}
+
+func TestPortTest(t *testing.T) {
+	var gotMethod string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		gotMethod = req.Method
+		_, _ = w.Write([]byte(`{"arguments":{"port-test":true},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+	c := NewClient(srv.URL, "", "")
+	open, err := c.PortTest()
+	if err != nil {
+		t.Fatalf("PortTest: %v", err)
+	}
+	if !open || gotMethod != "port-test" {
+		t.Fatalf("PortTest = %v method %q, want true / port-test", open, gotMethod)
+	}
+}
+
 func TestSessionGetDownloadDir(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"arguments":{"rpc-version":19,"version":"4.1.4","download-dir":"/home/user/Downloads"},"result":"success"}`))
