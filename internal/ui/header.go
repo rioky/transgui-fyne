@@ -395,7 +395,17 @@ func (g *headerGrip) MouseUp(e *desktop.MouseEvent) {
 
 func (g *headerGrip) MouseIn(*desktop.MouseEvent) {}
 
-func (g *headerGrip) MouseOut() {}
+func (g *headerGrip) MouseOut() {
+	// MouseUp only fires over a Mouseable object, so a release over
+	// the (Tappable-only) sort button or outside the grip would
+	// otherwise leave mouseDragging set and hovering would keep
+	// resizing. Leaving the grip without a Draggable drag ends the
+	// Mouseable press; while dragging, the driver suppresses
+	// MouseOut for the dragged object, so a real drag is unaffected.
+	if !g.dragging {
+		g.mouseDragging = false
+	}
+}
 
 func (g *headerGrip) MouseMoved(e *desktop.MouseEvent) {
 	if !g.mouseDragging || g.ctrl == nil {
@@ -412,6 +422,10 @@ func (g *headerGrip) Dragged(e *fyne.DragEvent) {
 	}
 	if !g.dragging {
 		g.dragging = true
+		// The Draggable now owns the drag: MouseMoved stops firing
+		// and MouseUp will skip the persist (dragging), so hand
+		// over from the Mouseable press immediately.
+		g.mouseDragging = false
 		g.startWidth = g.ctrl.columnWidthForID(g.colID)
 		g.totalDelta = 0
 		g.dragAbs = 0

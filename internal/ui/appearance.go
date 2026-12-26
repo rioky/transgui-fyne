@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -26,11 +27,37 @@ func normalizeThemeVariant(s string) string {
 	return themeVariantDark
 }
 
+// lightButtonTheme wraps the built-in LightTheme, darkening only
+// ColorNameButton. In the stock light theme buttons (#f5f5f5) have no
+// border and only a fill, so they nearly merge into the white
+// (#ffffff) background; #d9d9d9 keeps them distinguishable. All other
+// colours, fonts, icons and sizes delegate to the wrapped theme.
+type lightButtonTheme struct{ fyne.Theme }
+
+func (t lightButtonTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	if name == theme.ColorNameButton {
+		return color.NRGBA{0xd9, 0xd9, 0xd9, 0xff}
+	}
+	return t.Theme.Color(name, variant)
+}
+
+func (t lightButtonTheme) Font(style fyne.TextStyle) fyne.Resource {
+	return t.Theme.Font(style)
+}
+
+func (t lightButtonTheme) Icon(name fyne.ThemeIconName) fyne.Resource {
+	return t.Theme.Icon(name)
+}
+
+func (t lightButtonTheme) Size(name fyne.ThemeSizeName) float32 {
+	return t.Theme.Size(name)
+}
+
 // applyThemeVariant applies the built-in Fyne theme for the variant
 // immediately (no restart needed for new windows/dialogs).
 func applyThemeVariant(a fyne.App, variant string) {
 	if normalizeThemeVariant(variant) == themeVariantLight {
-		a.Settings().SetTheme(theme.LightTheme())
+		a.Settings().SetTheme(lightButtonTheme{theme.LightTheme()})
 	} else {
 		a.Settings().SetTheme(theme.DarkTheme())
 	}

@@ -3,6 +3,7 @@ package ui
 import (
 	"image/color"
 	"math"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -75,10 +76,12 @@ var (
 // zeroPaddingTheme delegates to the current app theme but reports
 // SizeNamePadding as 0, so widget.Table (which uses the padding as
 // the gap/separator between rows and columns) packs cells with no
-// inter-row gap at all. Everything else — colours, fonts, icons,
-// other sizes — follows the live app theme, so Light/Dark switches
-// still apply. Used only inside a ThemeOverride around the main
-// table; the rest of the UI keeps the normal 4px padding.
+// inter-row gap at all. Selection/Hover colours are transparent so
+// the table's single-cell marker/hover rectangles do not overlay
+// the whole-row background; everything else — colours, fonts,
+// icons, other sizes — follows the live app theme, so Light/Dark
+// switches still apply. Used only inside a ThemeOverride around
+// the main table; the rest of the UI keeps the normal 4px padding.
 type zeroPaddingTheme struct{ base fyne.Theme }
 
 func (t zeroPaddingTheme) current() fyne.Theme {
@@ -91,6 +94,15 @@ func (t zeroPaddingTheme) current() fyne.Theme {
 }
 
 func (t zeroPaddingTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	// widget.Table draws its own marker rectangle over the selected
+	// cell and a hover rectangle over the hovered/focused cell, on
+	// top of the whole-row background set by UpdateCell. Those
+	// single-cell markers were brighter than the row, so make them
+	// transparent: whole-row selection stays via selectedRowColor,
+	// which reads the global app theme, not this override.
+	if name == theme.ColorNameSelection || name == theme.ColorNameHover {
+		return color.Transparent
+	}
 	return t.current().Color(name, variant)
 }
 
@@ -242,6 +254,9 @@ func (o *tableContextOverlay) MouseUp(e *desktop.MouseEvent) {
 }
 
 func (o *tableContextOverlay) MouseMoved(e *desktop.MouseEvent) {
+	if o.ctrl != nil {
+		o.ctrl.lastHoverAt = time.Now()
+	}
 	if o.table != nil {
 		adj := o.adjust(e)
 		o.table.MouseMoved(&adj)

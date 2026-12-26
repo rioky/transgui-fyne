@@ -189,6 +189,11 @@ type controller struct {
 	selectedRows     map[int]bool
 	anchorRow        int
 	pendingModifiers fyne.KeyModifier
+	// lastHoverAt is set by the overlay's MouseMoved. OnHighlighted
+	// uses it to tell a mouse hover (just stamped, fires
+	// OnHighlighted via Table.MouseMoved) from a keyboard arrow
+	// (stale), so only arrows move the whole-row selection.
+	lastHoverAt time.Time
 
 	// M3 details pane (see details.go).
 	detailGen        atomic.Int64 // generation; stale detail fetches are discarded
@@ -538,6 +543,25 @@ func (c *controller) buildTable() *widget.Table {
 			table.Refresh()
 			c.loadDetails(t.ID)
 		}
+	}
+	// Table.TypedKey moves currentHighlight by cell and fires
+	// OnHighlighted; selection only happens on Space. Promote a
+	// keyboard highlight to a whole-row selection (via OnSelected,
+	// which loads details): a highlight fired straight after a
+	// mouse hover is the hover itself, and Left/Right keep the
+	// same row, so both are skipped. Select does not re-fire
+	// OnHighlighted, so there is no recursion.
+	table.OnHighlighted = func(id widget.TableCellID) {
+		if id.Row < 0 {
+			return
+		}
+		if time.Since(c.lastHoverAt) <= 50*time.Millisecond {
+			return
+		}
+		if c.hasSelection && id.Row == c.selectedRow {
+			return
+		}
+		table.Select(widget.TableCellID{Row: id.Row, Col: 0})
 	}
 	table.OnUnselected = func(id widget.TableCellID) {
 		// Table.Select fires OnUnselected(previous) before

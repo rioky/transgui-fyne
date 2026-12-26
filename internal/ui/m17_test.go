@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image/color"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -185,6 +186,19 @@ func TestZeroPaddingThemeReportsZeroPadding(t *testing.T) {
 	}
 	if got := th.Size(theme.SizeNameText); got <= 0 {
 		t.Fatalf("zeroPadding SizeNameText = %v, want delegated > 0", got)
+	}
+	// The table's single-cell selection/hover markers are
+	// transparent so the whole-row background shows instead; a
+	// delegated colour (e.g. Foreground) still comes from the
+	// base theme.
+	for _, name := range []fyne.ThemeColorName{theme.ColorNameSelection, theme.ColorNameHover} {
+		r, g, b, a := th.Color(name, theme.VariantDark).RGBA()
+		if r != 0 || g != 0 || b != 0 || a != 0 {
+			t.Fatalf("zeroPadding Color(%v) = %v, want color.Transparent", name, th.Color(name, theme.VariantDark))
+		}
+	}
+	if got := th.Color(theme.ColorNameForeground, theme.VariantDark); got == color.Transparent {
+		t.Fatal("zeroPadding ColorNameForeground should be delegated (non-transparent)")
 	}
 }
 

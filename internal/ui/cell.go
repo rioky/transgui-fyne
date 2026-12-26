@@ -162,15 +162,15 @@ func lightenColor(c color.Color, amount float64) color.RGBA {
 
 // rowBackgroundColor returns the background for a data row: theme
 // background for odd rows, contrast-adjusted for even rows. On a
-// dark theme even rows are lightened by 14% toward white (darkening
-// 8% is too subtle on dark backgrounds); on a light theme even rows
-// are darkened by ~8%. Selected rows use the theme selection colour
-// instead (handled by caller).
+// dark theme even rows are lightened by 6% toward white (14% was
+// too strong; darkening 8% is too subtle on dark backgrounds); on
+// a light theme even rows are darkened by ~8%. Selected rows use
+// the theme selection colour instead (handled by caller).
 func rowBackgroundColor(row int) color.Color {
 	base := theme.BackgroundColor()
 	if row%2 == 0 {
 		if isDarkColor(base) {
-			return lightenColor(base, 0.14)
+			return lightenColor(base, 0.06)
 		}
 		return darkenColor(base, 0.92)
 	}
