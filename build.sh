@@ -13,8 +13,28 @@ set -eu
 
 cd "$(dirname "$0")"
 
-echo "==> go test ./..."
-go test ./...
+# Compile test binaries once to fixed bin/ paths and run them directly,
+# so PortMaster (and other firewalls) remember one allow rule per package
+# instead of prompting for a new random go-build<random> temp path every run.
+mkdir -p bin
+
+echo "==> go test -c -o bin/i18n.test ./internal/i18n"
+go test -c -o bin/i18n.test ./internal/i18n
+echo "==> go test -c -o bin/model.test ./internal/model"
+go test -c -o bin/model.test ./internal/model
+echo "==> go test -c -o bin/rpc.test ./internal/rpc"
+go test -c -o bin/rpc.test ./internal/rpc
+echo "==> go test -c -o bin/ui.test ./internal/ui"
+go test -c -o bin/ui.test ./internal/ui
+
+echo "==> ./bin/i18n.test"
+./bin/i18n.test
+echo "==> ./bin/model.test"
+./bin/model.test
+echo "==> ./bin/rpc.test"
+./bin/rpc.test
+echo "==> ./bin/ui.test"
+./bin/ui.test
 
 echo "==> go vet ./..."
 go vet ./...

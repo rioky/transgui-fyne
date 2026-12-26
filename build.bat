@@ -11,8 +11,26 @@ rem tag the repo v0.1.0 before releasing. See README "Releases".
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
-echo ==^> go test ./...
-go test ./... || goto :fail
+rem Compile test binaries once to fixed bin\ paths and run them directly,
+rem so PortMaster (and other firewalls) remember one allow rule per package
+rem instead of prompting for a new random go-build<random> temp path every run.
+if not exist bin mkdir bin || goto :fail
+echo ==^> go test -c -o bin\i18n.test.exe ./internal/i18n
+go test -c -o bin\i18n.test.exe ./internal/i18n || goto :fail
+echo ==^> go test -c -o bin\model.test.exe ./internal/model
+go test -c -o bin\model.test.exe ./internal/model || goto :fail
+echo ==^> go test -c -o bin\rpc.test.exe ./internal/rpc
+go test -c -o bin\rpc.test.exe ./internal/rpc || goto :fail
+echo ==^> go test -c -o bin\ui.test.exe ./internal/ui
+go test -c -o bin\ui.test.exe ./internal/ui || goto :fail
+echo ==^> bin\i18n.test.exe
+bin\i18n.test.exe || goto :fail
+echo ==^> bin\model.test.exe
+bin\model.test.exe || goto :fail
+echo ==^> bin\rpc.test.exe
+bin\rpc.test.exe || goto :fail
+echo ==^> bin\ui.test.exe
+bin\ui.test.exe || goto :fail
 echo ==^> go vet ./...
 go vet ./... || goto :fail
 echo ==^> go build -o transgui-fyne.exe .

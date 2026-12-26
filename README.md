@@ -15,6 +15,12 @@ go run .
 go build -o transgui-fyne .
 ```
 
+`build.bat` / `build.sh` compile test binaries once to fixed `bin/*.test.exe`
+(Unix: `bin/*.test`) paths and run them directly, rather than `go test ./...`,
+so PortMaster / firewall prompts happen once per package instead of every
+run (`go test` otherwise writes each binary to a random `go-build<random>`
+temp path).
+
 On mobile the app shows a full-screen card list (`internal/ui/mobile.go`)
 instead of the desktop table: tap a card for General/Peers/Files/Trackers
 details with Start/Stop/Verify/Remove actions. Polling pauses while the
