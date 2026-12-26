@@ -47,6 +47,9 @@ func TestFileNodesExpandCollapse(t *testing.T) {
 	if a.Size != 300 {
 		t.Fatalf("a size = %d, want 300", a.Size)
 	}
+	if a.Downloaded != 250 {
+		t.Fatalf("a downloaded = %d, want 250", a.Downloaded)
+	}
 	if got := fileNodeNameText(a); got != "▼ a (300 B)" {
 		t.Fatalf("expanded dir name = %q", got)
 	}

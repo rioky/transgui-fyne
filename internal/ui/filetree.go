@@ -125,15 +125,20 @@ func buildFileNodes(files []model.FileInfo) []*fileNode {
 					File:       &f,
 				})
 			} else {
-				// Directory node.
-				out = append(out, &fileNode{
+				// Directory node: aggregate Downloaded from children
+				// (post-order, so nested dirs already aggregated).
+				node := &fileNode{
 					Path:     child,
 					IsDir:    true,
 					Depth:    depth,
 					Size:     dirSizes[child],
-					Children: build(child, depth+1),
 					Expanded: false,
-				})
+				}
+				node.Children = build(child, depth+1)
+				for _, ch := range node.Children {
+					node.Downloaded += ch.Downloaded
+				}
+				out = append(out, node)
 			}
 		}
 		return out
