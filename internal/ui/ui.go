@@ -534,24 +534,27 @@ func (c *controller) buildTable() *widget.Table {
 		}
 	}
 	table.OnUnselected = func(id widget.TableCellID) {
-		if c.selectedRows != nil {
-			delete(c.selectedRows, id.Row)
+		// Table.Select fires OnUnselected(previous) before
+		// OnSelected(new). With Ctrl/Shift, applyUnselected leaves
+		// the set alone so OnSelected can toggle/add a range
+		// without losing the previous row; only a plain click
+		// deletes the row here (and clears details when empty).
+		if !applyUnselected(c.selectedRows, id.Row, c.pendingModifiers) {
+			return
 		}
-		if len(c.selectedRows) == 0 {
-			c.hasSelection = false
-			c.updateSelectionButtons()
-			c.detailGen.Add(1) // discard in-flight detail fetches
-			c.detailPeers = nil
-			c.detailFiles = nil
-			c.detailTrackers = nil
-			c.detailGeneral = nil
-			c.detailsStatus.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
-			c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
-			c.peerTable.Refresh()
-			c.refreshFileTree()
-			c.trackerTable.Refresh()
-			table.Refresh()
-		}
+		c.hasSelection = false
+		c.updateSelectionButtons()
+		c.detailGen.Add(1) // discard in-flight detail fetches
+		c.detailPeers = nil
+		c.detailFiles = nil
+		c.detailTrackers = nil
+		c.detailGeneral = nil
+		c.detailsStatus.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
+		c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
+		c.peerTable.Refresh()
+		c.refreshFileTree()
+		c.trackerTable.Refresh()
+		table.Refresh()
 	}
 	return table
 }

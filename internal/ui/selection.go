@@ -46,6 +46,23 @@ func applyMultiSelect(selectedRows map[int]bool, anchor, clickedRow int, modifie
 	return clickedRow
 }
 
+// applyUnselected handles Table.OnUnselected for row. With Ctrl or
+// Shift held, the following OnSelected applies the toggle/range via
+// applyMultiSelect, so the set is left untouched and false is
+// returned. Only a plain click deletes row and reports whether the
+// set became empty, so the caller can clear the details pane.
+// pendingModifiers is deliberately not cleared here: OnSelected
+// reads (and clears) it after OnUnselected fires.
+func applyUnselected(selectedRows map[int]bool, row int, modifiers fyne.KeyModifier) bool {
+	if modifiers&(fyne.KeyModifierControl|fyne.KeyModifierShift) != 0 {
+		return false
+	}
+	if selectedRows != nil {
+		delete(selectedRows, row)
+	}
+	return len(selectedRows) == 0
+}
+
 // clearMultiSelection resets the multi-select state: no selected rows,
 // no anchor, no primary selection. It does not touch the details pane;
 // callers that need the pane cleared use the OnUnselected path.

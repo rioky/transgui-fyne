@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"math"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -86,17 +89,49 @@ func (o *tableContextOverlay) adjust(e *desktop.MouseEvent) desktop.MouseEvent {
 	return adj
 }
 
+// snapTableTapY maps a table-relative tap Y to 1px inside the row
+// bucket containing it, so a tap in the padding gap between rows
+// selects the row above instead of hitting Table.rowAt's -i gap
+// sentinel and returning early. snapped is computed in
+// overlay-relative coordinates (table Y minus headerHeight), so
+// headerHeight is re-added when forwarding. Y above the header and
+// a rowHeight <= 0 (default 32) are handled defensively.
+func snapTableTapY(tableY, headerHeight float32, rowHeight int, padding float32) float32 {
+	if rowHeight <= 0 {
+		rowHeight = 32
+	}
+	stride := float32(rowHeight) + padding
+	if stride <= 0 {
+		return tableY
+	}
+	relativeY := tableY - headerHeight
+	if relativeY < 0 {
+		return tableY
+	}
+	snapped := float32(math.Floor(float64(relativeY)/float64(stride)))*stride + 1
+	if snapped != relativeY {
+		return headerHeight + snapped
+	}
+	return tableY
+}
+
 // Tapped forwards a tap to the table, converting the overlay-relative
 // Y to table-relative (Position.Y += headerHeight) so Table.Tapped
 // selects the row. Without this, the overlay covering the rows would
 // swallow taps and selection would never fire. AbsolutePosition is
-// left unchanged.
+// left unchanged. The Y is snapped to a row first (see
+// snapTableTapY) so taps in the gap between rows still select.
 func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 	if o.table == nil {
 		return
 	}
 	adj := *e
 	adj.Position.Y += o.headerHeight
+	rowHeight := 32
+	if o.ctrl != nil && o.ctrl.rowHeight > 0 {
+		rowHeight = o.ctrl.rowHeight
+	}
+	adj.Position.Y = snapTableTapY(adj.Position.Y, o.headerHeight, rowHeight, theme.Size(theme.SizeNamePadding))
 	o.table.Tapped(&adj)
 }
 
