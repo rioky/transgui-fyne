@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"encoding/base64"
+	"sync"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -8,6 +10,32 @@ import (
 
 	"transgui-fyne/internal/i18n"
 )
+
+// transparentTrayPNG is the standard 1x1 transparent PNG, base64-encoded.
+// Setting it as the tray icon before quitting forces Explorer to
+// register an icon change, so the following systray.Quit() NIM_DELETE
+// is not lost when the process exits (M16c).
+const transparentTrayPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+
+var (
+	transparentTrayIconOnce sync.Once
+	transparentTrayIcon     fyne.Resource
+)
+
+// transparentTrayResource returns a shared resource holding the 1x1
+// transparent PNG, decoding the base64 bytes exactly once.
+func transparentTrayResource() fyne.Resource {
+	transparentTrayIconOnce.Do(func() {
+		b, err := base64.StdEncoding.DecodeString(transparentTrayPNG)
+		if err != nil {
+			// The constant above is a fixed, known-good encoding;
+			// a failure here is a programming error, not runtime input.
+			panic("transparentTrayPNG: " + err.Error())
+		}
+		transparentTrayIcon = fyne.NewStaticResource("transparent-tray", b)
+	})
+	return transparentTrayIcon
+}
 
 // setupTray installs the desktop system-tray icon and menu and makes
 // the window hide on close instead of quitting. It is a no-op on
@@ -59,8 +87,10 @@ func (c *controller) setupTray() bool {
 // quitFromTray handles tray Quit: marks quitting, clears the tray icon
 // and hides the window, then quits after a short delay. systray.Quit()
 // posts WM_CLOSE + NIM_DELETE but the process exited before Explorer
-// processed NIM_DELETE, so the icon lingered until hover; the 80ms
-// delay lets the deletion be processed before app.Quit().
+// processed NIM_DELETE, so the icon lingered until hover. clearTray
+// first swaps the icon for a 1x1 transparent PNG so Explorer registers
+// a change, and the 250ms delay lets the deletion be processed
+// before app.Quit().
 func (c *controller) quitFromTray() {
 	c.quitting = true
 	c.clearTray()
@@ -68,7 +98,7 @@ func (c *controller) quitFromTray() {
 		c.window.Hide()
 	}
 	go func() {
-		time.Sleep(80 * time.Millisecond)
+		time.Sleep(250 * time.Millisecond)
 		if c.app != nil {
 			// Quit must run on the Fyne UI thread; the goroutine
 			// is not the UI thread, so go through fyne.Do.
@@ -81,10 +111,14 @@ func (c *controller) quitFromTray() {
 // Fyne v2.8.5's glfw driver panics on nil: SetSystemTrayMenu(nil)
 // dereferences the menu in addMissingQuitForMenu, and
 // SetSystemTrayIcon(nil) dereferences the resource in
-// svg.IsResourceSVG. Each call is therefore guarded by its own
-// recover, so a panic in either one cannot stop the other or the
-// subsequent Quit() (which itself calls trayStop() and removes the
-// icon). The menu is reset by the driver before the panic, so the
+// svg.IsResourceSVG. The menu is therefore still reset via nil,
+// guarded by its own recover, and the icon is set to a 1x1
+// transparent PNG instead of nil: a valid resource avoids the panic
+// and, more importantly, forces Explorer to register an icon change
+// before systray.Quit() posts NIM_DELETE (M16c). Each call is guarded
+// by its own recover, so a panic in either one cannot stop the other
+// or the subsequent Quit() (which itself calls trayStop() and removes
+// the icon). The menu is reset by the driver before the panic, so the
 // menu is cleared even when the call panics.
 func (c *controller) clearTray() {
 	desk, ok := c.app.(desktop.App)
@@ -97,6 +131,6 @@ func (c *controller) clearTray() {
 	}()
 	func() {
 		defer func() { _ = recover() }()
-		desk.SetSystemTrayIcon(nil)
+		desk.SetSystemTrayIcon(transparentTrayResource())
 	}()
 }
