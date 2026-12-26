@@ -36,11 +36,11 @@ var fullTorrentFields = append(append([]string{}, baseTorrentFields...),
 
 // Client talks to a Transmission daemon over JSON-RPC.
 type Client struct {
-	baseURL   string
-	username  string
-	password  string
-	timeout   time.Duration
-	http      *http.Client
+	baseURL  string
+	username string
+	password string
+	timeout  time.Duration
+	http     *http.Client
 
 	mu         sync.Mutex
 	sessionID  string
@@ -87,9 +87,9 @@ func (c *Client) setRPCVersion(v int) {
 
 // SessionInfo is the subset of session-get arguments we care about.
 type SessionInfo struct {
-	RPCVersion   int    `json:"rpc-version"`
-	Version      string `json:"version"`
-	MinRPCVersion int   `json:"min-rpc-version"`
+	RPCVersion    int    `json:"rpc-version"`
+	Version       string `json:"version"`
+	MinRPCVersion int    `json:"min-rpc-version"`
 }
 
 // SessionGet calls session-get and records the RPC version for later
@@ -202,48 +202,123 @@ func readBody(resp *http.Response) ([]byte, error) {
 
 // rawTorrent mirrors the JSON fields returned by torrent-get.
 type rawTorrent struct {
-	ID                       int64          `json:"id"`
-	Name                     string          `json:"name"`
-	Status                   int              `json:"status"`
-	ErrorString              string          `json:"errorString"`
-	AnnounceResponse         string          `json:"announceResponse"`
-	RecheckProgress          float64         `json:"recheckProgress"`
+	ID                      int64            `json:"id"`
+	Name                    string           `json:"name"`
+	Status                  int              `json:"status"`
+	ErrorString             string           `json:"errorString"`
+	AnnounceResponse        string           `json:"announceResponse"`
+	RecheckProgress         float64          `json:"recheckProgress"`
 	SizeWhenDone            int64            `json:"sizeWhenDone"`
-	LeftUntilDone            int64            `json:"leftUntilDone"`
-	RateDownload             int64            `json:"rateDownload"`
-	RateUpload               int64            `json:"rateUpload"`
-	TrackerStats             []rawTrackerStat `json:"trackerStats"`
-	MetadataPercentComplete  float64         `json:"metadataPercentComplete"`
-	TotalSize                int64          `json:"totalSize"`
-	DownloadedEver           int64            `json:"downloadedEver"`
-	UploadedEver             int64            `json:"uploadedEver"`
-	PeersSendingToUs         int             `json:"peersSendingToUs"`
-	PeersGettingFromUs       int             `json:"peersGettingFromUs"`
-	Seeders                   int             `json:"seeders"`
-	Leechers                 int             `json:"leechers"`
-	ETA                      int64            `json:"eta"`
-	UploadRatio              float64         `json:"uploadRatio"`
-	AddedDate                int64            `json:"addedDate"`
-	DoneDate                 int64            `json:"doneDate"`
-	ActivityDate             int64            `json:"activityDate"`
-	BandwidthPriority        int             `json:"bandwidthPriority"`
-	QueuePosition            int             `json:"queuePosition"`
-	IsPrivate                bool            `json:"isPrivate"`
-	Labels                   []string        `json:"labels"`
-	DownloadDir              string          `json:"downloadDir"`
+	LeftUntilDone           int64            `json:"leftUntilDone"`
+	RateDownload            int64            `json:"rateDownload"`
+	RateUpload              int64            `json:"rateUpload"`
+	TrackerStats            []rawTrackerStat `json:"trackerStats"`
+	MetadataPercentComplete float64          `json:"metadataPercentComplete"`
+	TotalSize               int64            `json:"totalSize"`
+	DownloadedEver          int64            `json:"downloadedEver"`
+	UploadedEver            int64            `json:"uploadedEver"`
+	PeersSendingToUs        int              `json:"peersSendingToUs"`
+	PeersGettingFromUs      int              `json:"peersGettingFromUs"`
+	Seeders                 int              `json:"seeders"`
+	Leechers                int              `json:"leechers"`
+	ETA                     int64            `json:"eta"`
+	UploadRatio             float64          `json:"uploadRatio"`
+	AddedDate               int64            `json:"addedDate"`
+	DoneDate                int64            `json:"doneDate"`
+	ActivityDate            int64            `json:"activityDate"`
+	BandwidthPriority       int              `json:"bandwidthPriority"`
+	QueuePosition           int              `json:"queuePosition"`
+	IsPrivate               bool             `json:"isPrivate"`
+	Labels                  []string         `json:"labels"`
+	DownloadDir             string           `json:"downloadDir"`
 }
 
+// rawTrackerStat mirrors one trackerStats entry. Transmission 4.x
+// reports announce/seederCount/leecherCount/announceState; older
+// daemons report announceURL/seeders/leechers/status. Both forms are
+// accepted; count/status fields are pointers so a missing field
+// (unknown, e.g. -1) is distinguishable from a real 0.
 type rawTrackerStat struct {
-	AnnounceURL string `json:"announceURL"`
-	Status      int    `json:"status"`
-	Seeders      int    `json:"seeders"`
-	Leechers     int    `json:"leechers"`
-	IsEnabled    bool   `json:"isEnabled"`
+	Announce      string `json:"announce"`
+	AnnounceURL   string `json:"announceURL"`
+	Status        *int   `json:"status"`
+	AnnounceState *int   `json:"announceState"`
+	Seeders       *int   `json:"seeders"`
+	Leechers      *int   `json:"leechers"`
+	SeederCount   *int   `json:"seederCount"`
+	LeecherCount  *int   `json:"leecherCount"`
+	IsEnabled     bool   `json:"isEnabled"`
+}
+
+func convertTrackerStat(ts rawTrackerStat) model.TrackerStat {
+	url := ts.AnnounceURL
+	if url == "" {
+		url = ts.Announce
+	}
+	status := 0
+	if ts.AnnounceState != nil {
+		status = *ts.AnnounceState
+	} else if ts.Status != nil {
+		status = *ts.Status
+	}
+	return model.TrackerStat{
+		AnnounceURL: url,
+		Status:      status,
+		Seeders:     firstInt(ts.SeederCount, ts.Seeders),
+		Leechers:    firstInt(ts.LeecherCount, ts.Leechers),
+		IsEnabled:   ts.IsEnabled,
+	}
+}
+
+func firstInt(primary, fallback *int) int {
+	if primary != nil {
+		return *primary
+	}
+	if fallback != nil {
+		return *fallback
+	}
+	return 0
+}
+
+// deriveSeedersLeechers fills Seeders/Leechers from trackerStats
+// when the top-level fields are absent/zero. It uses the first
+// tracker with a known (>= 0) seeder or leecher count; -1 means
+// unknown and is skipped/clamped to 0. No-op if top-level values
+// are already non-zero or no tracker has known counts.
+func deriveSeedersLeechers(t *model.Torrent) {
+	if t.Seeders != 0 || t.Leechers != 0 {
+		return
+	}
+	for _, ts := range t.TrackerStats {
+		if ts.Seeders >= 0 || ts.Leechers >= 0 {
+			t.Seeders = maxInt(0, ts.Seeders)
+			t.Leechers = maxInt(0, ts.Leechers)
+			return
+		}
+	}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 // TorrentGet returns all torrents. With fullInfo, downloadDir and
-// trackerStats are also requested. On RPC >= 16 it requests
-// format:"table" and converts the table back to objects.
+// trackerStats are also requested.
+//
+// Seeders/leechers handling (M2): Transmission 4.1.4 drops the
+// top-level "seeders"/"leechers" fields entirely, in both table and
+// object format, so they cannot be relied on. Polling therefore
+// uses format:"table" (RPC >= 16) with baseTorrentFields (no
+// trackerStats) for speed, and seeders/leechers stay 0 there.
+// A fullInfo fetch uses object format (no format:"table") and
+// requests trackerStats; Seeders/Leechers are then derived from
+// the first tracker with known counts (see deriveSeedersLeechers),
+// falling back to the top-level fields on daemons that still
+// report them. This is the documented choice: correct swarm
+// counts are only guaranteed on a full-info fetch.
 func (c *Client) TorrentGet(fullInfo bool) ([]model.Torrent, error) {
 	c.ensureRPCVersion()
 	fields := baseTorrentFields
@@ -253,7 +328,7 @@ func (c *Client) TorrentGet(fullInfo bool) ([]model.Torrent, error) {
 	args := map[string]any{
 		"fields": fields,
 	}
-	if c.RPCVersion() >= 16 {
+	if !fullInfo && c.RPCVersion() >= 16 {
 		args["format"] = "table"
 	}
 	raw, err := c.doRequest("torrent-get", args)
@@ -266,7 +341,7 @@ func (c *Client) TorrentGet(fullInfo bool) ([]model.Torrent, error) {
 func parseTorrentGetResponse(raw json.RawMessage, requestedFields []string) ([]model.Torrent, error) {
 	var env struct {
 		Torrents json.RawMessage `json:"torrents"`
-		Table    *tableResponse   `json:"table"`
+		Table    *tableResponse  `json:"table"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return nil, fmt.Errorf("decode torrent-get arguments: %w", err)
@@ -357,7 +432,7 @@ func rawToModel(r rawTorrent) model.Torrent {
 		Seeders:                 r.Seeders,
 		Leechers:                r.Leechers,
 		ETA:                     r.ETA,
-		UploadRatio:            r.UploadRatio,
+		UploadRatio:             r.UploadRatio,
 		AddedDate:               r.AddedDate,
 		DoneDate:                r.DoneDate,
 		ActivityDate:            r.ActivityDate,
@@ -368,14 +443,9 @@ func rawToModel(r rawTorrent) model.Torrent {
 		DownloadDir:             r.DownloadDir,
 	}
 	for _, ts := range r.TrackerStats {
-		t.TrackerStats = append(t.TrackerStats, model.TrackerStat{
-			AnnounceURL: ts.AnnounceURL,
-			Status:      ts.Status,
-			Seeders:      ts.Seeders,
-			Leechers:     ts.Leechers,
-			IsEnabled:    ts.IsEnabled,
-		})
+		t.TrackerStats = append(t.TrackerStats, convertTrackerStat(ts))
 	}
+	deriveSeedersLeechers(&t)
 	return t
 }
 
@@ -447,17 +517,12 @@ func torrentFromTableRow(fields []string, row []json.RawMessage) (model.Torrent,
 			var stats []rawTrackerStat
 			if err := json.Unmarshal(v, &stats); err == nil {
 				for _, ts := range stats {
-					t.TrackerStats = append(t.TrackerStats, model.TrackerStat{
-						AnnounceURL: ts.AnnounceURL,
-						Status:      ts.Status,
-						Seeders:      ts.Seeders,
-						Leechers:     ts.Leechers,
-						IsEnabled:    ts.IsEnabled,
-					})
+					t.TrackerStats = append(t.TrackerStats, convertTrackerStat(ts))
 				}
 			}
 		}
 	}
+	deriveSeedersLeechers(&t)
 	return t, nil
 }
 

@@ -4,7 +4,9 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/app"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/model"
@@ -45,26 +48,33 @@ type controller struct {
 	window fyne.Window
 	store  *model.Store
 
-	mu      sync.Mutex
-	client  *rpc.Client
+	mu       sync.Mutex
+	client   *rpc.Client
 	interval time.Duration
 
 	trigger chan struct{}
 	stop    chan struct{}
 	gen     atomic.Int64 // generation counter; stale polls are discarded
 
-	statusLabel *widget.Label
+	statusLabel  *widget.Label
 	detailsLabel *widget.Label
 	table        *widget.Table
+
+	// Selected torrent, tracked by id (Fyne Table selection is a
+	// single row; multi-select is not available). selectedRow is
+	// kept only as a fallback if the id lookup fails.
+	selectedID   int64
+	selectedRow  int
+	hasSelection bool
 }
 
 func newController(a fyne.App, w fyne.Window) *controller {
 	c := &controller{
-		app:    a,
-		window: w,
-		store:  model.NewStore(),
+		app:     a,
+		window:  w,
+		store:   model.NewStore(),
 		trigger: make(chan struct{}, 1),
-		stop:   make(chan struct{}),
+		stop:    make(chan struct{}),
 	}
 	c.loadSettings()
 	return c
@@ -106,6 +116,12 @@ func (c *controller) build() fyne.CanvasObject {
 
 	toolbar := container.NewHBox(
 		c.statusLabel,
+		widget.NewSeparator(),
+		widget.NewButton("Start", c.startSelected),
+		widget.NewButton("Stop", c.stopSelected),
+		widget.NewButton("Verify", c.verifySelected),
+		widget.NewButton("Remove", c.removeSelected),
+		widget.NewButton("Add Torrent…", c.showAddTorrent),
 		widget.NewSeparator(),
 		widget.NewButton("Refresh now", func() { c.requestRefresh() }),
 		widget.NewButton("Connection settings…", c.showSettings),
@@ -190,11 +206,188 @@ func (c *controller) buildTable() *widget.Table {
 	table.SetColumnWidth(7, 110)
 	table.SetRowHeight(-1, 32)
 	table.OnSelected = func(id widget.TableCellID) {
+		c.selectedRow = id.Row
 		if t, ok := c.store.TorrentAt(id.Row); ok {
+			c.selectedID = t.ID
+			c.hasSelection = true
 			c.detailsLabel.SetText(detailsText(t))
 		}
 	}
+	table.OnUnselected = func(id widget.TableCellID) {
+		if id.Row == c.selectedRow {
+			c.hasSelection = false
+		}
+	}
 	return table
+}
+
+// selectedTorrent returns the currently selected torrent, looked up
+// by id in the current view so a re-sorted/refreshed view still finds
+// the right torrent. Fyne Table selection is single-row only, so
+// actions always apply to this one torrent.
+func (c *controller) selectedTorrent() (model.Torrent, bool) {
+	if c.hasSelection {
+		for _, t := range c.store.View() {
+			if t.ID == c.selectedID {
+				return t, true
+			}
+		}
+	}
+	if c.selectedRow >= 0 {
+		return c.store.TorrentAt(c.selectedRow)
+	}
+	return model.Torrent{}, false
+}
+
+func (c *controller) currentClient() *rpc.Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.client
+}
+
+// runTorrentAction runs fn for the selected torrent in a goroutine,
+// then reports the result and requests a refresh.
+func (c *controller) runTorrentAction(action string, fn func(*rpc.Client, int64) error) {
+	t, ok := c.selectedTorrent()
+	if !ok {
+		dialog.ShowError(fmt.Errorf("no torrent selected"), c.window)
+		return
+	}
+	id := t.ID
+	go func() {
+		err := fn(c.currentClient(), id)
+		fyne.Do(func() {
+			if err != nil {
+				c.statusLabel.SetText(fmt.Sprintf("%s failed: %v", action, err))
+				dialog.ShowError(err, c.window)
+			} else {
+				c.statusLabel.SetText(fmt.Sprintf("%s: %s", action, t.Name))
+			}
+			c.requestRefresh()
+		})
+	}()
+}
+
+func (c *controller) startSelected() {
+	c.runTorrentAction("Start", func(client *rpc.Client, id int64) error {
+		return client.TorrentStart([]int64{id})
+	})
+}
+
+func (c *controller) stopSelected() {
+	c.runTorrentAction("Stop", func(client *rpc.Client, id int64) error {
+		return client.TorrentStop([]int64{id})
+	})
+}
+
+func (c *controller) verifySelected() {
+	c.runTorrentAction("Verify", func(client *rpc.Client, id int64) error {
+		return client.TorrentVerify([]int64{id})
+	})
+}
+
+func (c *controller) removeSelected() {
+	t, ok := c.selectedTorrent()
+	if !ok {
+		dialog.ShowError(fmt.Errorf("no torrent selected"), c.window)
+		return
+	}
+	deleteCheck := widget.NewCheck("Delete local data", nil)
+	content := container.NewVBox(
+		widget.NewLabel(fmt.Sprintf("Remove %q?", truncate(t.Name, 80))),
+		widget.NewLabel("This removes the torrent from the daemon. Uncheck to keep the local files."),
+		deleteCheck,
+	)
+	dialog.NewCustomConfirm("Remove torrent", "Remove", "Cancel", content, func(confirmed bool) {
+		if !confirmed {
+			return
+		}
+		deleteLocal := deleteCheck.Checked
+		id := t.ID
+		go func() {
+			err := c.currentClient().TorrentRemove([]int64{id}, deleteLocal)
+			fyne.Do(func() {
+				if err != nil {
+					c.statusLabel.SetText(fmt.Sprintf("Remove failed: %v", err))
+					dialog.ShowError(err, c.window)
+				} else {
+					c.statusLabel.SetText(fmt.Sprintf("Removed: %s", t.Name))
+				}
+				c.requestRefresh()
+			})
+		}()
+	}, c.window).Show()
+}
+
+func (c *controller) showAddTorrent() {
+	magnetEntry := widget.NewEntry()
+	magnetEntry.SetPlaceHolder("magnet:?xt=urn:btih:…")
+	var fileData []byte
+	fileLabel := widget.NewLabel("No .torrent file selected.")
+	browseBtn := widget.NewButton("Choose .torrent file…", func() {
+		d := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
+			if err != nil {
+				dialog.ShowError(err, c.window)
+				return
+			}
+			if reader == nil {
+				return
+			}
+			defer reader.Close()
+			data, readErr := io.ReadAll(reader)
+			if readErr != nil {
+				dialog.ShowError(readErr, c.window)
+				return
+			}
+			fileData = data
+			fileLabel.SetText(fmt.Sprintf("Selected file: %s (%d bytes)", reader.URI().Name(), len(data)))
+		}, c.window)
+		d.SetFilter(storage.NewExtensionFileFilter([]string{".torrent"}))
+		d.Show()
+	})
+	content := container.NewVBox(
+		widget.NewLabel("Add by magnet URL or by .torrent file (magnet takes precedence if both are set)."),
+		magnetEntry,
+		browseBtn,
+		fileLabel,
+	)
+	dialog.NewCustomConfirm("Add Torrent", "Add", "Cancel", content, func(confirmed bool) {
+		if !confirmed {
+			return
+		}
+		magnet := strings.TrimSpace(magnetEntry.Text)
+		if magnet == "" && len(fileData) == 0 {
+			dialog.ShowError(fmt.Errorf("enter a magnet URL or choose a .torrent file"), c.window)
+			return
+		}
+		if magnet != "" {
+			go func() {
+				id, err := c.currentClient().TorrentAddMagnet(magnet)
+				fyne.Do(func() {
+					if err != nil {
+						c.statusLabel.SetText(fmt.Sprintf("Add failed: %v", err))
+						dialog.ShowError(err, c.window)
+					} else {
+						c.statusLabel.SetText(fmt.Sprintf("Added torrent id %d", id))
+					}
+					c.requestRefresh()
+				})
+			}()
+			return
+		}
+		go func() {
+			id, err := c.currentClient().TorrentAddMetainfo(fileData, nil)
+			fyne.Do(func() {
+				if err != nil {
+					c.statusLabel.SetText(fmt.Sprintf("Add failed: %v", err))
+					dialog.ShowError(err, c.window)
+				} else {
+					c.statusLabel.SetText(fmt.Sprintf("Added torrent id %d", id))
+				}
+				c.requestRefresh()
+			})
+		}()
+	}, c.window).Show()
 }
 
 func cellText(t model.Torrent, col int) string {
