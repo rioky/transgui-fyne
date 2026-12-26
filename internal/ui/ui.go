@@ -129,22 +129,23 @@ type controller struct {
 	tableHolder *fyne.Container // wraps c.table so it can be rebuilt on column change
 
 	// Selection-action buttons.
-	startBtn              *widget.Button
-	stopBtn               *widget.Button
-	verifyBtn             *widget.Button
-	removeBtn             *widget.Button
-	rowHeight             int                             // M9: ui.rowHeight, default 32
-	showFilters           bool                            // M10: ui.showFilters, desktop default true, mobile false
-	quitting              bool                            // M10: tray Quit set, so CloseIntercept does not re-hide
-	filtersHolder         *fyne.Container                 // Max holder for the collapsible filters panel (mobile)
-	filtersPanel          fyne.CanvasObject               // VBox with filter row + search row (mobile)
-	sidebarHolder         *fyne.Container                 // Max holder for the desktop filter sidebar (M12)
-	sidebarPanel          fyne.CanvasObject               // desktop filter sidebar (~240px)
-	sidebarFilterButtons  map[model.Filter]*widget.Button // desktop sidebar status buttons
-	sidebarLocationList   *widget.List                    // desktop sidebar location list
-	sidebarLocationCounts []model.LocationCount           // cached LocationCounts for sidebar list
-	sidebarSearch         *widget.Entry                   // desktop sidebar search entry
-	freeSpaceLabel        *widget.Label                   // M10: bottom status bar free-space label (desktop)
+	startBtn               *widget.Button
+	stopBtn                *widget.Button
+	verifyBtn              *widget.Button
+	removeBtn              *widget.Button
+	rowHeight              int                             // M9: ui.rowHeight, default 32
+	showFilters            bool                            // M10: ui.showFilters, desktop default true, mobile false
+	quitting               bool                            // M10: tray Quit set, so CloseIntercept does not re-hide
+	filtersHolder          *fyne.Container                 // Max holder for the collapsible filters panel (mobile)
+	filtersPanel           fyne.CanvasObject               // VBox with filter row + search row (mobile)
+	sidebarHolder          *fyne.Container                 // Max holder for the desktop filter sidebar (M12)
+	sidebarPanel           fyne.CanvasObject               // desktop filter sidebar (~240px)
+	sidebarFilterButtons   map[model.Filter]*widget.Button // desktop sidebar status buttons
+	sidebarLocationBox     *fyne.Container                 // VBox of desktop sidebar location buttons (M13)
+	sidebarLocationButtons []*widget.Button                // current desktop sidebar location buttons
+	sidebarSearch          *widget.Entry                   // desktop sidebar search entry
+	mainSplit              *container.Split                // M13: resizable sidebar/table HSplit
+	freeSpaceLabel         *widget.Label                   // M10: bottom status bar free-space label (desktop)
 
 	// M8: server profiles, timeout and path mappings.
 	profiles       []ServerProfile
@@ -331,24 +332,21 @@ func (c *controller) build() fyne.CanvasObject {
 
 	// M9: split toolbar into selected-torrent actions and general
 	// tasks, with a separator between the groups. Selection actions
-	// are disabled until a torrent is selected. M12: statusLabel moved
-	// to the bottom status bar, so the toolbar starts with Start.
+	// are disabled until a torrent is selected. M13: Filters is the
+	// leftmost hamburger button, there is no Refresh button (poll
+	// loop / tray refresh), and Connection/Server/Appearance/About
+	// are replaced by a single Settings button (tabbed dialog).
 	c.startBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), c.startSelected)
 	c.stopBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), c.stopSelected)
 	c.verifyBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), c.verifySelected)
 	c.removeBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyRemove), theme.DeleteIcon(), c.removeSelected)
 	c.updateSelectionButtons()
 	toolbar := container.NewHBox(
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelFilters), theme.MenuIcon(), c.toggleShowFilters),
 		c.startBtn, c.stopBtn, c.verifyBtn, c.removeBtn,
 		widget.NewSeparator(),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyRefreshNow), theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
-		widget.NewButton(i18n.T(i18n.KeyLabelFilters), c.toggleShowFilters),
-		widget.NewButton(i18n.T(i18n.KeyColumns), c.showColumnsDialog),
-		widget.NewButton(i18n.T(i18n.KeyAppearance), c.showAppearance),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyConnectionSettings), theme.SettingsIcon(), c.showSettings),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyServerSettings), theme.SettingsIcon(), c.showServerSettings),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyAbout), theme.InfoIcon(), c.showAbout),
+		widget.NewButtonWithIcon(i18n.T(i18n.KeySettings), theme.SettingsIcon(), c.showSettings),
 	)
 	toolbar.Resize(fyne.NewSize(0, 36))
 
@@ -356,36 +354,43 @@ func (c *controller) build() fyne.CanvasObject {
 	detailsPane := c.buildDetailsPane() // before pollLoop: tables must exist for refreshPeersTrackers
 	c.tableHolder = container.NewMax(makeTableWithOverlayForRowHeight(c, c.table))
 
-	// M12: desktop filter sidebar (status buttons + location list +
-	// search) replaces the old top filtersPanel. Mobile keeps its
-	// dropdown filtersPanel (buildMobile). filterSelect/locationSelect
-	// are no longer created on desktop.
+	// M12/M13: desktop filter sidebar (status buttons + scrollable
+	// location buttons + search) replaces the old top filtersPanel.
+	// Mobile keeps its dropdown filtersPanel (buildMobile).
+	// filterSelect/locationSelect are no longer created on desktop.
 	c.sidebarPanel = c.buildFilterSidebar()
 	c.sidebarHolder = container.NewMax()
 	if c.showFilters {
 		c.sidebarHolder.Add(c.sidebarPanel)
 	}
+	// M13: resizable sidebar via HSplit; offset 0.2 (~240px at the
+	// 1200px window) when shown, 0 when hidden (empty holder).
+	c.mainSplit = container.NewHSplit(c.sidebarHolder, c.tableHolder)
+	if c.showFilters {
+		c.mainSplit.Offset = 0.2
+	} else {
+		c.mainSplit.Offset = 0
+	}
 
 	c.freeSpaceLabel = widget.NewLabel(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
-	// Bottom status bar: statusLabel on the left, freeSpaceLabel on
-	// the right. Border layout gives the centre (empty) the extra
-	// space; statusLabel truncates with ellipsis when too long.
+	// Bottom status bar: statusLabel as centre (expanding) and
+	// freeSpaceLabel as right (fixed). statusLabel gets the
+	// remaining width and truncates with ellipsis only when too long.
 	statusBar := fyne.NewContainerWithLayout(fixedHeightLayout{height: 24},
-		container.NewBorder(nil, nil, c.statusLabel, c.freeSpaceLabel))
+		container.NewBorder(nil, nil, nil, c.freeSpaceLabel, c.statusLabel))
 
 	go c.pollLoop()
-	// Table must be the Border centre so it expands to fill the window;
-	// wrapping it in a VBox gave it only its minimum (single-row) height.
-	// The details pane is the fixed-height (~340px) bottom, with a
-	// ~24px status bar below it. The table is wrapped in a
-	// Max holder so rebuildTable can swap in a new table.
-	// M9: the header is the Table's built-in sticky header row, so no
-	// separate header bar above the table. M12: the filter sidebar is
-	// the left Border side (~240px), shown/hidden by toggleShowFilters.
+	// The centre is the HSplit (sidebar + table), so the table still
+	// expands to fill the window. The details pane is the
+	// fixed-height (~340px) bottom, with a ~24px status bar below it.
+	// The table is wrapped in a Max holder so rebuildTable can swap
+	// in a new table. M9: the header is the Table's built-in sticky
+	// header row, so no separate header bar above the table. The
+	// sidebar is shown/hidden by toggleShowFilters via mainSplit.
 	return container.NewBorder(
 		toolbar,
-		container.NewVBox(detailsPane, statusBar), c.sidebarHolder, nil,
-		c.tableHolder)
+		container.NewVBox(detailsPane, statusBar), nil, nil,
+		c.mainSplit)
 }
 
 // toggleShowFilters toggles the filters panel, persisting
@@ -413,6 +418,14 @@ func (c *controller) toggleShowFilters() {
 		c.sidebarHolder.Add(c.sidebarPanel)
 	}
 	c.sidebarHolder.Refresh()
+	if c.mainSplit != nil {
+		if c.showFilters {
+			c.mainSplit.Offset = 0.2
+		} else {
+			c.mainSplit.Offset = 0
+		}
+		c.mainSplit.Refresh()
+	}
 }
 
 // updateSelectionButtons enables/disables the selected-torrent toolbar
@@ -1034,15 +1047,13 @@ func locationFromOption(s string) string {
 }
 
 func (c *controller) showSettings() {
-	c.showConnectionSettings()
+	c.showSettingsTabbed()
 }
 
-// showAbout shows the version / About dialog.
+// showAbout opens the unified Settings dialog (M13); the About tab
+// shows the version. Kept as a wrapper for any old callers.
 func (c *controller) showAbout() {
-	d := dialog.NewInformation(i18n.T(i18n.KeyDialogAbout),
-		fmt.Sprintf(i18n.T(i18n.KeyLabelAboutText), Version), c.window)
-	d.Resize(c.dialogSize())
-	d.Show()
+	c.showSettingsTabbed()
 }
 
 // formDialogSize returns the size for form dialogs: 480x320 on desktop,

@@ -19,16 +19,25 @@ func (c *controller) setupTray() bool {
 	if !ok {
 		return false
 	}
+	// Tray menu handlers run on the systray goroutine, not the Fyne
+	// UI thread, so all UI calls go through fyne.Do (M13) to avoid
+	// the "not migrated to the fyne.Do threading model" warning.
 	show := func() {
-		c.window.Show()
+		fyne.Do(func() {
+			c.window.Show()
+		})
 	}
-	quitItem := fyne.NewMenuItem(i18n.T(i18n.KeyQuit), c.quitFromTray)
+	quitItem := fyne.NewMenuItem(i18n.T(i18n.KeyQuit), func() {
+		fyne.Do(c.quitFromTray)
+	})
 	// IsQuit=true suppresses the glfw driver's auto-appended English
 	// "Quit", so the tray menu has exactly one Quit entry.
 	quitItem.IsQuit = true
 	menu := fyne.NewMenu("transgui-fyne",
 		fyne.NewMenuItem(i18n.T(i18n.KeyShowWindow), show),
-		fyne.NewMenuItem(i18n.T(i18n.KeyRefreshNow), func() { c.requestRefresh() }),
+		fyne.NewMenuItem(i18n.T(i18n.KeyRefreshNow), func() {
+			fyne.Do(func() { c.requestRefresh() })
+		}),
 		fyne.NewMenuItemSeparator(),
 		quitItem,
 	)

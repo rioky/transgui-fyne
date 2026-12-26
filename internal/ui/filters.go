@@ -23,26 +23,12 @@ var sidebarFiltersOrder = []model.Filter{
 	model.FilterWaiting,
 }
 
-// fixedWidthLayout sizes its single child to a fixed width and the
-// full available height, so the desktop filter sidebar stays ~240px
-// regardless of the window size.
-type fixedWidthLayout struct{ width float32 }
-
-func (l fixedWidthLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
-	return fyne.NewSize(l.width, 0)
-}
-
-func (l fixedWidthLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
-	if len(objects) == 1 {
-		objects[0].Resize(fyne.NewSize(l.width, size.Height))
-	}
-}
-
-// buildFilterSidebar builds the desktop left filter panel (~240px):
-// status-filter buttons with counts, a scrollable location list and
-// a search entry at the bottom. It replaces the old top filtersPanel
-// (filterSelect/locationSelect dropdowns) on desktop; mobile keeps
-// its dropdown filtersPanel.
+// buildFilterSidebar builds the desktop left filter panel: status-filter
+// buttons with counts, a scrollable location button list and a search
+// entry at the bottom. It replaces the old top filtersPanel
+// (filterSelect/locationSelect dropdowns) on desktop; mobile keeps its
+// dropdown filtersPanel. The sidebar is resizable via the main HSplit
+// (see build), so no fixed-width layout is applied here.
 func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 	c.sidebarFilterButtons = make(map[model.Filter]*widget.Button)
 	statusButtons := make([]fyne.CanvasObject, 0, len(sidebarFiltersOrder)+1)
@@ -62,38 +48,16 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 	}
 	statusSection := container.NewVBox(statusButtons...)
 
-	c.sidebarLocationList = widget.NewList(
-		func() int { return c.sidebarLocationLength() },
-		func() fyne.CanvasObject {
-			l := widget.NewLabel("")
-			l.Truncation = fyne.TextTruncateEllipsis
-			return l
-		},
-		func(id widget.ListItemID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok {
-				label.SetText(c.sidebarLocationText(id))
-			}
-		},
-	)
-	c.sidebarLocationList.OnSelected = func(id widget.ListItemID) {
-		if id == 0 {
-			c.store.SetLocation("")
-		} else if id-1 < widget.ListItemID(len(c.sidebarLocationCounts)) {
-			dir := c.sidebarLocationCounts[id-1].Dir
-			if dir == "" {
-				c.store.SetLocation(model.LocationUnknown)
-			} else {
-				c.store.SetLocation(dir)
-			}
-		}
-		if c.table != nil {
-			c.table.Refresh()
-		}
-	}
+	c.sidebarLocationBox = container.NewVBox()
+	// Both vertical and horizontal scrolling: the VBox of location
+	// buttons expands to the widest button text, so a long path shows
+	// a horizontal scrollbar when it is wider than the sidebar.
+	locationScroll := container.NewVScroll(container.NewHScroll(c.sidebarLocationBox))
 	locationSection := container.NewBorder(
 		widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"),
-		nil, nil, nil, c.sidebarLocationList,
+		nil, nil, nil, locationScroll,
 	)
+	c.rebuildSidebarLocations()
 
 	search := widget.NewEntry()
 	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
@@ -111,35 +75,70 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 		nil, nil,
 		locationSection,
 	)
-	return fyne.NewContainerWithLayout(fixedWidthLayout{width: 240}, sidebar)
+	return sidebar
 }
 
-// sidebarLocationLength is the number of location entries: "All
-// locations" plus one per distinct downloadDir. Before downloadDirs
-// are known only "All locations" is offered, matching the old
-// locationSelect behaviour.
-func (c *controller) sidebarLocationLength() int {
-	if c.store == nil || !c.store.DownloadDirsKnown() {
-		return 1
+// sidebarLocationButtonText returns the display text for a location
+// entry: "<dir> (<count>)", with the empty dir shown as the localized
+// Unknown label.
+func sidebarLocationButtonText(dir string, count int) string {
+	if dir == "" {
+		return fmt.Sprintf("%s (%d)", i18n.T(i18n.KeyLabelUnknownLocation), count)
 	}
-	return 1 + len(c.sidebarLocationCounts)
+	return fmt.Sprintf("%s (%d)", dir, count)
 }
 
-// sidebarLocationText returns the display text for location entry id:
-// 0 is "All locations", others are "<dir> (<count>)", with the empty
-// dir shown as the localized Unknown label.
-func (c *controller) sidebarLocationText(id widget.ListItemID) string {
-	if id == 0 {
-		return i18n.T(i18n.KeyLabelAllLocations)
+// sidebarLocationButtonTexts returns the texts of the current location
+// buttons, in order ("All locations" first), for tests / inspection.
+func (c *controller) sidebarLocationButtonTexts() []string {
+	texts := make([]string, 0, len(c.sidebarLocationButtons))
+	for _, btn := range c.sidebarLocationButtons {
+		texts = append(texts, btn.Text)
 	}
-	if id-1 >= widget.ListItemID(len(c.sidebarLocationCounts)) {
-		return ""
+	return texts
+}
+
+// rebuildSidebarLocations clears the location button VBox and re-adds a
+// button for "All locations" plus one per distinct downloadDir from
+// store.LocationCounts(). Before downloadDirs are known only "All
+// locations" is offered, matching the old locationSelect behaviour.
+// The currently selected location is highlighted (HighImportance).
+func (c *controller) rebuildSidebarLocations() {
+	if c.sidebarLocationBox == nil {
+		return
 	}
-	lc := c.sidebarLocationCounts[id-1]
-	if lc.Dir == "" {
-		return fmt.Sprintf("%s (%d)", i18n.T(i18n.KeyLabelUnknownLocation), lc.Count)
+	c.sidebarLocationBox.RemoveAll()
+	c.sidebarLocationButtons = nil
+	current := ""
+	if c.store != nil {
+		current = c.store.Location()
 	}
-	return fmt.Sprintf("%s (%d)", lc.Dir, lc.Count)
+	addBtn := func(text, loc string) {
+		btn := widget.NewButton(text, func() {
+			c.store.SetLocation(loc)
+			if c.table != nil {
+				c.table.Refresh()
+			}
+			c.rebuildSidebarLocations()
+		})
+		btn.Importance = widget.LowImportance
+		if loc == current {
+			btn.Importance = widget.HighImportance
+		}
+		c.sidebarLocationButtons = append(c.sidebarLocationButtons, btn)
+		c.sidebarLocationBox.Add(btn)
+	}
+	addBtn(i18n.T(i18n.KeyLabelAllLocations), "")
+	if c.store != nil && c.store.DownloadDirsKnown() {
+		for _, lc := range c.store.LocationCounts() {
+			loc := lc.Dir
+			if loc == "" {
+				loc = model.LocationUnknown
+			}
+			addBtn(sidebarLocationButtonText(lc.Dir, lc.Count), loc)
+		}
+	}
+	c.sidebarLocationBox.Refresh()
 }
 
 // refreshSidebarStatusButtons updates the status buttons' texts
@@ -166,22 +165,19 @@ func (c *controller) refreshSidebarStatusButtons() {
 }
 
 // refreshFilterSidebar refreshes the desktop sidebar counts on each
-// successful poll: status buttons and the location list, preserving
-// the selected filter and location.
+// successful poll: status buttons and the location button list,
+// preserving the selected filter and location.
 func (c *controller) refreshFilterSidebar() {
-	if c.sidebarLocationList == nil {
+	if c.sidebarLocationBox == nil {
 		return
 	}
 	c.refreshSidebarStatusButtons()
-	// Rebuild the location cache from the unfiltered set. Only
-	// refresh the list when downloadDirs are known; before that the
-	// list shows just "All locations".
-	c.sidebarLocationCounts = c.store.LocationCounts()
-	if c.store.DownloadDirsKnown() {
-		current := c.store.Location()
-		if current != "" {
+	// If the selected location is no longer present, reset to
+	// "All locations" before rebuilding the buttons.
+	if c.store != nil && c.store.DownloadDirsKnown() {
+		if current := c.store.Location(); current != "" {
 			found := false
-			for _, lc := range c.sidebarLocationCounts {
+			for _, lc := range c.store.LocationCounts() {
 				want := lc.Dir
 				if want == "" {
 					want = model.LocationUnknown
@@ -193,14 +189,10 @@ func (c *controller) refreshFilterSidebar() {
 			}
 			if !found {
 				c.store.SetLocation("")
-				// Select "All locations" (0); OnSelected sets ""
-				// again (no-op) and refreshes the table.
-				c.sidebarLocationList.Select(0)
-				return
 			}
 		}
 	}
-	c.sidebarLocationList.Refresh()
+	c.rebuildSidebarLocations()
 }
 
 // sidebarSearchEntry returns the sidebar search entry for tests /

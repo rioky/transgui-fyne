@@ -57,12 +57,9 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	c.statusLabel = widget.NewLabel(i18n.T(i18n.KeyLabelStarting))
 
 	toolbar := container.NewHBox(
+		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelFilters), theme.MenuIcon(), c.toggleShowFilters),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyRefreshNow), theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
-		widget.NewButton(i18n.T(i18n.KeyLabelFilters), c.toggleShowFilters),
-		widget.NewButton(i18n.T(i18n.KeyAppearance), c.showAppearance),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeySettings), theme.SettingsIcon(), c.showSettings),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyAbout), theme.InfoIcon(), c.showAbout),
 	)
 
 	c.mobileFilterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {

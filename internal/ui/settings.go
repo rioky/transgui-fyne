@@ -13,10 +13,20 @@ import (
 	"transgui-fyne/internal/i18n"
 )
 
-// showConnectionSettings is the M8 profile-based connection dialog. It
-// replaces the old raw RPC URL entry with host+port profiles, adds a
-// connection timeout, and links to Server settings and Path mappings.
+// showConnectionSettings opens the unified Settings dialog (M13);
+// the Connection tab holds the profile-based connection controls.
+// Kept as a wrapper for any old callers.
 func (c *controller) showConnectionSettings() {
+	c.showSettingsTabbed()
+}
+
+// buildConnectionSettings builds the Connection tab content: profile
+// dropdown, Add/Edit/Delete, host/port/username/password/scheme,
+// timeout and interval, a Save button that persists via
+// saveProfileAndSettings (and keeps the dialog open), plus a Path
+// mappings button. It replaces the body of the old standalone
+// showConnectionSettings dialog.
+func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 	p := c.app.Preferences()
 	if len(c.profiles) == 0 {
 		c.profiles = []ServerProfile{defaultProfile()}
@@ -151,6 +161,56 @@ func (c *controller) showConnectionSettings() {
 		widget.NewFormItem(i18n.T(i18n.KeyLabelConnectionTimeout), timeoutEntry),
 		widget.NewFormItem(i18n.T(i18n.KeyLabelLanguage), langSelect),
 	)
+	saveConn := func() {
+		// Save as the current profile. If the name was changed, the
+		// old entry is replaced by name match on the old selected
+		// name: update in place when possible.
+		newName := strings.TrimSpace(nameEntry.Text)
+		prof := ServerProfile{
+			Name:     newName,
+			Host:     strings.TrimSpace(hostEntry.Text),
+			Port:     parsePort(portEntry.Text),
+			Username: userEntry.Text,
+			Password: passEntry.Text,
+			Scheme:   schemeSelect.Selected,
+		}
+		if prof.Host == "" {
+			dialog.ShowError(fmt.Errorf("host is required"), c.window)
+			return
+		}
+		if prof.Name == "" {
+			prof.Name = profileSelect.Selected
+		}
+		interval, err := strconv.Atoi(intervalEntry.Text)
+		if err != nil || interval < 1 {
+			interval = defaultIntervalForDevice()
+		}
+		timeout, err := strconv.Atoi(timeoutEntry.Text)
+		if err != nil || timeout < 1 {
+			timeout = 30
+		}
+		// If renamed, drop the old-name entry so saveProfileAndSettings
+		// appends the new one without a duplicate.
+		if oldName := profileSelect.Selected; oldName != "" && oldName != prof.Name {
+			kept := make([]ServerProfile, 0, len(c.profiles))
+			for _, existing := range c.profiles {
+				if existing.Name != oldName {
+					kept = append(kept, existing)
+				}
+			}
+			c.profiles = kept
+		}
+		c.saveProfileAndSettings(prof, interval, timeout)
+		lang := i18n.LangEnglish
+		if langSelect.Selected == i18n.DisplayName(i18n.LangRussian) {
+			lang = i18n.LangRussian
+		}
+		if lang != c.language {
+			c.language = lang
+			p.SetString(prefLanguage, lang)
+			i18n.SetLanguage(lang)
+		}
+	}
 	content := container.NewVBox(
 		container.NewHBox(
 			widget.NewLabel(i18n.T(i18n.KeyLabelProfile)+":"), profileSelect,
@@ -159,71 +219,13 @@ func (c *controller) showConnectionSettings() {
 		form,
 		restartNote,
 		container.NewHBox(
-			widget.NewButton(i18n.T(i18n.KeyServerSettings), c.showServerSettings),
 			widget.NewButton(i18n.T(i18n.KeyPathMappings), c.showPathMappingsDialog),
+			widget.NewButton(i18n.T(i18n.KeyLabelSave), saveConn),
 		),
 	)
-	// Use a scrollable container so the dialog is not cut off.
-	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogConnectionSettings), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel),
-		container.NewVScroll(content), func(ok bool) {
-			if !ok {
-				return
-			}
-			// Save as the current profile. If the name was changed, the
-			// old entry is replaced by name match on the old selected
-			// name: update in place when possible.
-			newName := strings.TrimSpace(nameEntry.Text)
-			prof := ServerProfile{
-				Name:     newName,
-				Host:     strings.TrimSpace(hostEntry.Text),
-				Port:     parsePort(portEntry.Text),
-				Username: userEntry.Text,
-				Password: passEntry.Text,
-				Scheme:   schemeSelect.Selected,
-			}
-			if prof.Host == "" {
-				dialog.ShowError(fmt.Errorf("host is required"), c.window)
-				return
-			}
-			if prof.Name == "" {
-				prof.Name = profileSelect.Selected
-			}
-			interval, err := strconv.Atoi(intervalEntry.Text)
-			if err != nil || interval < 1 {
-				interval = defaultIntervalForDevice()
-			}
-			timeout, err := strconv.Atoi(timeoutEntry.Text)
-			if err != nil || timeout < 1 {
-				timeout = 30
-			}
-			// If renamed, drop the old-name entry so saveProfileAndSettings
-			// appends the new one without a duplicate.
-			if oldName := profileSelect.Selected; oldName != "" && oldName != prof.Name {
-				kept := make([]ServerProfile, 0, len(c.profiles))
-				for _, existing := range c.profiles {
-					if existing.Name != oldName {
-						kept = append(kept, existing)
-					}
-				}
-				c.profiles = kept
-			}
-			c.saveProfileAndSettings(prof, interval, timeout)
-			lang := i18n.LangEnglish
-			if langSelect.Selected == i18n.DisplayName(i18n.LangRussian) {
-				lang = i18n.LangRussian
-			}
-			if lang != c.language {
-				c.language = lang
-				p.SetString(prefLanguage, lang)
-				i18n.SetLanguage(lang)
-			}
-		}, c.window)
-	if !c.isMobile {
-		d.Resize(fyne.NewSize(620, 640))
-	} else {
-		d.Resize(c.dialogSize())
-	}
-	d.Show()
+	// Use a scrollable container so the tab is not cut off. The
+	// dialog-level Close button closes the whole Settings dialog.
+	return container.NewVScroll(content)
 }
 
 func parsePort(s string) int {
@@ -233,13 +235,20 @@ func parsePort(s string) int {
 	return defaultPort
 }
 
-// showServerSettings shows session-get info (version, RPC version,
-// free space) and editable download-dir / seed-ratio settings
-// (session-set). Fetch is async; Set applies immediately. M9: the
-// dialog is 720x520 on desktop with the download-dir entry on its
-// own full-width row (label above), plus seed-ratio-limit /
-// seed-ratio-limited, in scrollable content.
+// showServerSettings opens the unified Settings dialog (M13); the
+// Server tab holds the session-get info and download-dir /
+// seed-ratio controls. Kept as a wrapper for any old callers.
 func (c *controller) showServerSettings() {
+	c.showSettingsTabbed()
+}
+
+// buildServerSettingsContent builds the Server tab content:
+// session-get info (version, RPC version, free space) and editable
+// download-dir / seed-ratio settings (session-set). Fetch is async;
+// Set applies immediately. The download-dir entry is on its own
+// full-width row (label above), plus seed-ratio-limit /
+// seed-ratio-limited, in scrollable content.
+func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 	infoLabel := widget.NewLabel("Loading…")
 	infoLabel.Wrapping = fyne.TextWrapWord
 	freeLabel := widget.NewLabel("")
@@ -328,7 +337,7 @@ func (c *controller) showServerSettings() {
 	content := container.NewVBox(
 		infoLabel,
 		freeLabel,
-		widget.NewButton("Refresh", refresh),
+		widget.NewButton(i18n.T(i18n.KeyRefreshNow), refresh),
 		widget.NewLabel(i18n.T(i18n.KeyLabelDownloadDir)+":"),
 		downloadDirEntry,
 		setBtn,
@@ -337,14 +346,30 @@ func (c *controller) showServerSettings() {
 		seedRatioLimitedCheck,
 		setSeedRatioBtn,
 	)
-	d := dialog.NewCustom(i18n.T(i18n.KeyDialogServerSettings), i18n.T(i18n.KeyLabelClose), container.NewVScroll(content), c.window)
+	refresh()
+	return container.NewVScroll(content)
+}
+
+// showSettingsTabbed opens the unified Settings dialog (M13) with
+// Connection, Server, Appearance and About tabs. Desktop size
+// 720x520; mobile ~90% of the window (via dialogSize).
+func (c *controller) showSettingsTabbed() {
+	aboutLabel := widget.NewLabel(fmt.Sprintf(i18n.T(i18n.KeyLabelAboutText), Version))
+	aboutLabel.Wrapping = fyne.TextWrapWord
+	tabs := container.NewAppTabs(
+		container.NewTabItem(i18n.T(i18n.KeyDialogConnectionSettings), c.buildConnectionSettings()),
+		container.NewTabItem(i18n.T(i18n.KeyDialogServerSettings), c.buildServerSettingsContent()),
+		container.NewTabItem(i18n.T(i18n.KeyDialogAppearance), c.buildAppearanceContent()),
+		container.NewTabItem(i18n.T(i18n.KeyDialogAbout), container.NewVScroll(aboutLabel)),
+	)
+	tabs.SetTabLocation(container.TabLocationTop)
+	d := dialog.NewCustom(i18n.T(i18n.KeySettings), i18n.T(i18n.KeyLabelClose), tabs, c.window)
 	if !c.isMobile {
 		d.Resize(fyne.NewSize(720, 520))
 	} else {
 		d.Resize(c.dialogSize())
 	}
 	d.Show()
-	refresh()
 }
 
 // showPathMappingsDialog manages remote -> local path mappings.

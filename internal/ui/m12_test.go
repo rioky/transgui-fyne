@@ -97,29 +97,30 @@ func TestSidebarStatusButtonsAndLocations(t *testing.T) {
 	if c.sidebarFilterButtons[model.FilterDownloading].Importance != widget.LowImportance {
 		t.Fatal("unselected filter button should be LowImportance")
 	}
-	// Location list: All + one dir.
-	if got := c.sidebarLocationLength(); got != 2 {
-		t.Fatalf("sidebarLocationLength = %d, want 2", got)
+	// Location buttons: All + one dir. Helper text is "<dir> (count)"
+	// with empty dir as Unknown.
+	if got := sidebarLocationButtonText("/dl", 2); got != "/dl (2)" {
+		t.Fatalf("sidebarLocationButtonText(/dl,2) = %q, want /dl (2)", got)
 	}
-	if got := c.sidebarLocationText(0); got != "All locations" {
-		t.Fatalf("location 0 = %q, want All locations", got)
+	if got := sidebarLocationButtonText("", 1); got != "Unknown (1)" {
+		t.Fatalf("sidebarLocationButtonText(empty,1) = %q, want Unknown (1)", got)
 	}
-	if got := c.sidebarLocationText(1); got != "/dl (2)" {
-		t.Fatalf("location 1 = %q, want /dl (2)", got)
+	if got := c.sidebarLocationButtonTexts(); len(got) != 2 || got[0] != "All locations" || got[1] != "/dl (2)" {
+		t.Fatalf("location buttons = %v, want [All locations /dl (2)]", got)
 	}
 	// Clicking a status button sets the filter.
 	c.sidebarFilterButtons[model.FilterStopped].OnTapped()
 	if c.store.Filter() != model.FilterStopped {
 		t.Fatalf("after Stopped tap filter = %v, want Stopped", c.store.Filter())
 	}
-	// Location selection sets the location filter.
-	c.sidebarLocationList.OnSelected(1)
+	// Clicking a location button sets the location filter.
+	c.sidebarLocationButtons[1].OnTapped()
 	if c.store.Location() != "/dl" {
-		t.Fatalf("location after select = %q, want /dl", c.store.Location())
+		t.Fatalf("location after /dl tap = %q, want /dl", c.store.Location())
 	}
-	c.sidebarLocationList.OnSelected(0)
+	c.sidebarLocationButtons[0].OnTapped()
 	if c.store.Location() != "" {
-		t.Fatalf("location after All select = %q, want empty", c.store.Location())
+		t.Fatalf("location after All tap = %q, want empty", c.store.Location())
 	}
 }
 
@@ -130,12 +131,14 @@ func TestSidebarLocationUnknown(t *testing.T) {
 	c.store.ApplySnapshot([]model.Torrent{
 		{ID: 1, Name: "a", Status: model.StatusStopped, SizeWhenDone: 100, LeftUntilDone: 100},
 	})
+	// Mark downloadDirs known (UpdateDownloadDirs sets the flag
+	// even for an empty dir) so the unknown location is listed.
+	c.store.UpdateDownloadDirs([]model.Torrent{{ID: 1}})
 	_ = c.buildFilterSidebar()
-	c.sidebarLocationCounts = c.store.LocationCounts()
-	if got := c.sidebarLocationText(1); got != "Unknown (1)" {
-		t.Fatalf("unknown location text = %q, want Unknown (1)", got)
+	if got := c.sidebarLocationButtonTexts(); len(got) != 2 || got[1] != "Unknown (1)" {
+		t.Fatalf("location buttons = %v, want [All locations Unknown (1)]", got)
 	}
-	c.sidebarLocationList.OnSelected(1)
+	c.sidebarLocationButtons[1].OnTapped()
 	if c.store.Location() != model.LocationUnknown {
 		t.Fatalf("unknown location filter = %q, want LocationUnknown", c.store.Location())
 	}

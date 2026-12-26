@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -84,11 +84,21 @@ func rowHeightForLabel(s string) int {
 	return 32
 }
 
-// showAppearance opens the Light/Dark theme dialog plus the M9 row-height
-// selector. Choices are persisted in fyne.Preferences and applied
-// immediately; the theme is also restored on startup in loadSettings.
-// A row-height change rebuilds the desktop table (mobile has no table).
+// showAppearance opens the unified Settings dialog (M13); the
+// Appearance tab holds the theme and row-height controls. Kept as
+// a wrapper for any old callers.
 func (c *controller) showAppearance() {
+	c.showSettingsTabbed()
+}
+
+// buildAppearanceContent builds the Appearance tab: Light/Dark theme
+// select plus row-height selector (16/20/24/32/40/48). Choices are
+// persisted in fyne.Preferences and applied by the Save button; the
+// theme is also restored on startup in loadSettings. A row-height
+// change rebuilds the desktop table (mobile has no table). Columns
+// are header-only (right-click header), so there is no Columns
+// button here.
+func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 	darkLabel := i18n.T(i18n.KeyLabelDark)
 	lightLabel := i18n.T(i18n.KeyLabelLight)
 	themeSelect := widget.NewSelect([]string{darkLabel, lightLabel}, nil)
@@ -102,23 +112,11 @@ func (c *controller) showAppearance() {
 		c.rowHeight = 32
 	}
 	rowHeightSelect.SetSelected(rowHeightLabel(c.rowHeight))
-	columnsBtn := widget.NewButton(i18n.T(i18n.KeyColumns), func() {
-		if !c.isMobile {
-			c.showColumnsDialog()
-		}
-	})
-	if c.isMobile {
-		columnsBtn.Disable()
-	}
-	form := []*widget.FormItem{
+	form := widget.NewForm(
 		widget.NewFormItem(i18n.T(i18n.KeyLabelTheme), themeSelect),
 		widget.NewFormItem(i18n.T(i18n.KeyLabelRowHeight), rowHeightSelect),
-		widget.NewFormItem(i18n.T(i18n.KeyColumns), columnsBtn),
-	}
-	d := dialog.NewForm(i18n.T(i18n.KeyDialogAppearance), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel), form, func(ok bool) {
-		if !ok {
-			return
-		}
+	)
+	saveBtn := widget.NewButton(i18n.T(i18n.KeyLabelSave), func() {
 		variant := themeVariantDark
 		if themeSelect.Selected == lightLabel {
 			variant = themeVariantLight
@@ -133,7 +131,6 @@ func (c *controller) showAppearance() {
 				c.rebuildTable()
 			}
 		}
-	}, c.window)
-	d.Resize(c.dialogSize())
-	d.Show()
+	})
+	return container.NewVBox(form, saveBtn)
 }
