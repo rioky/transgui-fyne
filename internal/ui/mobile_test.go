@@ -1,0 +1,62 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	"transgui-fyne/internal/model"
+)
+
+func TestCardStatusText(t *testing.T) {
+	if got := cardStatusText(model.Torrent{Status: model.StatusDownloading}); got != "downloading" {
+		t.Fatalf("downloading status = %q", got)
+	}
+	if got := cardStatusText(model.Torrent{Status: model.StatusStopped, ErrorString: "boom"}); got != "error" {
+		t.Fatalf("error status = %q, want error", got)
+	}
+	if got := cardStatusText(model.Torrent{Status: model.StatusSeeding}); got != "seeding" {
+		t.Fatalf("seeding status = %q", got)
+	}
+}
+
+func TestCardInfoText(t *testing.T) {
+	tr := model.Torrent{
+		Status:            model.StatusDownloading,
+		SizeWhenDone:      1024 * 1024 * 100,
+		LeftUntilDone:     1024 * 1024 * 50,
+		TotalSize:         1024 * 1024 * 100,
+		ETA:               120,
+		SmoothedDownSpeed: 1024 * 1024,
+		SmoothedUpSpeed:   0,
+	}
+	info := cardInfoText(tr)
+	for _, want := range []string{"↓", "↑", "ETA 2m 0s", "100.0 MiB", "50.0%"} {
+		if !strings.Contains(info, want) {
+			t.Fatalf("cardInfoText = %q, want substring %q", info, want)
+		}
+	}
+	if p := cardProgress(tr); p != 0.5 {
+		t.Fatalf("cardProgress = %v, want 0.5", p)
+	}
+}
+
+func TestCardProgressClamped(t *testing.T) {
+	if p := cardProgress(model.Torrent{Status: model.StatusStopped}); p != 0 {
+		t.Fatalf("empty torrent progress = %v, want 0", p)
+	}
+	tr := model.Torrent{SizeWhenDone: 100, LeftUntilDone: 0}
+	if p := cardProgress(tr); p != 1 {
+		t.Fatalf("complete torrent progress = %v, want 1", p)
+	}
+}
+
+func TestDefaultIntervalForDevice(t *testing.T) {
+	// No current Fyne app in tests: isMobileDevice() must not panic and
+	// must fall back to the desktop interval.
+	if got := defaultIntervalForDevice(); got != defaultInterval {
+		t.Fatalf("defaultIntervalForDevice without app = %d, want %d", got, defaultInterval)
+	}
+	if mobileDefaultInterval <= defaultInterval {
+		t.Fatalf("mobile default %d should exceed desktop %d", mobileDefaultInterval, defaultInterval)
+	}
+}

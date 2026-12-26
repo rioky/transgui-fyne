@@ -28,18 +28,55 @@ const (
 	prefPassword    = "rpc.password"
 	prefInterval    = "poll.intervalSeconds"
 	defaultRPCURL   = "http://10.0.0.2:9091/transmission/rpc"
-	defaultInterval = 5
+	defaultInterval = 5 // desktop default poll interval (seconds)
+	// mobileDefaultInterval is the first-run poll interval on mobile:
+	// background polling is cheaper / less chatty than on desktop
+	// (SPEC section 6: 15-30s in background). Users can still change it
+	// via Connection settings.
+	mobileDefaultInterval = 20
 )
+
+// isMobileDevice reports whether the app is running on a phone/tablet.
+// Uses fyne.CurrentDevice().IsMobile() (present in Fyne v2.8). Guarded
+// against a missing current app (e.g. in tests) via recover.
+func isMobileDevice() (mobile bool) {
+	defer func() { _ = recover() }()
+	if fyne.CurrentDevice() == nil {
+		return false
+	}
+	return fyne.CurrentDevice().IsMobile()
+}
+
+// defaultIntervalForDevice returns the first-run poll interval in seconds
+// for the current platform (20s on mobile, 5s on desktop).
+func defaultIntervalForDevice() int {
+	if isMobileDevice() {
+		return mobileDefaultInterval
+	}
+	return defaultInterval
+}
 
 var columnHeaders = []string{"Name", "Status", "Progress", "Down", "Up", "ETA", "Size", "Seeds/Peers"}
 
 // Run creates the Fyne app and window and blocks until it quits.
+// Desktop gets the 1200x800 table UI (ui.go); mobile gets the full-screen
+// card list (mobile.go) with no fixed size and no tray.
 func Run() {
 	a := app.NewWithID("transgui-fyne")
 	a.SetIcon(nil)
 	w := a.NewWindow("Transmission Remote GUI (Fyne)")
-	w.SetContent(newController(a, w).build())
-	w.Resize(fyne.NewSize(1200, 800))
+	c := newController(a, w)
+	if c.isMobile {
+		a.Lifecycle().SetOnExitedForeground(func() { c.setPaused(true) })
+		a.Lifecycle().SetOnEnteredForeground(func() {
+			c.setPaused(false)
+			c.requestRefresh()
+		})
+		w.SetContent(c.buildMobile())
+	} else {
+		w.SetContent(c.build())
+		w.Resize(fyne.NewSize(1200, 800))
+	}
 	w.ShowAndRun()
 }
 
@@ -56,8 +93,21 @@ type controller struct {
 	stop    chan struct{}
 	gen     atomic.Int64 // generation counter; stale polls are discarded
 
+	isMobile bool
+
+	// Poll pause for mobile lifecycle: when paused (app in background)
+	// pollLoop waits for a resume signal instead of polling.
+	paused atomic.Bool
+	resume chan struct{}
+
 	statusLabel *widget.Label
 	table       *widget.Table
+
+	// Mobile UI (see mobile.go).
+	mobileList      *widget.List
+	mobileRoot      fyne.CanvasObject // list view, restored by detail Back
+	mobileCards     map[fyne.CanvasObject]*mobileCard
+	mobileDetailGen atomic.Int64
 
 	// Selected torrent, tracked by id (Fyne Table selection is a
 	// single row; multi-select is not available). selectedRow is
@@ -84,24 +134,43 @@ type controller struct {
 
 func newController(a fyne.App, w fyne.Window) *controller {
 	c := &controller{
-		app:     a,
-		window:  w,
-		store:   model.NewStore(),
-		trigger: make(chan struct{}, 1),
-		stop:    make(chan struct{}),
+		app:         a,
+		window:      w,
+		store:       model.NewStore(),
+		trigger:     make(chan struct{}, 1),
+		stop:        make(chan struct{}),
+		resume:      make(chan struct{}, 1),
+		isMobile:    isMobileDevice(),
+		mobileCards: make(map[fyne.CanvasObject]*mobileCard),
 	}
 	c.loadSettings()
 	return c
 }
+
+// setPaused pauses/resumes background polling. Resuming wakes pollLoop
+// via the resume channel and triggers an immediate refresh.
+func (c *controller) setPaused(p bool) {
+	if c.paused.Swap(p) == p {
+		return
+	}
+	if !p {
+		select {
+		case c.resume <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (c *controller) isPaused() bool { return c.paused.Load() }
 
 func (c *controller) loadSettings() {
 	p := c.app.Preferences()
 	url := p.StringWithFallback(prefRPCURL, defaultRPCURL)
 	user := p.StringWithFallback(prefUsername, "")
 	pass := p.StringWithFallback(prefPassword, "")
-	interval := p.IntWithFallback(prefInterval, defaultInterval)
+	interval := p.IntWithFallback(prefInterval, defaultIntervalForDevice())
 	if interval < 1 {
-		interval = defaultInterval
+		interval = defaultIntervalForDevice()
 	}
 	c.client = rpc.NewClient(url, user, pass)
 	c.interval = time.Duration(interval) * time.Second
@@ -278,7 +347,12 @@ func (c *controller) runTorrentAction(action string, fn func(*rpc.Client, int64)
 		dialog.ShowError(fmt.Errorf("no torrent selected"), c.window)
 		return
 	}
-	id := t.ID
+	c.runTorrentActionByID(action, t.ID, t.Name, fn)
+}
+
+// runTorrentActionByID runs fn for one torrent id (used by both desktop
+// selection actions and mobile detail buttons).
+func (c *controller) runTorrentActionByID(action string, id int64, name string, fn func(*rpc.Client, int64) error) {
 	go func() {
 		err := fn(c.currentClient(), id)
 		fyne.Do(func() {
@@ -286,11 +360,29 @@ func (c *controller) runTorrentAction(action string, fn func(*rpc.Client, int64)
 				c.statusLabel.SetText(fmt.Sprintf("%s failed: %v", action, err))
 				dialog.ShowError(err, c.window)
 			} else {
-				c.statusLabel.SetText(fmt.Sprintf("%s: %s", action, t.Name))
+				c.statusLabel.SetText(fmt.Sprintf("%s: %s", action, name))
 			}
 			c.requestRefresh()
 		})
 	}()
+}
+
+func (c *controller) startByID(id int64, name string) {
+	c.runTorrentActionByID("Start", id, name, func(client *rpc.Client, id int64) error {
+		return client.TorrentStart([]int64{id})
+	})
+}
+
+func (c *controller) stopByID(id int64, name string) {
+	c.runTorrentActionByID("Stop", id, name, func(client *rpc.Client, id int64) error {
+		return client.TorrentStop([]int64{id})
+	})
+}
+
+func (c *controller) verifyByID(id int64, name string) {
+	c.runTorrentActionByID("Verify", id, name, func(client *rpc.Client, id int64) error {
+		return client.TorrentVerify([]int64{id})
+	})
 }
 
 func (c *controller) startSelected() {
@@ -317,9 +409,14 @@ func (c *controller) removeSelected() {
 		dialog.ShowError(fmt.Errorf("no torrent selected"), c.window)
 		return
 	}
+	c.removeByID(t.ID, t.Name)
+}
+
+// removeByID asks for confirmation, then removes one torrent.
+func (c *controller) removeByID(id int64, name string) {
 	deleteCheck := widget.NewCheck("Delete local data", nil)
 	content := container.NewVBox(
-		widget.NewLabel(fmt.Sprintf("Remove %q?", truncate(t.Name, 80))),
+		widget.NewLabel(fmt.Sprintf("Remove %q?", truncate(name, 80))),
 		widget.NewLabel("This removes the torrent from the daemon. Uncheck to keep the local files."),
 		deleteCheck,
 	)
@@ -328,7 +425,6 @@ func (c *controller) removeSelected() {
 			return
 		}
 		deleteLocal := deleteCheck.Checked
-		id := t.ID
 		go func() {
 			err := c.currentClient().TorrentRemove([]int64{id}, deleteLocal)
 			fyne.Do(func() {
@@ -336,7 +432,7 @@ func (c *controller) removeSelected() {
 					c.statusLabel.SetText(fmt.Sprintf("Remove failed: %v", err))
 					dialog.ShowError(err, c.window)
 				} else {
-					c.statusLabel.SetText(fmt.Sprintf("Removed: %s", t.Name))
+					c.statusLabel.SetText(fmt.Sprintf("Removed: %s", name))
 				}
 				c.requestRefresh()
 			})
@@ -455,7 +551,9 @@ func (c *controller) pollLoop() {
 			return
 		default:
 		}
-		c.pollOnce()
+		if !c.isPaused() {
+			c.pollOnce()
+		}
 		c.mu.Lock()
 		interval := c.interval
 		c.mu.Unlock()
@@ -467,6 +565,17 @@ func (c *controller) pollLoop() {
 			return
 		case <-c.trigger:
 		case <-time.After(interval):
+		}
+		// Background (paused) on mobile: hold off polling until the
+		// app returns to the foreground. A trigger during the pause is
+		// left for the next wait; the resume signal wakes us promptly.
+		for c.isPaused() {
+			select {
+			case <-c.stop:
+				return
+			case <-c.resume:
+			case <-time.After(200 * time.Millisecond):
+			}
 		}
 	}
 }
@@ -488,10 +597,16 @@ func (c *controller) pollOnce() {
 	}
 	diff := c.store.ApplySnapshot(torrents)
 	fyne.Do(func() {
-		c.statusLabel.SetText(fmt.Sprintf("Connected — %d torrents (%d new, %d updated, %d removed)",
-			c.store.Len(), diff.Added, diff.Updated, diff.Removed))
-		c.table.Refresh()
-		c.refreshPeersTrackers()
+		if c.statusLabel != nil {
+			c.statusLabel.SetText(fmt.Sprintf("Connected — %d torrents (%d new, %d updated, %d removed)",
+				c.store.Len(), diff.Added, diff.Updated, diff.Removed))
+		}
+		if c.mobileList != nil {
+			c.mobileList.Refresh()
+		} else if c.table != nil {
+			c.table.Refresh()
+			c.refreshPeersTrackers()
+		}
 	})
 }
 
@@ -504,7 +619,7 @@ func (c *controller) showSettings() {
 	passEntry := widget.NewPasswordEntry()
 	passEntry.SetText(p.StringWithFallback(prefPassword, ""))
 	intervalEntry := widget.NewEntry()
-	intervalEntry.SetText(strconv.Itoa(p.IntWithFallback(prefInterval, defaultInterval)))
+	intervalEntry.SetText(strconv.Itoa(p.IntWithFallback(prefInterval, defaultIntervalForDevice())))
 
 	form := []*widget.FormItem{
 		widget.NewFormItem("RPC URL", urlEntry),
@@ -518,7 +633,7 @@ func (c *controller) showSettings() {
 		}
 		interval, err := strconv.Atoi(intervalEntry.Text)
 		if err != nil || interval < 1 {
-			interval = defaultInterval
+			interval = defaultIntervalForDevice()
 		}
 		c.saveSettings(urlEntry.Text, userEntry.Text, passEntry.Text, interval)
 	}, c.window)

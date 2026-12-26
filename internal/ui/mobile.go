@@ -1,0 +1,312 @@
+package ui
+
+import (
+	"fmt"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/widget"
+
+	"transgui-fyne/internal/model"
+)
+
+// Mobile UI (SPEC section 6): a full-screen card list instead of the
+// desktop widget.Table, with a pushed detail view. Polling, delta sync,
+// actions and connection settings are shared with the desktop path via
+// controller.pollLoop / runTorrentActionByID / showAddTorrent /
+// showSettings. There is no tray on mobile.
+
+// mobileCard is the reusable template for one card in the list. The
+// List widget pools items, so UpdateItem looks the struct up by its
+// root object via c.mobileCards.
+type mobileCard struct {
+	root   fyne.CanvasObject
+	name   *widget.Label
+	status *widget.Label
+	bar    *widget.ProgressBar
+	info   *widget.Label
+}
+
+// cardStatusText is the short status shown on a card.
+func cardStatusText(t model.Torrent) string {
+	if t.IsError() {
+		return "error"
+	}
+	return t.Status.String()
+}
+
+// cardInfoText is the one-line speeds/ETA/size summary shown under a
+// card's progress bar.
+func cardInfoText(t model.Torrent) string {
+	return fmt.Sprintf("↓ %s  ↑ %s  ETA %s  Size %s  %.1f%%",
+		formatSpeed(t.SmoothedDownSpeed),
+		formatSpeed(t.SmoothedUpSpeed),
+		formatETA(t.ETA),
+		formatBytes(t.TotalSize),
+		t.Progress()*100)
+}
+
+// cardProgress returns the [0,1] progress for a card's progress bar.
+func cardProgress(t model.Torrent) float64 {
+	return t.Progress()
+}
+
+func (c *controller) buildMobile() fyne.CanvasObject {
+	c.statusLabel = widget.NewLabel("Starting…")
+
+	toolbar := container.NewHBox(
+		widget.NewButton("Add Torrent…", c.showAddTorrent),
+		widget.NewButton("Refresh now", func() { c.requestRefresh() }),
+		widget.NewButton("Settings…", c.showSettings),
+	)
+
+	filterSelect := widget.NewSelect([]string{
+		"All", "Active", "Downloading", "Completed", "Stopped", "Error",
+	}, func(s string) {
+		c.store.SetFilter(filterFor(s))
+		if c.mobileList != nil {
+			c.mobileList.Refresh()
+		}
+	})
+	filterSelect.SetSelected("All")
+
+	search := widget.NewEntry()
+	search.SetPlaceHolder("Search by name…")
+	search.OnChanged = func(s string) {
+		c.store.SetQuery(s)
+		if c.mobileList != nil {
+			c.mobileList.Refresh()
+		}
+	}
+
+	c.mobileList = widget.NewList(
+		func() int { return c.store.ViewLen() },
+		func() fyne.CanvasObject {
+			card := &mobileCard{
+				name:   widget.NewLabel(""),
+				status: widget.NewLabel(""),
+				bar:    widget.NewProgressBar(),
+				info:   widget.NewLabel(""),
+			}
+			card.name.Truncation = fyne.TextTruncateEllipsis
+			card.info.Truncation = fyne.TextTruncateEllipsis
+			card.root = container.NewVBox(
+				container.NewHBox(card.name, card.status),
+				card.bar,
+				card.info,
+			)
+			c.mobileCards[card.root] = card
+			return card.root
+		},
+		func(id widget.ListItemID, obj fyne.CanvasObject) {
+			card, ok := c.mobileCards[obj]
+			if !ok {
+				return
+			}
+			t, ok := c.store.TorrentAt(id)
+			if !ok {
+				card.name.SetText("")
+				card.status.SetText("")
+				card.bar.SetValue(0)
+				card.info.SetText("")
+				return
+			}
+			card.name.SetText(truncate(t.Name, 80))
+			card.status.SetText(cardStatusText(t))
+			card.bar.SetValue(cardProgress(t))
+			card.info.SetText(cardInfoText(t))
+		},
+	)
+	c.mobileList.OnSelected = func(id widget.ListItemID) {
+		if t, ok := c.store.TorrentAt(id); ok {
+			c.window.SetContent(c.buildMobileDetail(t))
+		}
+	}
+	c.mobileList.HideSeparators = false
+
+	controls := container.NewVBox(
+		container.NewHBox(widget.NewLabel("Filter:"), filterSelect),
+		search,
+	)
+	// Border layout: toolbar + filter/search on top, status below,
+	// card list as the expanding centre.
+	content := container.NewBorder(
+		container.NewVBox(toolbar, controls),
+		c.statusLabel, nil, nil, c.mobileList)
+	c.mobileRoot = content
+	go c.pollLoop()
+	return content
+}
+
+// buildMobileDetail builds the pushed detail view for one torrent:
+// General/Peers/Files/Trackers tabs (read-only file list, unlike the
+// desktop wanted-toggle) plus Start/Stop/Verify/Remove actions by id.
+// Fetching reuses rpc.Client.GetGeneralInfo/GetPeers/GetFiles/
+// GetTrackers and the shared peerCellText/fileCellText/
+// trackerCellText/generalInfoText helpers from details.go.
+func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
+	id := t.ID
+	name := t.Name
+
+	var (
+		detailStatus *widget.Label
+		generalLabel *widget.Label
+		peerTable    *widget.Table
+		fileTable    *widget.Table
+		trackerTable *widget.Table
+	)
+	var detailPeers []model.Peer
+	var detailFiles *model.TorrentFiles
+	var detailTrackers []model.Tracker
+
+	loadDetails := func() {
+		c.mobileDetailGen.Add(1)
+		gen := c.mobileDetailGen.Load()
+		detailStatus.SetText(fmt.Sprintf("Loading details for torrent %d…", id))
+		go func() {
+			client := c.currentClient()
+			general, errGeneral := client.GetGeneralInfo(id)
+			peers, errPeers := client.GetPeers(id)
+			files, errFiles := client.GetFiles(id)
+			trackers, errTrackers := client.GetTrackers(id)
+			fyne.Do(func() {
+				if gen != c.mobileDetailGen.Load() {
+					return
+				}
+				if errGeneral == nil {
+					generalLabel.SetText(generalInfoText(general))
+				}
+				if errPeers == nil {
+					detailPeers = peers
+				}
+				if errFiles == nil {
+					detailFiles = files
+				}
+				if errTrackers == nil {
+					detailTrackers = trackers
+				}
+				if peerTable != nil {
+					peerTable.Refresh()
+				}
+				if fileTable != nil {
+					fileTable.Refresh()
+				}
+				if trackerTable != nil {
+					trackerTable.Refresh()
+				}
+				switch {
+				case errGeneral != nil:
+					detailStatus.SetText(fmt.Sprintf("Details error: %v", errGeneral))
+				case errPeers != nil:
+					detailStatus.SetText(fmt.Sprintf("Peers error: %v", errPeers))
+				case errFiles != nil:
+					detailStatus.SetText(fmt.Sprintf("Files error: %v", errFiles))
+				case errTrackers != nil:
+					detailStatus.SetText(fmt.Sprintf("Trackers error: %v", errTrackers))
+				default:
+					detailStatus.SetText(fmt.Sprintf("Loaded: %d peers, %d files, %d trackers",
+						len(detailPeers), len(detailFiles.Files), len(detailTrackers)))
+				}
+			})
+		}()
+	}
+
+	generalLabel = widget.NewLabel("Loading…")
+	generalLabel.Wrapping = fyne.TextWrapWord
+
+	peerTable = widget.NewTable(
+		func() (int, int) { return len(detailPeers), len(peerHeaders) },
+		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
+			if label, ok := obj.(*widget.Label); ok && cellID.Row >= 0 && cellID.Row < len(detailPeers) {
+				label.SetText(peerCellText(detailPeers[cellID.Row], cellID.Col))
+			}
+		},
+	)
+	peerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
+	peerTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
+		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(peerHeaders) {
+			label.SetText(peerHeaders[cellID.Col])
+		}
+	}
+	peerTable.SetColumnWidth(0, 140)
+	peerTable.SetColumnWidth(1, 60)
+	peerTable.SetColumnWidth(2, 160)
+	peerTable.SetRowHeight(-1, 36)
+
+	fileTable = widget.NewTable(
+		func() (int, int) {
+			if detailFiles == nil {
+				return 0, len(fileHeaders)
+			}
+			return len(detailFiles.Files), len(fileHeaders)
+		},
+		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
+			if label, ok := obj.(*widget.Label); ok && detailFiles != nil && cellID.Row >= 0 && cellID.Row < len(detailFiles.Files) {
+				label.SetText(fileCellText(detailFiles.Files[cellID.Row], cellID.Col))
+			}
+		},
+	)
+	fileTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
+	fileTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
+		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(fileHeaders) {
+			label.SetText(fileHeaders[cellID.Col])
+		}
+	}
+	fileTable.SetColumnWidth(0, 400)
+	fileTable.SetColumnWidth(1, 100)
+	fileTable.SetColumnWidth(2, 100)
+	fileTable.SetRowHeight(-1, 36)
+
+	trackerTable = widget.NewTable(
+		func() (int, int) { return len(detailTrackers), len(trackerHeaders) },
+		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
+			if label, ok := obj.(*widget.Label); ok && cellID.Row >= 0 && cellID.Row < len(detailTrackers) {
+				label.SetText(trackerCellText(detailTrackers[cellID.Row], cellID.Col))
+			}
+		},
+	)
+	trackerTable.CreateHeader = func() fyne.CanvasObject { return widget.NewLabel("") }
+	trackerTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
+		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(trackerHeaders) {
+			label.SetText(trackerHeaders[cellID.Col])
+		}
+	}
+	trackerTable.SetColumnWidth(0, 300)
+	trackerTable.SetColumnWidth(1, 50)
+	trackerTable.SetColumnWidth(2, 100)
+	trackerTable.SetRowHeight(-1, 36)
+
+	detailStatus = widget.NewLabel("")
+	tabs := container.NewAppTabs(
+		container.NewTabItem("General", container.NewVScroll(generalLabel)),
+		container.NewTabItem("Peers", peerTable),
+		container.NewTabItem("Files", fileTable),
+		container.NewTabItem("Trackers", trackerTable),
+	)
+	tabs.SetTabLocation(container.TabLocationTop)
+
+	header := container.NewHBox(
+		widget.NewButton("← Back", func() {
+			c.mobileDetailGen.Add(1) // discard in-flight detail fetches
+			if c.mobileRoot != nil {
+				c.window.SetContent(c.mobileRoot)
+			}
+		}),
+		widget.NewLabel(truncate(name, 60)),
+	)
+	actions := container.NewHBox(
+		widget.NewButton("Start", func() { c.startByID(id, name) }),
+		widget.NewButton("Stop", func() { c.stopByID(id, name) }),
+		widget.NewButton("Verify", func() { c.verifyByID(id, name) }),
+		widget.NewButton("Remove", func() { c.removeByID(id, name) }),
+		widget.NewButton("Refresh details", loadDetails),
+	)
+	content := container.NewBorder(
+		container.NewVBox(header, actions, detailStatus),
+		nil, nil, nil, tabs)
+	loadDetails()
+	return content
+}
