@@ -578,8 +578,14 @@ func (c *controller) showPathMappingsDialog() {
 		addRow(m.Remote, m.Local)
 	}
 	addBtn := widget.NewButton(i18n.T(i18n.KeyLabelAddMapping), func() { addRow("", "") })
-	content := container.NewVBox(
+	// Border (not VBox): a VBox gives the VScroll only its MinSize
+	// height, so the scroll area stayed tiny and even one mapping
+	// needed scrolling. As the centre of a Border, the VScroll
+	// expands to the dialog's full remaining height below the
+	// header/Add row, while still scrolling for many mappings.
+	content := container.NewBorder(
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPathMappingRemote)+" -> "+i18n.T(i18n.KeyLabelPathMappingLocal)), addBtn),
+		nil, nil, nil,
 		container.NewVScroll(rowsBox),
 	)
 	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogPathMappings), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel), content, func(ok bool) {
