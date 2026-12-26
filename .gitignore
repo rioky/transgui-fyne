@@ -1,0 +1,15 @@
+# Go
+*.exe
+*.test
+*.out
+/bin/
+/dist/
+# Fyne packaging
+*.apk
+*.app
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
