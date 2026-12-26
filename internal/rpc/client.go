@@ -172,18 +172,21 @@ func (c *Client) SessionGet() (*SessionInfo, error) {
 }
 
 // PortTest calls port-test and returns whether the peer port is open.
+// Transmission 4.x reports "port-is-open" (plus "ip_protocol"); older
+// daemons report "port-test". Accept either.
 func (c *Client) PortTest() (bool, error) {
 	raw, err := c.doRequest("port-test", map[string]any{})
 	if err != nil {
 		return false, err
 	}
 	var resp struct {
-		PortTest bool `json:"port-test"`
+		PortTest  bool `json:"port-test"`
+		PortIsOpen bool `json:"port-is-open"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return false, fmt.Errorf("port-test: %w", err)
 	}
-	return resp.PortTest, nil
+	return resp.PortIsOpen || resp.PortTest, nil
 }
 
 func (c *Client) ensureRPCVersion() {

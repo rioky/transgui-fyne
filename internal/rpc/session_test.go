@@ -154,6 +154,22 @@ func TestPortTest(t *testing.T) {
 	}
 }
 
+func TestPortTestPortIsOpen(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"arguments":{"ip_protocol":"ipv4","port-is-open":true},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+	c := NewClient(srv.URL, "", "")
+	open, err := c.PortTest()
+	if err != nil {
+		t.Fatalf("PortTest: %v", err)
+	}
+	if !open {
+		t.Fatal("PortTest = false, want true from port-is-open")
+	}
+}
+
 func TestSessionGetDownloadDir(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"arguments":{"rpc-version":19,"version":"4.1.4","download-dir":"/home/user/Downloads"},"result":"success"}`))
