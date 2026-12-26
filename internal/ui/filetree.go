@@ -8,11 +8,12 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/widget"
 
+	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
 )
 
 // buildFileTreeChildren builds the parent -> child-IDs map for a
-// widget.Tree from a flat file list. Child IDs are full
+// file tree from a flat file list. Child IDs are full
 // daemon-relative paths (the same strings as model.FileInfo.Name);
 // the root ID is "". Directories are implicit: every path prefix of
 // a file that is not itself a file is a directory node. Children
@@ -89,73 +90,208 @@ func buildFileTreeChildren(files []model.FileInfo) (children map[string][]string
 	return children, dirSizes, byPath
 }
 
-// fileTreeBase returns the last path segment of a tree node ID.
-func fileTreeBase(uid string) string {
-	if i := strings.LastIndex(uid, "/"); i >= 0 {
-		return uid[i+1:]
-	}
-	return uid
+// fileNode is one entry in the directory tree built from FileInfo
+// paths. Directories aggregate size/downloaded from all files under
+// them; files carry their FileInfo.
+type fileNode struct {
+	Path       string // full daemon-relative path
+	IsDir      bool
+	Depth      int   // 0 = top-level
+	Size       int64 // aggregated for dirs, own length for files
+	Downloaded int64 // aggregated BytesCompleted for dirs, own for files
+	Children   []*fileNode
+	Expanded   bool            // directories only; all collapsed by default
+	File       *model.FileInfo // nil for directories
 }
 
-// fileTreeLabel renders the label for one tree node. Directories
-// show their aggregated subtree size; files show size and download
-// percentage, plus wanted/priority info when applicable.
-func fileTreeLabel(uid string, branch bool, byPath map[string]model.FileInfo, dirSizes map[string]int64) string {
-	base := fileTreeBase(uid)
-	if branch {
-		return fmt.Sprintf("%s (%s)", base, formatBytes(dirSizes[uid]))
-	}
-	f, ok := byPath[uid]
-	if !ok {
-		return base
-	}
-	pct := 0.0
-	if f.Length > 0 {
-		pct = float64(f.BytesCompleted) * 100 / float64(f.Length)
-	}
-	label := fmt.Sprintf("%s (%s, %.1f%% downloaded", base, formatBytes(f.Length), pct)
-	if f.Wanted {
-		label += ", wanted"
-	} else {
-		label += ", not wanted"
-	}
-	if f.Priority != 0 {
-		label += ", " + priorityName(f.Priority)
-	}
-	return label + ")"
-}
-
-// buildFileTree returns a widget.Tree for files, collapsed by
-// default (no branches opened). Child IDs are full paths; the root
-// is "". onSelected, if non-nil, is called with the selected node's
-// full path (a directory or a file). Labels use ellipsis truncation.
-func buildFileTree(files []model.FileInfo, onSelected func(uid string)) *widget.Tree {
+// buildFileNodes builds the top-level directory tree from a flat
+// file list, using buildFileTreeChildren for ordering and dir sizes.
+// All directories are collapsed by default.
+func buildFileNodes(files []model.FileInfo) []*fileNode {
 	children, dirSizes, byPath := buildFileTreeChildren(files)
-	tree := widget.NewTree(
-		func(uid widget.TreeNodeID) []widget.TreeNodeID {
-			return children[uid]
-		},
-		func(uid widget.TreeNodeID) bool {
-			return len(children[uid]) > 0
-		},
-		func(branch bool) fyne.CanvasObject {
-			return newTruncatedLabel()
-		},
-		func(uid widget.TreeNodeID, branch bool, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok {
-				label.Truncation = fyne.TextTruncateEllipsis
-				label.SetText(fileTreeLabel(uid, branch, byPath, dirSizes))
+	var build func(parent string, depth int) []*fileNode
+	build = func(parent string, depth int) []*fileNode {
+		var out []*fileNode
+		for _, child := range children[parent] {
+			if fi, ok := byPath[child]; ok {
+				// File node.
+				f := fi // copy
+				out = append(out, &fileNode{
+					Path:       child,
+					IsDir:      false,
+					Depth:      depth,
+					Size:       f.Length,
+					Downloaded: f.BytesCompleted,
+					File:       &f,
+				})
+			} else {
+				// Directory node.
+				out = append(out, &fileNode{
+					Path:     child,
+					IsDir:    true,
+					Depth:    depth,
+					Size:     dirSizes[child],
+					Children: build(child, depth+1),
+					Expanded: false,
+				})
+			}
+		}
+		return out
+	}
+	return build("", 0)
+}
+
+// visibleFileNodes returns the DFS-ordered list of nodes currently
+// visible: a node is included, and its children only if it is an
+// expanded directory.
+func visibleFileNodes(roots []*fileNode) []*fileNode {
+	var out []*fileNode
+	var walk func(nodes []*fileNode)
+	walk = func(nodes []*fileNode) {
+		for _, n := range nodes {
+			out = append(out, n)
+			if n.IsDir && n.Expanded {
+				walk(n.Children)
+			}
+		}
+	}
+	walk(roots)
+	return out
+}
+
+// findFileNode returns the node with the given path, searching the
+// whole tree (including collapsed children), or nil.
+func findFileNode(roots []*fileNode, path string) *fileNode {
+	for _, n := range roots {
+		if n.Path == path {
+			return n
+		}
+		if found := findFileNode(n.Children, path); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// fileNodeBase returns the last path segment of a node path.
+func fileNodeBase(path string) string {
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		return path[i+1:]
+	}
+	return path
+}
+
+// fileNodeNameText renders the Name column for a node: indent by
+// depth, "▶"/"▼" prefix for directories, base name, and for
+// directories " (total size)".
+func fileNodeNameText(n *fileNode) string {
+	indent := strings.Repeat("  ", n.Depth)
+	if n.IsDir {
+		prefix := "▶"
+		if n.Expanded {
+			prefix = "▼"
+		}
+		return fmt.Sprintf("%s%s %s (%s)", indent, prefix, fileNodeBase(n.Path), formatBytes(n.Size))
+	}
+	return indent + fileNodeBase(n.Path)
+}
+
+// fileCellText renders one cell of the file table for a visible node.
+// Columns: 0 Name, 1 Size, 2 Downloaded, 3 Priority, 4 Wanted.
+func fileCellText(n *fileNode, col int) string {
+	switch col {
+	case 0:
+		return fileNodeNameText(n)
+	case 1:
+		return formatBytes(n.Size)
+	case 2:
+		if n.IsDir {
+			return formatBytes(n.Downloaded)
+		}
+		if n.File != nil && n.File.Length > 0 {
+			pct := float64(n.File.BytesCompleted) * 100 / float64(n.File.Length)
+			return fmt.Sprintf("%s (%.1f%%)", formatBytes(n.Downloaded), pct)
+		}
+		return formatBytes(n.Downloaded)
+	case 3:
+		if n.IsDir || n.File == nil {
+			return "-"
+		}
+		return priorityName(n.File.Priority)
+	case 4:
+		if n.IsDir || n.File == nil {
+			return "-"
+		}
+		if n.File.Wanted {
+			return "yes"
+		}
+		return "no"
+	default:
+		return ""
+	}
+}
+
+func fileTableHeaders() []string {
+	return []string{
+		i18n.T(i18n.KeyFileName), i18n.T(i18n.KeyFileSize),
+		i18n.T(i18n.KeyFileDownloaded), i18n.T(i18n.KeyFilePriority),
+		i18n.T(i18n.KeyFileWanted),
+	}
+}
+
+// buildFileTable returns an expandable Table for files with columns
+// Name, Size, Downloaded, Priority, Wanted. Directories are collapsed
+// by default; clicking a directory row toggles expand/collapse and
+// rebuilds the visible list. onSelect, if non-nil, is called with the
+// clicked node's full path (directory or file). interactive is kept
+// for callers distinguishing desktop (wanted toggle) vs mobile
+// (read-only); the table itself behaves the same.
+func buildFileTable(files []model.FileInfo, interactive bool, onSelect func(path string)) *widget.Table {
+	_ = interactive
+	roots := buildFileNodes(files)
+	visible := visibleFileNodes(roots)
+	var table *widget.Table
+	table = widget.NewTable(
+		func() (int, int) { return len(visible), len(fileTableHeaders()) },
+		func() fyne.CanvasObject { return newTruncatedLabel() },
+		func(id widget.TableCellID, obj fyne.CanvasObject) {
+			if label, ok := obj.(*widget.Label); ok && id.Row >= 0 && id.Row < len(visible) && id.Col >= 0 && id.Col < len(fileTableHeaders()) {
+				label.SetText(fileCellText(visible[id.Row], id.Col))
 			}
 		},
 	)
-	if onSelected != nil {
-		tree.OnSelected = onSelected
+	table.ShowHeaderRow = true
+	table.ShowHeaderColumn = false
+	table.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
+	table.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
+		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(fileTableHeaders()) {
+			label.SetText(fileTableHeaders()[id.Col])
+		}
 	}
-	tree.CloseAllBranches()
-	return tree
+	table.SetColumnWidth(0, 320)
+	table.SetColumnWidth(1, 110)
+	table.SetColumnWidth(2, 140)
+	table.SetColumnWidth(3, 100)
+	table.SetColumnWidth(4, 80)
+	table.SetRowHeight(-1, 28)
+	table.OnSelected = func(id widget.TableCellID) {
+		if id.Row < 0 || id.Row >= len(visible) {
+			return
+		}
+		node := visible[id.Row]
+		if node.IsDir {
+			node.Expanded = !node.Expanded
+			visible = visibleFileNodes(roots)
+			table.Refresh()
+		}
+		if onSelect != nil {
+			onSelect(node.Path)
+		}
+	}
+	return table
 }
 
-// refreshFileTree rebuilds the desktop file tree from the current
+// refreshFileTree rebuilds the desktop file table from the current
 // c.detailFiles and swaps it into c.fileTreeHolder. It is a no-op
 // before the details pane has been built.
 func (c *controller) refreshFileTree() {
@@ -167,11 +303,11 @@ func (c *controller) refreshFileTree() {
 		files = c.detailFiles.Files
 	}
 	c.selectedFilePath = ""
-	tree := buildFileTree(files, func(uid string) {
-		c.selectedFilePath = uid
+	table := buildFileTable(files, true, func(path string) {
+		c.selectedFilePath = path
 	})
-	c.fileTree = tree
+	c.fileTable = table
 	c.fileTreeHolder.RemoveAll()
-	c.fileTreeHolder.Add(tree)
+	c.fileTreeHolder.Add(table)
 	c.fileTreeHolder.Refresh()
 }

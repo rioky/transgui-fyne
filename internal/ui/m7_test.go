@@ -17,9 +17,10 @@ func TestParseVisibleColumnsNewHiddenByDefault(t *testing.T) {
 		}
 	}
 	// Explicitly enabled new column appears, in canonical order.
+	// Icon and Name are always forced.
 	got = parseVisibleColumns("ratio,name")
-	if len(got) != 2 || got[0] != colIDName || got[1] != colIDRatio {
-		t.Fatalf("explicit ratio = %v, want [name ratio]", got)
+	if len(got) != 3 || got[0] != colIDIcon || got[1] != colIDName || got[2] != colIDRatio {
+		t.Fatalf("explicit ratio = %v, want [icon name ratio]", got)
 	}
 }
 
@@ -144,11 +145,11 @@ func TestParseColumnWidthsClampAndInvalid(t *testing.T) {
 
 func TestColumnWidthForFallback(t *testing.T) {
 	c := &controller{columnWidths: map[string]int{colIDName: 400}}
-	def := allColumns[0] // name
+	def := allColumns[1] // name (icon is first)
 	if got := c.columnWidthFor(def); got != 400 {
 		t.Fatalf("saved width = %v, want 400", got)
 	}
-	sizeDef := allColumns[6] // size
+	sizeDef := allColumns[7] // size
 	if got := c.columnWidthFor(sizeDef); got != sizeDef.Width {
 		t.Fatalf("fallback width = %v, want %v", got, sizeDef.Width)
 	}
@@ -202,49 +203,60 @@ func TestBuildFileTreeChildrenTopLevelOnly(t *testing.T) {
 	}
 }
 
-func TestFileTreeLabel(t *testing.T) {
+func TestFileNodeNameText(t *testing.T) {
 	files := []model.FileInfo{
 		{Name: "a/b/c.txt", Length: 1000, BytesCompleted: 450, Wanted: true, Priority: 0},
 		{Name: "a/d.txt", Length: 2000, BytesCompleted: 2000, Wanted: false, Priority: -1},
 	}
-	_, dirSizes, byPath := buildFileTreeChildren(files)
-	if got := fileTreeLabel("a", true, byPath, dirSizes); got != "a (2.9 KiB)" {
-		t.Fatalf("dir label = %q", got)
+	roots := buildFileNodes(files)
+	if len(roots) != 1 || roots[0].Path != "a" {
+		t.Fatalf("roots = %+v", roots)
 	}
-	if got := fileTreeLabel("a/b", true, byPath, dirSizes); got != "b (1000 B)" {
-		t.Fatalf("subdir label = %q", got)
+	if got := fileNodeNameText(roots[0]); got != "▶ a (2.9 KiB)" {
+		t.Fatalf("dir name = %q", got)
 	}
-	got := fileTreeLabel("a/b/c.txt", false, byPath, dirSizes)
-	if !strings.Contains(got, "c.txt") || !strings.Contains(got, "45.0%") || !strings.Contains(got, "wanted") {
-		t.Fatalf("file label = %q", got)
+	child := findFileNode(roots, "a/b")
+	if child == nil || !child.IsDir {
+		t.Fatalf("a/b = %+v", child)
 	}
-	got = fileTreeLabel("a/d.txt", false, byPath, dirSizes)
-	if !strings.Contains(got, "not wanted") || !strings.Contains(got, "Low") {
-		t.Fatalf("unwanted/low label = %q", got)
+	if got := fileNodeNameText(child); got != "  ▶ b (1000 B)" {
+		t.Fatalf("subdir name = %q", got)
+	}
+	file := findFileNode(roots, "a/d.txt")
+	if file == nil || file.IsDir {
+		t.Fatalf("a/d.txt = %+v", file)
+	}
+	if got := fileNodeNameText(file); got != "  d.txt" {
+		t.Fatalf("file name = %q", got)
+	}
+	if got := fileCellText(file, 4); got != "no" {
+		t.Fatalf("wanted = %q", got)
+	}
+	if got := fileCellText(file, 3); got != "Low" {
+		t.Fatalf("priority = %q", got)
 	}
 }
 
-func TestBuildFileTreeCollapsed(t *testing.T) {
+func TestBuildFileTableCollapsed(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 	files := []model.FileInfo{
 		{Name: "a/b/c.txt", Length: 100},
 		{Name: "top.txt", Length: 10},
 	}
-	tree := buildFileTree(files, nil)
-	if tree == nil {
-		t.Fatal("buildFileTree returned nil")
+	roots := buildFileNodes(files)
+	visible := visibleFileNodes(roots)
+	if len(visible) != 2 || visible[0].Path != "a" || visible[1].Path != "top.txt" {
+		t.Fatalf("visible = %v", visiblePaths(visible))
 	}
-	if !slices.Equal(tree.ChildUIDs(""), []string{"a", "top.txt"}) {
-		t.Fatalf("root children = %v", tree.ChildUIDs(""))
+	if roots[0].Expanded {
+		t.Fatal("dirs should be collapsed by default")
 	}
-	if !tree.IsBranch("a") {
-		t.Fatal("a should be a branch")
+	tbl := buildFileTable(files, true, nil)
+	if tbl == nil {
+		t.Fatal("buildFileTable returned nil")
 	}
-	if tree.IsBranch("top.txt") {
-		t.Fatal("top.txt should be a leaf")
-	}
-	if tree.IsBranchOpen("a") {
-		t.Fatal("branches should be collapsed by default")
+	if _, cols := tbl.Length(); cols != 5 {
+		t.Fatalf("file table cols = %d, want 5", cols)
 	}
 }

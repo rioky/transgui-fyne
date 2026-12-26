@@ -1,0 +1,158 @@
+package ui
+
+import (
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/widget"
+)
+
+// tableOverlayLayout lays out the table full-size and the transparent
+// context-menu overlay below the header (starting at y = header height).
+type tableOverlayLayout struct {
+	headerHeight float32
+}
+
+func (l tableOverlayLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	var min fyne.Size
+	for _, o := range objects {
+		if ms := o.MinSize(); ms.Width > min.Width || ms.Height > min.Height {
+			if ms.Width > min.Width {
+				min.Width = ms.Width
+			}
+			if ms.Height > min.Height {
+				min.Height = ms.Height
+			}
+		}
+	}
+	return min
+}
+
+func (l tableOverlayLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) == 0 {
+		return
+	}
+	// First object is the table, second (if present) is the overlay.
+	objects[0].Resize(size)
+	objects[0].Move(fyne.NewPos(0, 0))
+	if len(objects) > 1 {
+		overlay := objects[1]
+		h := l.headerHeight
+		if h < 0 {
+			h = 0
+		}
+		if h > size.Height {
+			h = size.Height
+		}
+		overlay.Resize(fyne.NewSize(size.Width, size.Height-h))
+		overlay.Move(fyne.NewPos(0, h))
+	}
+}
+
+// tableContextOverlay is a transparent overlay over the data rows of
+// the main table. It forwards mouse events to the table (offsetting
+// Position.Y by the header height) and, on a secondary (right) click,
+// selects the row and shows a popup menu.
+type tableContextOverlay struct {
+	widget.BaseWidget
+
+	ctrl         *controller
+	table        *widget.Table
+	headerHeight float32
+}
+
+var (
+	_ desktop.Mouseable = (*tableContextOverlay)(nil)
+	_ desktop.Hoverable = (*tableContextOverlay)(nil)
+)
+
+// makeTableWithOverlayForRowHeight builds the table+overlay container:
+// it wires the overlay to the controller and uses
+// headerHeightForRowHeight(rowHeight) for the overlay offset.
+func makeTableWithOverlayForRowHeight(ctrl *controller, table *widget.Table) fyne.CanvasObject {
+	h := headerHeightForRowHeight(ctrl.rowHeight)
+	overlay := &tableContextOverlay{ctrl: ctrl, table: table, headerHeight: float32(h)}
+	overlay.ExtendBaseWidget(overlay)
+	return fyne.NewContainerWithLayout(tableOverlayLayout{headerHeight: float32(h)}, table, overlay)
+}
+
+func (o *tableContextOverlay) adjust(e *desktop.MouseEvent) desktop.MouseEvent {
+	adj := *e
+	adj.Position.Y -= o.headerHeight
+	return adj
+}
+
+func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {
+	if o.table == nil {
+		return
+	}
+	adj := o.adjust(e)
+	o.table.MouseDown(&adj)
+	if e.Button == desktop.MouseButtonSecondary {
+		o.showContextMenu(e.AbsolutePosition)
+	}
+}
+
+func (o *tableContextOverlay) MouseUp(e *desktop.MouseEvent) {
+	if o.table != nil {
+		adj := o.adjust(e)
+		o.table.MouseUp(&adj)
+	}
+}
+
+func (o *tableContextOverlay) MouseMoved(e *desktop.MouseEvent) {
+	if o.table != nil {
+		adj := o.adjust(e)
+		o.table.MouseMoved(&adj)
+	}
+}
+
+func (o *tableContextOverlay) MouseIn(e *desktop.MouseEvent) {
+	if o.table != nil {
+		adj := o.adjust(e)
+		o.table.MouseIn(&adj)
+	}
+}
+
+func (o *tableContextOverlay) MouseOut() {
+	if o.table != nil {
+		o.table.MouseOut()
+	}
+}
+
+func (o *tableContextOverlay) showContextMenu(pos fyne.Position) {
+	if o.ctrl == nil || o.ctrl.window == nil {
+		return
+	}
+	if _, ok := o.ctrl.selectedTorrent(); !ok {
+		return
+	}
+	menu := fyne.NewMenu("",
+		fyne.NewMenuItem("Start", o.ctrl.startSelected),
+		fyne.NewMenuItem("Stop", o.ctrl.stopSelected),
+		fyne.NewMenuItem("Verify", o.ctrl.verifySelected),
+		fyne.NewMenuItem("Remove", o.ctrl.removeSelected),
+		fyne.NewMenuItem("Open folder", o.ctrl.openSelectedDownloadDir),
+	)
+	if canvas := o.ctrl.window.Canvas(); canvas != nil {
+		widget.ShowPopUpMenuAtPosition(menu, canvas, pos)
+	}
+}
+
+func (o *tableContextOverlay) CreateRenderer() fyne.WidgetRenderer {
+	return &tableContextOverlayRenderer{overlay: o}
+}
+
+type tableContextOverlayRenderer struct {
+	overlay *tableContextOverlay
+}
+
+func (r *tableContextOverlayRenderer) Layout(size fyne.Size) {}
+func (r *tableContextOverlayRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(0, 0)
+}
+func (r *tableContextOverlayRenderer) Paint(size fyne.Size) {}
+func (r *tableContextOverlayRenderer) Destroy()             {}
+func (r *tableContextOverlayRenderer) Refresh()             {}
+func (r *tableContextOverlayRenderer) Objects() []fyne.CanvasObject {
+	return nil
+}

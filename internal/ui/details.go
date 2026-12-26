@@ -87,12 +87,12 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.peerTable.SetColumnWidth(7, 60)
 	c.peerTable.SetRowHeight(-1, 28)
 
-	// Files tab: collapsed tree of files (see filetree.go), with a
+	// Files tab: expandable file table (see filetree.go), with a
 	// wanted toggle for the selected file.
-	c.fileTree = buildFileTree(nil, func(uid string) {
-		c.selectedFilePath = uid
+	c.fileTable = buildFileTable(nil, true, func(path string) {
+		c.selectedFilePath = path
 	})
-	c.fileTreeHolder = container.NewMax(c.fileTree)
+	c.fileTreeHolder = container.NewMax(c.fileTable)
 	filesContent := container.NewBorder(
 		container.NewHBox(
 			widget.NewLabel(i18n.T(i18n.KeyLabelFilesToggleHint)),

@@ -38,6 +38,7 @@ const (
 	prefThemeVariant   = "ui.themeVariant"
 	prefLanguage       = "ui.language"
 	prefRowHeight      = "ui.rowHeight"
+	prefShowFilters    = "ui.showFilters"
 	defaultRPCURL      = "http://10.0.0.2:9091/transmission/rpc"
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
@@ -121,16 +122,17 @@ type controller struct {
 	table       *widget.Table
 	tableHolder *fyne.Container // wraps c.table so it can be rebuilt on column change
 
-	// M9: sort controls and selection-action buttons, kept so header
-	// clicks and selection changes can keep them in sync.
-	sortSelect   *widget.Select
-	descCheck    *widget.Check
-	suppressSort bool
-	startBtn     *widget.Button
-	stopBtn      *widget.Button
-	verifyBtn    *widget.Button
-	removeBtn    *widget.Button
-	rowHeight    int // M9: ui.rowHeight, default 32
+	// Selection-action buttons.
+	startBtn       *widget.Button
+	stopBtn        *widget.Button
+	verifyBtn      *widget.Button
+	removeBtn      *widget.Button
+	rowHeight      int               // M9: ui.rowHeight, default 32
+	showFilters    bool              // M10: ui.showFilters, desktop default true, mobile false
+	quitting       bool              // M10: tray Quit set, so CloseIntercept does not re-hide
+	filtersHolder  *fyne.Container   // Max holder for the collapsible filters panel
+	filtersPanel   fyne.CanvasObject // VBox with filter row + search row
+	freeSpaceLabel *widget.Label     // M10: bottom status bar free-space label (desktop)
 
 	// M8: server profiles, timeout and path mappings.
 	profiles       []ServerProfile
@@ -171,8 +173,8 @@ type controller struct {
 	prioritySelect   *widget.Select
 	suppressPriority bool
 	peerTable        *widget.Table
-	fileTree         *widget.Tree
-	fileTreeHolder   *fyne.Container // wraps fileTree so it can be rebuilt on file load
+	fileTable        *widget.Table
+	fileTreeHolder   *fyne.Container // wraps fileTable so it can be rebuilt on file load
 	trackerTable     *widget.Table
 	detailPeers      []model.Peer
 	detailFiles      *model.TorrentFiles
@@ -257,6 +259,7 @@ func (c *controller) loadSettings() {
 	if !isAllowedRowHeight(c.rowHeight) {
 		c.rowHeight = 32
 	}
+	c.showFilters = p.BoolWithFallback(prefShowFilters, !c.isMobile)
 }
 
 // applyProfile reloads the RPC client for prof and requests a refresh.
@@ -328,6 +331,7 @@ func (c *controller) build() fyne.CanvasObject {
 		widget.NewSeparator(),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyRefreshNow), theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
+		widget.NewButton(i18n.T(i18n.KeyLabelFilters), c.toggleShowFilters),
 		widget.NewButton(i18n.T(i18n.KeyColumns), c.showColumnsDialog),
 		widget.NewButton(i18n.T(i18n.KeyAppearance), c.showAppearance),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyConnectionSettings), theme.SettingsIcon(), c.showSettings),
@@ -338,11 +342,7 @@ func (c *controller) build() fyne.CanvasObject {
 
 	c.table = c.buildTable()            // build first: SetSelected below fires callbacks that use c.table
 	detailsPane := c.buildDetailsPane() // before pollLoop: tables must exist for refreshPeersTrackers
-	c.tableHolder = container.NewMax(c.table)
-
-	c.sortSelect = widget.NewSelect(c.sortOptionsFor(), c.onSortSelected)
-	c.descCheck = widget.NewCheck(i18n.T(i18n.KeyLabelDescending), c.onSortDescChanged)
-	c.syncSortControls()
+	c.tableHolder = container.NewMax(makeTableWithOverlayForRowHeight(c, c.table))
 
 	c.filterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
 		c.store.SetFilter(filterForOption(s))
@@ -368,29 +368,53 @@ func (c *controller) build() fyne.CanvasObject {
 			c.table.Refresh()
 		}
 	}
-	// Search is on its own row (below the sort/filter row) so the HBox
+	// Search is on its own row (below the filter row) so the HBox
 	// cannot squeeze/truncate it; as a lone VBox child it expands to
-	// the full row width. No fixed Resize.
-	controls := container.NewVBox(
+	// the full row width. No fixed Resize. Sort dropdown removed in
+	// M9/M10: header click is the only sort control.
+	c.filtersPanel = container.NewVBox(
 		container.NewHBox(
-			widget.NewLabel(i18n.T(i18n.KeyLabelSort)+":"), c.sortSelect, c.descCheck,
 			widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.filterSelect,
 			widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.locationSelect,
 		),
 		search,
 	)
+	c.filtersHolder = container.NewMax()
+	if c.showFilters {
+		c.filtersHolder.Add(c.filtersPanel)
+	}
+
+	c.freeSpaceLabel = widget.NewLabel(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
+	statusBar := fyne.NewContainerWithLayout(fixedHeightLayout{height: 24},
+		container.NewHBox(c.freeSpaceLabel))
 
 	go c.pollLoop()
 	// Table must be the Border centre so it expands to fill the window;
 	// wrapping it in a VBox gave it only its minimum (single-row) height.
-	// The details pane is the fixed-height (~340px) bottom. The table is
-	// wrapped in a Max holder so rebuildTable can swap in a new table.
+	// The details pane is the fixed-height (~340px) bottom, with a
+	// ~24px free-space status bar below it. The table is wrapped in a
+	// Max holder so rebuildTable can swap in a new table.
 	// M9: the header is the Table's built-in sticky header row, so no
 	// separate header bar above the table.
 	return container.NewBorder(
-		container.NewVBox(toolbar, controls),
-		detailsPane, nil, nil,
+		container.NewVBox(toolbar, c.filtersHolder),
+		container.NewVBox(detailsPane, statusBar), nil, nil,
 		c.tableHolder)
+}
+
+// toggleShowFilters toggles the filters panel, persisting
+// ui.showFilters.
+func (c *controller) toggleShowFilters() {
+	c.showFilters = !c.showFilters
+	c.app.Preferences().SetBool(prefShowFilters, c.showFilters)
+	if c.filtersHolder == nil || c.filtersPanel == nil {
+		return
+	}
+	c.filtersHolder.RemoveAll()
+	if c.showFilters {
+		c.filtersHolder.Add(c.filtersPanel)
+	}
+	c.filtersHolder.Refresh()
 }
 
 // updateSelectionButtons enables/disables the selected-torrent toolbar
@@ -412,23 +436,28 @@ func (c *controller) buildTable() *widget.Table {
 	defs := columnDefsForVisible(c.visibleColumns)
 	table := widget.NewTable(
 		func() (int, int) { return c.store.ViewLen(), len(defs) },
-		func() fyne.CanvasObject { return newTruncatedLabel() },
+		func() fyne.CanvasObject { return newTorrentCell() },
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
-			label, ok := obj.(*widget.Label)
+			cell, ok := obj.(*torrentCell)
 			if !ok || id.Col < 0 || id.Col >= len(defs) {
 				return
 			}
 			t, ok := c.store.TorrentAt(id.Row)
 			if !ok {
-				label.SetText("")
+				cell.label.SetText("")
+				cell.bg.FillColor = rowBackgroundColor(id.Row)
 				return
 			}
-			label.SetText(defs[id.Col].cellText(t))
+			cell.label.SetText(defs[id.Col].cellText(t))
+			if c.hasSelection && id.Row == c.selectedRow {
+				cell.bg.FillColor = selectedRowColor()
+			} else {
+				cell.bg.FillColor = rowBackgroundColor(id.Row)
+			}
 		},
 	)
-	// M9: built-in sticky header row. Header cells are headerCell
-	// widgets (Tappable for sort, Draggable for resize, HResize cursor);
-	// they scroll with the table and use the column widths.
+	// M9/M10: built-in sticky header row. Header cells are headerCell
+	// containers: a sort button plus a 10px HResize grip for resizing.
 	table.ShowHeaderRow = true
 	table.ShowHeaderColumn = false
 	table.CreateHeader = func() fyne.CanvasObject { return newHeaderCell(c) }
@@ -465,6 +494,7 @@ func (c *controller) buildTable() *widget.Table {
 			c.selectedID = t.ID
 			c.hasSelection = true
 			c.updateSelectionButtons()
+			table.Refresh()
 			c.loadDetails(t.ID)
 		}
 	}
@@ -482,6 +512,7 @@ func (c *controller) buildTable() *widget.Table {
 			c.peerTable.Refresh()
 			c.refreshFileTree()
 			c.trackerTable.Refresh()
+			table.Refresh()
 		}
 	}
 	return table
@@ -765,6 +796,26 @@ func (c *controller) pollOnce() {
 			c.locationFetchFailed = false
 			c.store.UpdateDownloadDirs(full)
 		}
+		// Free space in the bottom status bar (desktop only):
+		// session-get download-dir, then free-space.
+		if c.freeSpaceLabel != nil {
+			if info, serr := client.SessionGet(); serr == nil && info.DownloadDir != "" {
+				if free, ferr := client.FreeSpace(info.DownloadDir); ferr == nil {
+					freeText := fmt.Sprintf("%s: %s", i18n.T(i18n.KeyLabelFreeSpace), formatBytes(free))
+					fyne.Do(func() {
+						c.freeSpaceLabel.SetText(freeText)
+					})
+				} else {
+					fyne.Do(func() {
+						c.freeSpaceLabel.SetText(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
+					})
+				}
+			} else {
+				fyne.Do(func() {
+					c.freeSpaceLabel.SetText(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
+				})
+			}
+		}
 	}
 	fyne.Do(func() {
 		for _, t := range completed {
@@ -913,65 +964,9 @@ func sortFieldLabel(field model.SortField) string {
 	}
 }
 
-// syncSortControls sets the sort dropdown and descending check from
-// the store, without firing their callbacks (suppressSort).
-func (c *controller) syncSortControls() {
-	if c.sortSelect == nil || c.descCheck == nil {
-		return
-	}
-	c.suppressSort = true
-	defer func() { c.suppressSort = false }()
-	opts := c.sortOptionsFor()
-	// If the current field is not among the visible sortable columns
-	// (e.g. a hidden column was the sort field), fall back to Name.
-	found := false
-	for _, o := range opts {
-		if o == sortFieldLabel(c.store.SortField()) {
-			found = true
-			break
-		}
-	}
-	if !found {
-		c.store.SetSort(model.SortByName, false)
-	}
-	c.sortSelect.SetOptions(opts)
-	c.sortSelect.SetSelected(sortFieldLabel(c.store.SortField()))
-	c.descCheck.SetChecked(c.store.SortDesc())
-}
-
-// refreshSortOptions rebuilds the sort dropdown for the current
-// visible columns and re-syncs it with the store.
-func (c *controller) refreshSortOptions() {
-	if c.sortSelect == nil {
-		return
-	}
-	c.syncSortControls()
-}
-
-func (c *controller) onSortSelected(s string) {
-	if c.suppressSort {
-		return
-	}
-	c.store.SetSort(sortFieldFor(s), false)
-	c.suppressSort = true
-	if c.descCheck != nil {
-		c.descCheck.SetChecked(false)
-	}
-	c.suppressSort = false
-	if c.table != nil {
-		c.table.Refresh()
-	}
-}
-
-func (c *controller) onSortDescChanged(checked bool) {
-	if c.suppressSort {
-		return
-	}
-	c.store.SetSort(c.store.SortField(), checked)
-	if c.table != nil {
-		c.table.Refresh()
-	}
-}
+// refreshSortOptions is kept for rebuildTable: sort is now header-only
+// (M9/M10), so there is nothing to re-sync; kept as a no-op for clarity.
+func (c *controller) refreshSortOptions() {}
 
 // filterOptions returns the status filter options with counts, in the
 // fixed order All/Active/Downloading/Completed/Stopped/Error/Waiting.

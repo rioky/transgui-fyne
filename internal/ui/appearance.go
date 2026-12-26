@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
@@ -34,8 +36,8 @@ func applyThemeVariant(a fyne.App, variant string) {
 	}
 }
 
-// Allowed main-table row heights (M9).
-var allowedRowHeights = []int{24, 32, 40, 48}
+// Allowed main-table row heights (M9, extended in M10 with 16 and 20).
+var allowedRowHeights = []int{16, 20, 24, 32, 40, 48}
 
 func isAllowedRowHeight(h int) bool {
 	for _, v := range allowedRowHeights {
@@ -47,16 +49,22 @@ func isAllowedRowHeight(h int) bool {
 }
 
 func rowHeightLabel(h int) string {
+	var desc string
 	switch h {
+	case 16:
+		desc = i18n.T(i18n.KeyRowHeightVeryCompact)
+	case 20:
+		desc = i18n.T(i18n.KeyRowHeightCompact)
 	case 24:
-		return i18n.T(i18n.KeyRowHeightCompact)
+		return "24 px"
 	case 40:
-		return i18n.T(i18n.KeyRowHeightLarge)
+		desc = i18n.T(i18n.KeyRowHeightLarge)
 	case 48:
-		return i18n.T(i18n.KeyRowHeightExtraLarge)
+		desc = i18n.T(i18n.KeyRowHeightExtraLarge)
 	default:
-		return i18n.T(i18n.KeyRowHeightNormal)
+		desc = i18n.T(i18n.KeyRowHeightNormal)
 	}
+	return fmt.Sprintf("%d px (%s)", h, desc)
 }
 
 func rowHeightOptions() []string {
@@ -94,9 +102,18 @@ func (c *controller) showAppearance() {
 		c.rowHeight = 32
 	}
 	rowHeightSelect.SetSelected(rowHeightLabel(c.rowHeight))
+	columnsBtn := widget.NewButton(i18n.T(i18n.KeyColumns), func() {
+		if !c.isMobile {
+			c.showColumnsDialog()
+		}
+	})
+	if c.isMobile {
+		columnsBtn.Disable()
+	}
 	form := []*widget.FormItem{
 		widget.NewFormItem(i18n.T(i18n.KeyLabelTheme), themeSelect),
 		widget.NewFormItem(i18n.T(i18n.KeyLabelRowHeight), rowHeightSelect),
+		widget.NewFormItem(i18n.T(i18n.KeyColumns), columnsBtn),
 	}
 	d := dialog.NewForm(i18n.T(i18n.KeyDialogAppearance), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel), form, func(ok bool) {
 		if !ok {

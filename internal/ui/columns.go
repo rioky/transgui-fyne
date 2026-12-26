@@ -17,6 +17,7 @@ import (
 
 // Column IDs for the desktop table. Name is always visible.
 const (
+	colIDIcon         = "icon"
 	colIDName         = "name"
 	colIDStatus       = "status"
 	colIDProgress     = "progress"
@@ -44,7 +45,7 @@ const (
 // preference has been saved (M7: the extra columns are hidden by
 // default and only appear when enabled in the Columns dialog).
 var defaultVisibleColumns = []string{
-	colIDName, colIDStatus, colIDProgress, colIDDown, colIDUp,
+	colIDIcon, colIDName, colIDStatus, colIDProgress, colIDDown, colIDUp,
 	colIDETA, colIDSize, colIDSeedsPeers,
 }
 
@@ -64,6 +65,9 @@ type columnDef struct {
 func (d columnDef) Title() string { return i18n.T(d.TitleKey) }
 
 var allColumns = []columnDef{
+	{ID: colIDIcon, TitleKey: i18n.KeyColIcon, Width: 32, cellText: func(t model.Torrent) string {
+		return statusIcon(t)
+	}},
 	{ID: colIDName, TitleKey: i18n.KeyColName, Width: 320, cellText: func(t model.Torrent) string {
 		return truncate(t.Name, 80)
 	}},
@@ -176,6 +180,7 @@ func parseVisibleColumns(s string) []string {
 		}
 	}
 	set[colIDName] = true
+	set[colIDIcon] = true
 	ids := make([]string, 0, len(allColumns))
 	for _, def := range allColumns {
 		if set[def.ID] {
@@ -196,6 +201,7 @@ func encodeVisibleColumns(ids []string) string {
 		}
 	}
 	set[colIDName] = true
+	set[colIDIcon] = true
 	out := make([]string, 0, len(allColumns))
 	for _, def := range allColumns {
 		if set[def.ID] {
@@ -213,6 +219,7 @@ func columnDefsForVisible(ids []string) []columnDef {
 		set[id] = true
 	}
 	set[colIDName] = true
+	set[colIDIcon] = true
 	out := make([]columnDef, 0, len(allColumns))
 	for _, def := range allColumns {
 		if set[def.ID] {
@@ -220,6 +227,35 @@ func columnDefsForVisible(ids []string) []columnDef {
 		}
 	}
 	return out
+}
+
+// statusIcon returns the first-column status symbol for a torrent.
+func statusIcon(t model.Torrent) string {
+	if t.IsError() {
+		return "✗"
+	}
+	switch t.Status {
+	case model.StatusDownloading:
+		if t.Progress() >= 1.0 {
+			return "✓"
+		}
+		return "↓"
+	case model.StatusSeeding:
+		if t.Progress() >= 1.0 {
+			return "✓"
+		}
+		return "↑"
+	case model.StatusSeedingWait:
+		if t.Progress() >= 1.0 {
+			return "✓"
+		}
+		return "…"
+	case model.StatusStopped:
+		return "⏸"
+	default:
+		// CheckWait, Checking, DownloadWait, SeedingWait (non-100%)
+		return "…"
+	}
 }
 
 const (
@@ -307,7 +343,7 @@ func (c *controller) showColumnsDialog() {
 		checked := slices.Contains(c.visibleColumns, def.ID)
 		ch := widget.NewCheck(def.Title(), nil)
 		ch.SetChecked(checked)
-		if def.ID == colIDName {
+		if def.ID == colIDName || def.ID == colIDIcon {
 			ch.Disable()
 		}
 		checks[i] = ch
@@ -330,7 +366,7 @@ func (c *controller) showColumnsDialog() {
 			c.rebuildTable()
 			c.requestRefresh()
 		}, c.window)
-	// The dialog lists all 21 columns, so it needs more room than the
+	// The dialog lists all 22 columns, so it needs more room than the
 	// generic form-dialog size, and is scrollable so it is not cut off.
 	if !c.isMobile {
 		d.Resize(fyne.NewSize(560, 640))
@@ -350,9 +386,8 @@ func (c *controller) rebuildTable() {
 	newTable := c.buildTable()
 	c.table = newTable
 	c.tableHolder.RemoveAll()
-	c.tableHolder.Add(newTable)
+	c.tableHolder.Add(makeTableWithOverlayForRowHeight(c, newTable))
 	c.tableHolder.Refresh()
-	// M9: sort dropdown options follow visible columns.
 	c.refreshSortOptions()
 	if c.hasSelection {
 		for row, t := range c.store.View() {

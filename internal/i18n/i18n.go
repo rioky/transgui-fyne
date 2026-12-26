@@ -104,63 +104,68 @@ const (
 	KeyLabelFilesToggleButton      = "label.files_toggle_button"
 	KeyLabelAboutText              = "label.about_text"
 
-	KeyColName               = "col.name"
-	KeyColStatus             = "col.status"
-	KeyColProgress           = "col.progress"
-	KeyColDown               = "col.down"
-	KeyColUp                 = "col.up"
-	KeyColETA                = "col.eta"
-	KeyColSize               = "col.size"
-	KeyColSeedsPeers         = "col.seeds_peers"
-	KeyColAdded              = "col.added"
-	KeyColDone               = "col.done"
-	KeyColLastActivity       = "col.last_activity"
-	KeyColRatio              = "col.ratio"
-	KeyColDownloaded         = "col.downloaded"
-	KeyColUploaded           = "col.uploaded"
-	KeyColQueue              = "col.queue"
-	KeyColPriority           = "col.priority"
-	KeyColPrivate            = "col.private"
-	KeyColLabels             = "col.labels"
-	KeyColDownloadDir        = "col.download_dir"
-	KeyColPeers              = "col.peers"
-	KeyColError              = "col.error"
-	KeyLabelColumnWidthsHint = "label.column_widths_hint"
+	KeyColName                   = "col.name"
+	KeyColStatus                 = "col.status"
+	KeyColProgress               = "col.progress"
+	KeyColDown                   = "col.down"
+	KeyColUp                     = "col.up"
+	KeyColETA                    = "col.eta"
+	KeyColSize                   = "col.size"
+	KeyColSeedsPeers             = "col.seeds_peers"
+	KeyColAdded                  = "col.added"
+	KeyColDone                   = "col.done"
+	KeyColLastActivity           = "col.last_activity"
+	KeyColRatio                  = "col.ratio"
+	KeyColDownloaded             = "col.downloaded"
+	KeyColUploaded               = "col.uploaded"
+	KeyColQueue                  = "col.queue"
+	KeyColPriority               = "col.priority"
+	KeyColPrivate                = "col.private"
+	KeyColLabels                 = "col.labels"
+	KeyColDownloadDir            = "col.download_dir"
+	KeyColPeers                  = "col.peers"
+	KeyColError                  = "col.error"
+	KeyLabelColumnWidthsHint     = "label.column_widths_hint"
 	KeyLabelColumnVisibilityHint = "label.column_visibility_hint"
-	KeyServerSettings = "server_settings"
-	KeyPathMappings = "path_mappings"
-	KeyDialogServerSettings = "dialog.server_settings"
-	KeyDialogPathMappings = "dialog.path_mappings"
-	KeyLabelProfile = "label.profile"
-	KeyLabelProfileName = "label.profile_name"
-	KeyLabelHost = "label.host"
-	KeyLabelPort = "label.port"
-	KeyLabelScheme = "label.scheme"
-	KeyLabelConnectionTimeout = "label.connection_timeout"
-	KeyLabelAddProfile = "label.add_profile"
-	KeyLabelEditProfile = "label.edit_profile"
-	KeyLabelDeleteProfile = "label.delete_profile"
-	KeyLabelDownloadDir = "label.download_dir"
-	KeyLabelFreeSpace = "label.free_space"
-	KeyLabelServerVersion = "label.server_version"
-	KeyLabelRPCVersion = "label.rpc_version"
-	KeyLabelSetDownloadDir = "label.set_download_dir"
-	KeyLabelOpenFolder = "label.open_folder"
-	KeyLabelOpenFile = "label.open_file"
-	KeyLabelNoPathMapping = "label.no_path_mapping"
-	KeyLabelPathMappingRemote = "label.path_mapping_remote"
-	KeyLabelPathMappingLocal = "label.path_mapping_local"
-	KeyLabelAddMapping = "label.add_mapping"
-	KeyLabelRemoveMapping = "label.remove_mapping"
-	KeyLabelClose = "label.close"
-	KeyLabelRowHeight = "label.row_height"
-	KeyRowHeightCompact = "row_height.compact"
-	KeyRowHeightNormal = "row_height.normal"
-	KeyRowHeightLarge = "row_height.large"
-	KeyRowHeightExtraLarge = "row_height.extra_large"
-	KeyLabelSeedRatioLimit = "label.seed_ratio_limit"
-	KeyLabelSeedRatioLimited = "label.seed_ratio_limited"
-	KeyLabelSetSeedRatio = "label.set_seed_ratio"
+	KeyServerSettings            = "server_settings"
+	KeyPathMappings              = "path_mappings"
+	KeyDialogServerSettings      = "dialog.server_settings"
+	KeyDialogPathMappings        = "dialog.path_mappings"
+	KeyLabelProfile              = "label.profile"
+	KeyLabelProfileName          = "label.profile_name"
+	KeyLabelHost                 = "label.host"
+	KeyLabelPort                 = "label.port"
+	KeyLabelScheme               = "label.scheme"
+	KeyLabelConnectionTimeout    = "label.connection_timeout"
+	KeyLabelAddProfile           = "label.add_profile"
+	KeyLabelEditProfile          = "label.edit_profile"
+	KeyLabelDeleteProfile        = "label.delete_profile"
+	KeyLabelDownloadDir          = "label.download_dir"
+	KeyLabelFreeSpace            = "label.free_space"
+	KeyLabelServerVersion        = "label.server_version"
+	KeyLabelRPCVersion           = "label.rpc_version"
+	KeyLabelSetDownloadDir       = "label.set_download_dir"
+	KeyLabelOpenFolder           = "label.open_folder"
+	KeyLabelOpenFile             = "label.open_file"
+	KeyLabelNoPathMapping        = "label.no_path_mapping"
+	KeyLabelPathMappingRemote    = "label.path_mapping_remote"
+	KeyLabelPathMappingLocal     = "label.path_mapping_local"
+	KeyLabelAddMapping           = "label.add_mapping"
+	KeyLabelRemoveMapping        = "label.remove_mapping"
+	KeyLabelClose                = "label.close"
+	KeyLabelRowHeight            = "label.row_height"
+	KeyRowHeightVeryCompact      = "row_height.very_compact"
+	KeyRowHeightCompact          = "row_height.compact"
+	KeyRowHeightNormal           = "row_height.normal"
+	KeyRowHeightLarge            = "row_height.large"
+	KeyRowHeightExtraLarge       = "row_height.extra_large"
+	KeyLabelFilters              = "label.filters"
+	KeyColIcon                   = "col.icon"
+	KeyFileName                  = "file.name"
+	KeyLabelFreeSpaceUnavailable = "label.free_space_unavailable"
+	KeyLabelSeedRatioLimit       = "label.seed_ratio_limit"
+	KeyLabelSeedRatioLimited     = "label.seed_ratio_limited"
+	KeyLabelSetSeedRatio         = "label.set_seed_ratio"
 
 	KeySortName      = "sort.name"
 	KeySortID        = "sort.id"
@@ -301,41 +306,46 @@ var translations = map[string]map[string]string{
 		KeyColPeers:                    "Peers",
 		KeyColError:                    "Error",
 		KeyLabelColumnWidthsHint:       "Column widths are in pixels (60–600).",
-		KeyLabelColumnVisibilityHint:    "Toggle visible columns. Resize columns by dragging the header grip; click a header to sort.",
+		KeyLabelColumnVisibilityHint:   "Toggle visible columns. Resize columns by dragging the header grip; click a header to sort.",
 		KeyServerSettings:              "Server settings…",
-		KeyPathMappings:               "Path mappings…",
-		KeyDialogServerSettings:       "Server settings",
+		KeyPathMappings:                "Path mappings…",
+		KeyDialogServerSettings:        "Server settings",
 		KeyDialogPathMappings:          "Path mappings",
-		KeyLabelProfile:                 "Profile",
-		KeyLabelProfileName:             "Profile name",
-		KeyLabelHost:                    "Host",
-		KeyLabelPort:                    "Port",
-		KeyLabelScheme:                  "Scheme",
+		KeyLabelProfile:                "Profile",
+		KeyLabelProfileName:            "Profile name",
+		KeyLabelHost:                   "Host",
+		KeyLabelPort:                   "Port",
+		KeyLabelScheme:                 "Scheme",
 		KeyLabelConnectionTimeout:      "Connection timeout (seconds)",
 		KeyLabelAddProfile:             "Add",
 		KeyLabelEditProfile:            "Edit",
 		KeyLabelDeleteProfile:          "Delete",
-		KeyLabelDownloadDir:             "Download dir",
-		KeyLabelFreeSpace:               "Free space",
-		KeyLabelServerVersion:           "Server version",
-		KeyLabelRPCVersion:              "RPC version",
-		KeyLabelSetDownloadDir:          "Set download-dir",
-		KeyLabelOpenFolder:              "Open folder",
-		KeyLabelOpenFile:                "Open file",
-		KeyLabelNoPathMapping:           "No path mapping for %s",
-		KeyLabelPathMappingRemote:       "Remote",
-		KeyLabelPathMappingLocal:        "Local",
-		KeyLabelAddMapping:              "Add mapping",
-		KeyLabelRemoveMapping:            "Remove",
-		KeyLabelClose:                   "Close",
-		KeyLabelRowHeight:               "Row height",
-		KeyRowHeightCompact:             "Compact (24)",
-		KeyRowHeightNormal:              "Normal (32)",
-		KeyRowHeightLarge:              "Large (40)",
-		KeyRowHeightExtraLarge:          "Extra large (48)",
-		KeyLabelSeedRatioLimit:          "Seed ratio limit",
-		KeyLabelSeedRatioLimited:         "Seed ratio limited",
-		KeyLabelSetSeedRatio:             "Set seed ratio",
+		KeyLabelDownloadDir:            "Download dir",
+		KeyLabelFreeSpace:              "Free space",
+		KeyLabelServerVersion:          "Server version",
+		KeyLabelRPCVersion:             "RPC version",
+		KeyLabelSetDownloadDir:         "Set download-dir",
+		KeyLabelOpenFolder:             "Open folder",
+		KeyLabelOpenFile:               "Open file",
+		KeyLabelNoPathMapping:          "No path mapping for %s",
+		KeyLabelPathMappingRemote:      "Remote",
+		KeyLabelPathMappingLocal:       "Local",
+		KeyLabelAddMapping:             "Add mapping",
+		KeyLabelRemoveMapping:          "Remove",
+		KeyLabelClose:                  "Close",
+		KeyLabelRowHeight:              "Row height",
+		KeyRowHeightVeryCompact:        "very compact",
+		KeyRowHeightCompact:            "compact",
+		KeyRowHeightNormal:             "normal",
+		KeyRowHeightLarge:              "large",
+		KeyRowHeightExtraLarge:         "extra large",
+		KeyLabelFilters:                "Filters",
+		KeyColIcon:                     "Status",
+		KeyFileName:                    "Name",
+		KeyLabelFreeSpaceUnavailable:   "Free space: unavailable",
+		KeyLabelSeedRatioLimit:         "Seed ratio limit",
+		KeyLabelSeedRatioLimited:       "Seed ratio limited",
+		KeyLabelSetSeedRatio:           "Set seed ratio",
 		KeySortName:                    "Name",
 		KeySortID:                      "ID",
 		KeySortStatus:                  "Status",
@@ -469,41 +479,46 @@ var translations = map[string]map[string]string{
 		KeyColPeers:                    "Пиры",
 		KeyColError:                    "Ошибка",
 		KeyLabelColumnWidthsHint:       "Ширина колонок в пикселях (60–600).",
-		KeyLabelColumnVisibilityHint:    "Отметьте видимые колонки. Изменяйте ширину перетаскиванием заголовка; клик по заголовку сортирует.",
+		KeyLabelColumnVisibilityHint:   "Отметьте видимые колонки. Изменяйте ширину перетаскиванием заголовка; клик по заголовку сортирует.",
 		KeyServerSettings:              "Настройки сервера…",
-		KeyPathMappings:               "Маппинг путей…",
-		KeyDialogServerSettings:       "Настройки сервера",
+		KeyPathMappings:                "Маппинг путей…",
+		KeyDialogServerSettings:        "Настройки сервера",
 		KeyDialogPathMappings:          "Маппинг путей",
-		KeyLabelProfile:                 "Профиль",
-		KeyLabelProfileName:             "Имя профиля",
-		KeyLabelHost:                    "Хост",
-		KeyLabelPort:                    "Порт",
-		KeyLabelScheme:                  "Схема",
+		KeyLabelProfile:                "Профиль",
+		KeyLabelProfileName:            "Имя профиля",
+		KeyLabelHost:                   "Хост",
+		KeyLabelPort:                   "Порт",
+		KeyLabelScheme:                 "Схема",
 		KeyLabelConnectionTimeout:      "Таймаут соединения (секунды)",
 		KeyLabelAddProfile:             "Добавить",
 		KeyLabelEditProfile:            "Изменить",
 		KeyLabelDeleteProfile:          "Удалить",
-		KeyLabelDownloadDir:             "Директория загрузки",
-		KeyLabelFreeSpace:               "Свободное место",
-		KeyLabelServerVersion:           "Версия сервера",
-		KeyLabelRPCVersion:              "Версия RPC",
-		KeyLabelSetDownloadDir:          "Установить download-dir",
-		KeyLabelOpenFolder:              "Открыть папку",
-		KeyLabelOpenFile:                "Открыть файл",
-		KeyLabelNoPathMapping:           "Нет маппинга пути для %s",
-		KeyLabelPathMappingRemote:       "Удалённый",
-		KeyLabelPathMappingLocal:        "Локальный",
-		KeyLabelAddMapping:              "Добавить маппинг",
-		KeyLabelRemoveMapping:            "Удалить",
-		KeyLabelClose:                   "Закрыть",
-		KeyLabelRowHeight:               "Высота строки",
-		KeyRowHeightCompact:             "Компактная (24)",
-		KeyRowHeightNormal:              "Обычная (32)",
-		KeyRowHeightLarge:               "Большая (40)",
-		KeyRowHeightExtraLarge:           "Очень большая (48)",
-		KeyLabelSeedRatioLimit:          "Лимит коэффициента раздачи",
-		KeyLabelSeedRatioLimited:        "Ограничивать коэффициент раздачи",
-		KeyLabelSetSeedRatio:            "Установить коэффициент",
+		KeyLabelDownloadDir:            "Директория загрузки",
+		KeyLabelFreeSpace:              "Свободное место",
+		KeyLabelServerVersion:          "Версия сервера",
+		KeyLabelRPCVersion:             "Версия RPC",
+		KeyLabelSetDownloadDir:         "Установить download-dir",
+		KeyLabelOpenFolder:             "Открыть папку",
+		KeyLabelOpenFile:               "Открыть файл",
+		KeyLabelNoPathMapping:          "Нет маппинга пути для %s",
+		KeyLabelPathMappingRemote:      "Удалённый",
+		KeyLabelPathMappingLocal:       "Локальный",
+		KeyLabelAddMapping:             "Добавить маппинг",
+		KeyLabelRemoveMapping:          "Удалить",
+		KeyLabelClose:                  "Закрыть",
+		KeyLabelRowHeight:              "Высота строки",
+		KeyRowHeightVeryCompact:        "очень компактная",
+		KeyRowHeightCompact:            "компактная",
+		KeyRowHeightNormal:             "обычная",
+		KeyRowHeightLarge:              "большая",
+		KeyRowHeightExtraLarge:         "очень большая",
+		KeyLabelFilters:                "Фильтры",
+		KeyColIcon:                     "Статус",
+		KeyFileName:                    "Имя",
+		KeyLabelFreeSpaceUnavailable:   "Свободное место: недоступно",
+		KeyLabelSeedRatioLimit:         "Лимит коэффициента раздачи",
+		KeyLabelSeedRatioLimited:       "Ограничивать коэффициент раздачи",
+		KeyLabelSetSeedRatio:           "Установить коэффициент",
 		KeySortName:                    "Имя",
 		KeySortID:                      "ID",
 		KeySortStatus:                  "Статус",

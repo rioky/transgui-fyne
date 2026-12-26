@@ -59,6 +59,7 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	toolbar := container.NewHBox(
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyRefreshNow), theme.ViewRefreshIcon(), func() { c.requestRefresh() }),
+		widget.NewButton(i18n.T(i18n.KeyLabelFilters), c.toggleShowFilters),
 		widget.NewButton(i18n.T(i18n.KeyAppearance), c.showAppearance),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeySettings), theme.SettingsIcon(), c.showSettings),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyAbout), theme.InfoIcon(), c.showAbout),
@@ -137,15 +138,20 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	// Search is a lone VBox child (its own row, no fixed Resize), so
 	// it expands to full width and is not squeezed by the filter/
 	// location HBoxes above it.
-	controls := container.NewVBox(
+	c.filtersPanel = container.NewVBox(
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.mobileFilterSelect),
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.mobileLocationSelect),
 		search,
 	)
-	// Border layout: toolbar + filter/search on top, status below,
-	// card list as the expanding centre.
+	c.filtersHolder = container.NewMax()
+	if c.showFilters {
+		c.filtersHolder.Add(c.filtersPanel)
+	}
+	// Border layout: toolbar + collapsible filters on top, status
+	// below, card list as the expanding centre. Mobile default is
+	// hidden (ui.showFilters default false on mobile).
 	content := container.NewBorder(
-		container.NewVBox(toolbar, controls),
+		container.NewVBox(toolbar, c.filtersHolder),
 		c.statusLabel, nil, nil, c.mobileList)
 	c.mobileRoot = content
 	go c.pollLoop()
@@ -208,7 +214,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 						files = detailFiles.Files
 					}
 					fileTreeHolder.RemoveAll()
-					fileTreeHolder.Add(buildFileTree(files, nil))
+					fileTreeHolder.Add(buildFileTable(files, false, nil))
 					fileTreeHolder.Refresh()
 				}
 				if trackerTable != nil {
@@ -254,7 +260,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	peerTable.SetColumnWidth(2, 160)
 	peerTable.SetRowHeight(-1, 36)
 
-	fileTreeHolder = container.NewMax(buildFileTree(nil, nil))
+	fileTreeHolder = container.NewMax(buildFileTable(nil, false, nil))
 
 	trackerTable = widget.NewTable(
 		func() (int, int) { return len(detailTrackers), len(trackerHeaders()) },

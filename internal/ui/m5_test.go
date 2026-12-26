@@ -16,23 +16,23 @@ func TestParseVisibleColumnsDefaultAll(t *testing.T) {
 	if len(got) != len(defaultVisibleColumns) {
 		t.Fatalf("empty pref: got %v, want default %v", got, defaultVisibleColumns)
 	}
-	if got[0] != colIDName {
-		t.Fatalf("first column = %q, want name", got[0])
+	if got[0] != colIDIcon {
+		t.Fatalf("first column = %q, want icon", got[0])
 	}
 	for _, id := range got {
 		if !isDefaultVisibleColumn(id) {
 			t.Fatalf("non-default column %q in default set %v", id, got)
 		}
 	}
-	if len(allColumns) != 21 {
-		t.Fatalf("allColumns = %d, want 21 (8 original + 13 M7)", len(allColumns))
+	if len(allColumns) != 22 {
+		t.Fatalf("allColumns = %d, want 22 (8 original + 13 M7 + icon)", len(allColumns))
 	}
 }
 
 func TestParseVisibleColumnsSubset(t *testing.T) {
 	got := parseVisibleColumns("size,name,unknown,down,down")
-	// Canonical order, deduplicated, unknown dropped, name forced.
-	want := []string{colIDName, colIDDown, colIDSize}
+	// Canonical order, deduplicated, unknown dropped, name/icon forced.
+	want := []string{colIDIcon, colIDName, colIDDown, colIDSize}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -43,32 +43,32 @@ func TestParseVisibleColumnsSubset(t *testing.T) {
 	}
 	// Name forced even when omitted.
 	got = parseVisibleColumns("status")
-	if len(got) != 2 || got[0] != colIDName || got[1] != colIDStatus {
+	if len(got) != 3 || got[0] != colIDIcon || got[1] != colIDName || got[2] != colIDStatus {
 		t.Fatalf("name-only omitted: got %v", got)
 	}
 }
 
 func TestEncodeVisibleColumns(t *testing.T) {
-	if got := encodeVisibleColumns([]string{colIDSize, colIDName}); got != "name,size" {
-		t.Fatalf("encode = %q, want name,size", got)
+	if got := encodeVisibleColumns([]string{colIDSize, colIDName}); got != "icon,name,size" {
+		t.Fatalf("encode = %q, want icon,name,size", got)
 	}
-	if got := encodeVisibleColumns([]string{}); got != "name" {
-		t.Fatalf("encode empty = %q, want name only", got)
+	if got := encodeVisibleColumns([]string{}); got != "icon,name" {
+		t.Fatalf("encode empty = %q, want icon,name", got)
 	}
 	// Round-trip.
 	enc := encodeVisibleColumns([]string{colIDETA, colIDStatus})
-	if got := parseVisibleColumns(enc); len(got) != 3 || got[0] != colIDName || got[1] != colIDStatus || got[2] != colIDETA {
+	if got := parseVisibleColumns(enc); len(got) != 4 || got[0] != colIDIcon || got[1] != colIDName || got[2] != colIDStatus || got[3] != colIDETA {
 		t.Fatalf("round-trip parse(%q) = %v", enc, got)
 	}
 }
 
 func TestColumnDefsForVisible(t *testing.T) {
 	defs := columnDefsForVisible([]string{colIDSize})
-	if len(defs) != 2 || defs[0].ID != colIDName || defs[1].ID != colIDSize {
-		t.Fatalf("defs = %v, want name+size", defs)
+	if len(defs) != 3 || defs[0].ID != colIDIcon || defs[1].ID != colIDName || defs[2].ID != colIDSize {
+		t.Fatalf("defs = %v, want icon+name+size", defs)
 	}
-	if defs[1].Title() != "Size" {
-		t.Fatalf("size title = %q", defs[1].Title())
+	if defs[2].Title() != "Size" {
+		t.Fatalf("size title = %q", defs[2].Title())
 	}
 	// All defs have a cellText function that does not panic on a zero torrent.
 	for _, def := range allColumns {
