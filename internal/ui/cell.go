@@ -143,12 +143,35 @@ func truncateToWidth(text string, maxWidth float32) string {
 	return string(runes[:lo]) + "…"
 }
 
+// isDarkColor reports whether c's luminance (0.299R+0.587G+0.114B
+// on 8-bit components) is below the midpoint.
+func isDarkColor(c color.Color) bool {
+	r, g, b, _ := c.RGBA()
+	lum := 0.299*float64(r>>8) + 0.587*float64(g>>8) + 0.114*float64(b>>8)
+	return lum < 128
+}
+
+// lightenColor mixes c toward white by amount (0..1), preserving alpha.
+func lightenColor(c color.Color, amount float64) color.RGBA {
+	r, g, b, a := c.RGBA()
+	mix := func(v uint32) uint8 {
+		return uint64ToUint8(float64(v>>8)*(1-amount) + 255*amount)
+	}
+	return color.RGBA{R: mix(r), G: mix(g), B: mix(b), A: uint8(a >> 8)}
+}
+
 // rowBackgroundColor returns the background for a data row: theme
-// background for odd rows, darkened by ~8% for even rows. Selected
-// rows use the theme selection colour instead (handled by caller).
+// background for odd rows, contrast-adjusted for even rows. On a
+// dark theme even rows are lightened by 14% toward white (darkening
+// 8% is too subtle on dark backgrounds); on a light theme even rows
+// are darkened by ~8%. Selected rows use the theme selection colour
+// instead (handled by caller).
 func rowBackgroundColor(row int) color.Color {
 	base := theme.BackgroundColor()
 	if row%2 == 0 {
+		if isDarkColor(base) {
+			return lightenColor(base, 0.14)
+		}
 		return darkenColor(base, 0.92)
 	}
 	return base

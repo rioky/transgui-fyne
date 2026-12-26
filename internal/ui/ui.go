@@ -183,11 +183,11 @@ type controller struct {
 	// is the set of selected view rows (Ctrl toggles, Shift selects a
 	// range from anchorRow); selectedRow/selectedID remain the primary
 	// (most recently clicked) row for details / context menu.
-	selectedID      int64
-	selectedRow     int
-	hasSelection    bool
-	selectedRows    map[int]bool
-	anchorRow       int
+	selectedID       int64
+	selectedRow      int
+	hasSelection     bool
+	selectedRows     map[int]bool
+	anchorRow        int
 	pendingModifiers fyne.KeyModifier
 
 	// M3 details pane (see details.go).
@@ -209,17 +209,17 @@ type controller struct {
 
 func newController(a fyne.App, w fyne.Window) *controller {
 	c := &controller{
-		app:            a,
-		window:         w,
-		store:          model.NewStore(),
-		trigger:        make(chan struct{}, 1),
-		stop:           make(chan struct{}),
-		resume:         make(chan struct{}, 1),
-		isMobile:       isMobileDevice(),
-		mobileCards:    make(map[fyne.CanvasObject]*mobileCard),
-		selectedRows:   make(map[int]bool),
-		anchorRow:      -1,
-		selectedRow:    -1,
+		app:          a,
+		window:       w,
+		store:        model.NewStore(),
+		trigger:      make(chan struct{}, 1),
+		stop:         make(chan struct{}),
+		resume:       make(chan struct{}, 1),
+		isMobile:     isMobileDevice(),
+		mobileCards:  make(map[fyne.CanvasObject]*mobileCard),
+		selectedRows: make(map[int]bool),
+		anchorRow:    -1,
+		selectedRow:  -1,
 	}
 	c.loadSettings()
 	return c
@@ -472,6 +472,7 @@ func (c *controller) buildTable() *widget.Table {
 				cell.text.Text = ""
 				cell.text.Refresh()
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
+				cell.bg.Refresh()
 				return
 			}
 			cell.text.Text = truncateToWidth(defs[id.Col].cellText(t), c.columnWidthFor(defs[id.Col])-8)
@@ -481,6 +482,7 @@ func (c *controller) buildTable() *widget.Table {
 			} else {
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 			}
+			cell.bg.Refresh()
 		},
 	)
 	// M9/M10: built-in sticky header row. Header cells are headerCell

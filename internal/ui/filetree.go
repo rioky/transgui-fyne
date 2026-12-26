@@ -288,6 +288,11 @@ func buildFileTable(files []model.FileInfo, interactive bool, onSelect func(path
 			node.Expanded = !node.Expanded
 			visible = visibleFileNodes(roots)
 			table.Refresh()
+			// Clear the Table's selection so a repeat click on
+			// the same directory row fires OnSelected again
+			// (Table.Select early-returns when the cell is
+			// already selected). Files keep their highlight.
+			table.UnselectAll()
 		}
 		if onSelect != nil {
 			onSelect(node.Path)

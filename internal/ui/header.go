@@ -97,6 +97,16 @@ func newHeaderCell(ctrl *controller) *headerCell {
 func (h *headerCell) setHeader(colID string, colIndex int, text string, sortable bool) {
 	h.suppressNextTap = false
 	h.sortButton.set(colID, colIndex, text, sortable)
+	if h.grip.colID != colID || h.grip.colIndex != colIndex {
+		// Pooled header recycled for a different column: drop any
+		// transient drag state left over from the previous column
+		// so a stale in-progress drag does not bleed across.
+		h.grip.dragging = false
+		h.grip.mouseDragging = false
+		h.grip.totalDelta = 0
+		h.grip.dragAbs = 0
+		h.grip.mouseStartAbs = 0
+	}
 	h.grip.colID = colID
 	h.grip.colIndex = colIndex
 	h.grip.Refresh()
@@ -324,9 +334,24 @@ type headerGrip struct {
 	dragAbs    float32
 	// Mouseable drag state.
 	mouseDragging   bool
-	mouseStartX     float32
+	mouseStartAbs   float32
 	mouseStartWidth int
 	mouseLastWidth  int
+}
+
+// gripAbsX returns the absolute X for a grip mouse event, falling
+// back to the grip-relative Position.X when AbsolutePosition is
+// unset (zero). Absolute X is stable while the grip moves as the
+// column resizes; relative X shrinks/grows with the grip, so using
+// it against a stale start would drift the width on every move.
+func gripAbsX(e *desktop.MouseEvent) float32 {
+	if e == nil {
+		return 0
+	}
+	if e.AbsolutePosition.X != 0 {
+		return e.AbsolutePosition.X
+	}
+	return e.Position.X
 }
 
 var (
@@ -341,7 +366,7 @@ func (g *headerGrip) MouseDown(e *desktop.MouseEvent) {
 		return
 	}
 	g.mouseDragging = true
-	g.mouseStartX = e.Position.X
+	g.mouseStartAbs = gripAbsX(e)
 	g.mouseStartWidth = g.ctrl.columnWidthForID(g.colID)
 	g.mouseLastWidth = g.mouseStartWidth
 }
@@ -355,12 +380,12 @@ func (g *headerGrip) MouseUp(e *desktop.MouseEvent) {
 		// No Draggable drag started: persist from the Mouseable
 		// position. If a Draggable drag did start, DragEnd
 		// persists instead.
-		newWidth := clampColumnWidth(g.mouseStartWidth + int(e.Position.X-g.mouseStartX))
+		newWidth := clampColumnWidth(g.mouseStartWidth + int(gripAbsX(e)-g.mouseStartAbs))
 		if newWidth != g.mouseLastWidth {
 			g.ctrl.onColumnDragged(g.colID, g.colIndex, newWidth)
 		}
 		g.ctrl.onColumnDragEnd(g.colID, newWidth)
-		if int(e.Position.X-g.mouseStartX) > 4 || int(e.Position.X-g.mouseStartX) < -4 {
+		if int(gripAbsX(e)-g.mouseStartAbs) > 4 || int(gripAbsX(e)-g.mouseStartAbs) < -4 {
 			if g.parent != nil {
 				g.parent.suppressNextTap = true
 			}
@@ -376,7 +401,7 @@ func (g *headerGrip) MouseMoved(e *desktop.MouseEvent) {
 	if !g.mouseDragging || g.ctrl == nil {
 		return
 	}
-	newWidth := clampColumnWidth(g.mouseStartWidth + int(e.Position.X-g.mouseStartX))
+	newWidth := clampColumnWidth(g.mouseStartWidth + int(gripAbsX(e)-g.mouseStartAbs))
 	g.mouseLastWidth = newWidth
 	g.ctrl.onColumnDragged(g.colID, g.colIndex, newWidth)
 }
@@ -487,6 +512,13 @@ func (c *controller) onHeaderClick(colID string) {
 		c.store.SetSort(field, !c.store.SortDesc())
 	} else {
 		c.store.SetSort(field, false)
+	}
+	// Clear the Table's own selection first: UnselectAll fires
+	// OnUnselected (deleting the row and clearing details) and
+	// resets selectedCell, so clicking the same row index after
+	// the re-sort is not a Table.Select early-return no-op.
+	if c.table != nil {
+		c.table.UnselectAll()
 	}
 	c.clearMultiSelection()
 	if c.table != nil {

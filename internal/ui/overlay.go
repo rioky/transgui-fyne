@@ -119,20 +119,54 @@ func snapTableTapY(tableY, headerHeight float32, rowHeight int, padding float32)
 // Y to table-relative (Position.Y += headerHeight) so Table.Tapped
 // selects the row. Without this, the overlay covering the rows would
 // swallow taps and selection would never fire. AbsolutePosition is
-// left unchanged. The Y is snapped to a row first (see
-// snapTableTapY) so taps in the gap between rows still select.
+// left unchanged.
+//
+// The tap is retried until Table.OnSelected fires, which makes it
+// scroll-independent: a tap in the padding gap between rows returns
+// the -i sentinel from Table.rowAt (no selection), and a tap on the
+// already-selected row early-returns from Table.Select. Attempt 1
+// uses the original Y; if it did not fire, UnselectAll clears
+// selectedCell so a same-row tap can fire, and attempt 2 retries
+// the original Y; if that still did not fire (gap), Y is decremented
+// 1..padding+2 px, selecting the row above the gap. snapTableTapY
+// is kept for tests but no longer relied on here, since it snaps
+// by viewport Y only and ignores the table's scroll offset.
 func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
-	if o.table == nil {
+	if o.table == nil || e == nil {
 		return
 	}
-	adj := *e
-	adj.Position.Y += o.headerHeight
-	rowHeight := 32
-	if o.ctrl != nil && o.ctrl.rowHeight > 0 {
-		rowHeight = o.ctrl.rowHeight
+	orig := o.table.OnSelected
+	fired := false
+	o.table.OnSelected = func(id widget.TableCellID) {
+		fired = true
+		if orig != nil {
+			orig(id)
+		}
 	}
-	adj.Position.Y = snapTableTapY(adj.Position.Y, o.headerHeight, rowHeight, theme.Size(theme.SizeNamePadding))
-	o.table.Tapped(&adj)
+	defer func() { o.table.OnSelected = orig }()
+	tapAt := func(delta float32) bool {
+		fired = false
+		adj := *e
+		adj.Position.Y = e.Position.Y + o.headerHeight - delta
+		o.table.Tapped(&adj)
+		return fired
+	}
+	if tapAt(0) {
+		return
+	}
+	o.table.UnselectAll()
+	if tapAt(0) {
+		return
+	}
+	padding := theme.Size(theme.SizeNamePadding)
+	if padding < 4 {
+		padding = 4
+	}
+	for d := float32(1); d <= padding+2; d++ {
+		if tapAt(d) {
+			return
+		}
+	}
 }
 
 func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {

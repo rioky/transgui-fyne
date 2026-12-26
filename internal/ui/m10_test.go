@@ -126,13 +126,17 @@ func TestIconColumnFirstAndDefaultVisible(t *testing.T) {
 func TestRowBackgroundAlternating(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
-	// Even rows are darkened, odd rows use the theme background.
-	// (No panic and even != odd when background is opaque.)
+	// Even rows are contrast-adjusted (lightened on dark themes,
+	// darkened on light themes); odd rows use the theme background.
+	// Even and odd must differ, and both must be opaque.
 	even := rowBackgroundColor(0)
 	odd := rowBackgroundColor(1)
-	er, _, _, _ := even.RGBA()
-	or, _, _, _ := odd.RGBA()
-	if er >= or {
-		t.Fatalf("even red %d should be darker than odd %d", er, or)
+	er, eg, eb, ea := even.RGBA()
+	or, og, ob, oa := odd.RGBA()
+	if er == or && eg == og && eb == ob {
+		t.Fatalf("even %v and odd %v should differ", even, odd)
+	}
+	if ea != 0xFFFF || oa != 0xFFFF {
+		t.Fatalf("even alpha %d odd alpha %d, want opaque", ea, oa)
 	}
 }
