@@ -44,14 +44,16 @@ func cardStatusLine(t model.Torrent) string {
 }
 
 // cardInfoText is the one-line speeds/ETA/size summary shown under a
-// card's progress bar.
+// card's progress bar. The percent is omitted (the bar above shows
+// it) and the size is bare, so the line fits a ~360px phone on its
+// own row instead of being squeezed beside the status and truncated
+// to an ellipsis.
 func cardInfoText(t model.Torrent) string {
-	return fmt.Sprintf("↓ %s  ↑ %s  ETA %s  Size %s  %.1f%%",
+	return fmt.Sprintf("↓ %s ↑ %s · ETA %s · %s",
 		formatSpeed(t.SmoothedDownSpeed),
 		formatSpeed(t.SmoothedUpSpeed),
 		formatETA(t.ETA),
-		formatBytes(t.TotalSize),
-		t.Progress()*100)
+		formatBytes(t.TotalSize))
 }
 
 // cardProgress returns the [0,1] progress for a card's progress bar.
@@ -141,14 +143,17 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 			card.name.Truncation = fyne.TextTruncateEllipsis
 			card.status.Truncation = fyne.TextTruncateEllipsis
 			card.info.Truncation = fyne.TextTruncateEllipsis
-			// Name is full-width on its own row (an HBox with status
-			// squeezed it to nothing). The bottom row gives the info
-			// label the full remaining width via Border's centre, so
-			// it truncates instead of pushing the status off-screen.
+			// Name, status and info each get their own full-width row.
+			// Sharing one row squeezed the info label beside the
+			// status, so it always truncated to "…" on a phone even
+			// though a tap anywhere on the card opens the details.
+			// The ellipsis remains only as a fallback for extreme
+			// values (e.g. two 12.3 MiB/s speeds plus a huge size).
 			card.root = container.NewVBox(
 				card.name,
 				card.bar,
-				container.NewBorder(container.NewHBox(card.status), nil, nil, nil, card.info),
+				card.status,
+				card.info,
 			)
 			c.mobileCards[card.root] = card
 			return card.root

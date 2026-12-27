@@ -47,13 +47,27 @@ func TestCardInfoText(t *testing.T) {
 		SmoothedUpSpeed:   0,
 	}
 	info := cardInfoText(tr)
-	for _, want := range []string{"↓", "↑", "ETA 2m 0s", "100.0 MiB", "50.0%"} {
+	for _, want := range []string{"↓", "↑", "ETA 2m 0s", "100.0 MiB"} {
 		if !strings.Contains(info, want) {
 			t.Fatalf("cardInfoText = %q, want substring %q", info, want)
 		}
 	}
+	// No percent (the bar shows it) and no "Size" prefix, so the
+	// line fits a phone without truncating to an ellipsis.
+	if strings.Contains(info, "%") || strings.Contains(info, "Size") {
+		t.Fatalf("cardInfoText = %q, want no percent and no Size prefix", info)
+	}
 	if p := cardProgress(tr); p != 0.5 {
 		t.Fatalf("cardProgress = %v, want 0.5", p)
+	}
+}
+
+// A stopped torrent (the common case) must render a short info
+// line that fits a ~360px screen without truncation.
+func TestCardInfoTextStoppedFitsPhone(t *testing.T) {
+	info := cardInfoText(model.Torrent{Status: model.StatusStopped, TotalSize: 1024 * 1024 * 100})
+	if got := len([]rune(info)); got > 40 {
+		t.Fatalf("stopped cardInfoText = %q (%d runes), want <= 40 runes", info, got)
 	}
 }
 
