@@ -6,8 +6,8 @@ rem Usage:
 rem   build.bat            desktop only
 rem   build.bat android    also build the APK (requires fyne CLI, SDK, NDK)
 rem
-rem Version: internal\ui\version.go (Version = "0.1.0"). Bump it and
-rem tag the repo v0.1.0 before releasing. See README "Releases".
+rem Version: internal\ui\version.go (Version = "0.2.0"). Bump it and
+rem tag the repo v0.2.0 before releasing. See README "Releases".
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 

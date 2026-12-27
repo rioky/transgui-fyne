@@ -212,22 +212,30 @@ func TestFileNodeNameText(t *testing.T) {
 	if len(roots) != 1 || roots[0].Path != "a" {
 		t.Fatalf("roots = %+v", roots)
 	}
-	if got := fileNodeNameText(roots[0]); got != "▶ a (2.9 KiB)" {
+	// Display text carries no indent/arrow: the cell renderer
+	// indents by depth and draws a theme icon for directories.
+	if got := fileNodeNameText(roots[0]); got != "a (2.9 KiB)" {
 		t.Fatalf("dir name = %q", got)
 	}
 	child := findFileNode(roots, "a/b")
 	if child == nil || !child.IsDir {
 		t.Fatalf("a/b = %+v", child)
 	}
-	if got := fileNodeNameText(child); got != "  ▶ b (1000 B)" {
+	if got := fileNodeNameText(child); got != "b (1000 B)" {
 		t.Fatalf("subdir name = %q", got)
+	}
+	if child.Index != -1 {
+		t.Fatalf("dir Index = %d, want -1", child.Index)
 	}
 	file := findFileNode(roots, "a/d.txt")
 	if file == nil || file.IsDir {
 		t.Fatalf("a/d.txt = %+v", file)
 	}
-	if got := fileNodeNameText(file); got != "  d.txt" {
+	if got := fileNodeNameText(file); got != "d.txt" {
 		t.Fatalf("file name = %q", got)
+	}
+	if file.Index != 1 {
+		t.Fatalf("file Index = %d, want 1 (second in files)", file.Index)
 	}
 	if got := fileCellText(file, 4); got != "no" {
 		t.Fatalf("wanted = %q", got)
@@ -252,7 +260,7 @@ func TestBuildFileTableCollapsed(t *testing.T) {
 	if roots[0].Expanded {
 		t.Fatal("dirs should be collapsed by default")
 	}
-	tbl := buildFileTable(files, true, nil)
+	tbl := buildFileTable(files, nil, nil, nil)
 	if tbl == nil {
 		t.Fatal("buildFileTable returned nil")
 	}

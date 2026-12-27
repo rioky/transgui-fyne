@@ -84,14 +84,14 @@ no tray and no completion notifications.
 
 ## Releases
 
-Version is `Version = "0.1.0"` in `internal/ui/version.go`, shown in
+Version is `Version = "0.2.0"` in `internal/ui/version.go`, shown in
 the About dialog. To release:
 
 ```sh
 # bump Version in internal/ui/version.go, then:
 ./build.sh          # tests + go build -o transgui-fyne .
 ./build.sh --android  # also fyne package APK (needs fyne CLI + SDK/NDK, skipped gracefully if absent)
-git tag v0.1.0
+git tag v0.2.0
 git push --tags
 ```
 

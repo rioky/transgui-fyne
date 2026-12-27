@@ -341,6 +341,25 @@ func (c *Client) GetGeneralInfo(id int64) (*model.GeneralInfo, error) {
 	}, nil
 }
 
+// TorrentSetPriority sets the download priority for one file of a
+// torrent via torrent-set "priority": {"<fileIndex>": -1|0|1}.
+func (c *Client) TorrentSetPriority(id int64, fileIndex, priority int) error {
+	if id <= 0 {
+		return errors.New("torrent-set priority: invalid id")
+	}
+	if fileIndex < 0 {
+		return errors.New("torrent-set priority: invalid file index")
+	}
+	if priority < -1 || priority > 1 {
+		return fmt.Errorf("torrent-set priority: must be -1, 0 or 1, got %d", priority)
+	}
+	_, err := c.doRequest("torrent-set", map[string]any{
+		"ids":      []int64{id},
+		"priority": map[string]int{strconv.Itoa(fileIndex): priority},
+	})
+	return err
+}
+
 // TorrentSetWanted sets the wanted flag for one file of a torrent via
 // torrent-set "wanted": {"<fileIndex>": wanted}.
 func (c *Client) TorrentSetWanted(id int64, fileIndex int, wanted bool) error {

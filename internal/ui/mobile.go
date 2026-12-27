@@ -286,7 +286,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 						files = detailFiles.Files
 					}
 					fileTreeHolder.RemoveAll()
-					fileTreeHolder.Add(buildFileTable(files, false, nil))
+					fileTreeHolder.Add(buildFileTable(files, nil, nil, nil))
 					fileTreeHolder.Refresh()
 				}
 				if trackerTable != nil {
@@ -332,7 +332,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 	peerTable.SetColumnWidth(2, 160)
 	peerTable.SetRowHeight(-1, 36)
 
-	fileTreeHolder = container.NewMax(buildFileTable(nil, false, nil))
+	fileTreeHolder = container.NewMax(buildFileTable(nil, nil, nil, nil))
 
 	trackerTable = widget.NewTable(
 		func() (int, int) { return len(detailTrackers), len(trackerHeaders()) },

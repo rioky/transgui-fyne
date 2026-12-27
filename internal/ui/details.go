@@ -91,16 +91,15 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.peerTable.SetColumnWidth(7, 60)
 	c.peerTable.SetRowHeight(-1, 28)
 
-	// Files tab: expandable file table (see filetree.go), with a
-	// wanted toggle for the selected file.
-	c.fileTable = buildFileTable(nil, true, func(path string) {
+	// Files tab: expandable file table (see filetree.go). Wanted and
+	// priority are edited directly in the grid (Check / Select in
+	// their columns); the only separate control is Open file.
+	c.fileTable = buildFileTable(nil, func(path string) {
 		c.selectedFilePath = path
-	})
+	}, c.setFileWanted, c.setFilePriority)
 	c.fileTreeHolder = container.NewMax(c.fileTable)
 	filesContent := container.NewBorder(
 		container.NewHBox(
-			widget.NewLabel(i18n.T(i18n.KeyLabelFilesToggleHint)),
-			widget.NewButton(i18n.T(i18n.KeyLabelFilesToggleButton), c.toggleSelectedFileWanted),
 			widget.NewButton(i18n.T(i18n.KeyLabelOpenFile), c.openSelectedFile),
 		),
 		nil, nil, nil, c.fileTreeHolder,
@@ -257,15 +256,22 @@ func (c *controller) refreshPeersTrackers() {
 	}()
 }
 
-func (c *controller) onPriorityChanged(name string) {
-	if c.suppressPriority || !c.hasSelection {
-		return
-	}
-	priority, ok := map[string]int{
+// priorityForName maps a priority label (current language, with
+// English fallbacks) to -1/0/1.
+func priorityForName(name string) (int, bool) {
+	p, ok := map[string]int{
 		i18n.T(i18n.KeyPriorityNormal): 0, "Normal": 0,
 		i18n.T(i18n.KeyPriorityHigh): 1, "High": 1,
 		i18n.T(i18n.KeyPriorityLow): -1, "Low": -1,
 	}[name]
+	return p, ok
+}
+
+func (c *controller) onPriorityChanged(name string) {
+	if c.suppressPriority || !c.hasSelection {
+		return
+	}
+	priority, ok := priorityForName(name)
 	if !ok {
 		return
 	}
@@ -289,44 +295,89 @@ func (c *controller) onPriorityChanged(name string) {
 	}()
 }
 
-func (c *controller) toggleSelectedFileWanted() {
-	// The tree selection is a full path; a directory has no entry in
-	// detailFiles.Files, so a directory (or no selection) is an error.
-	fileIndex := -1
-	var file model.FileInfo
-	if c.detailFiles != nil && c.selectedFilePath != "" {
-		for i, f := range c.detailFiles.Files {
-			if f.Name == c.selectedFilePath {
-				fileIndex = i
-				file = f
-				break
-			}
-		}
-	}
-	if fileIndex < 0 {
-		dialog.ShowError(fmt.Errorf("select a file first"), c.window)
+// setFileWanted toggles one file's wanted flag from the in-grid
+// Check. The node (and the detailFiles copy) is updated optimistically
+// and the table is refreshed in place, so expanded directories and
+// the selection survive; on RPC error the flag is reverted.
+func (c *controller) setFileWanted(n *fileNode, wanted bool) {
+	if n == nil || n.File == nil || n.Index < 0 {
 		return
 	}
-	id := c.detailFiles.ID
-	newWanted := !file.Wanted
+	id := c.selectedID
+	if !c.hasSelection && c.detailFiles != nil {
+		id = c.detailFiles.ID
+	}
+	if id <= 0 {
+		return
+	}
+	old := n.File.Wanted
+	n.File.Wanted = wanted
+	if c.detailFiles != nil && n.Index < len(c.detailFiles.Files) {
+		c.detailFiles.Files[n.Index].Wanted = wanted
+	}
+	if c.fileTable != nil {
+		c.fileTable.Refresh()
+	}
 	go func() {
-		if err := c.currentClient().TorrentSetWanted(id, fileIndex, newWanted); err != nil {
+		if err := c.currentClient().TorrentSetWanted(id, n.Index, wanted); err != nil {
 			fyne.Do(func() {
+				n.File.Wanted = old
+				if c.detailFiles != nil && n.Index < len(c.detailFiles.Files) {
+					c.detailFiles.Files[n.Index].Wanted = old
+				}
+				if c.fileTable != nil {
+					c.fileTable.Refresh()
+				}
 				c.detailsStatus.SetText(fmt.Sprintf("Set wanted failed: %v", err))
 				dialog.ShowError(err, c.window)
 			})
 			return
 		}
-		// Reload the file list so priority/wanted stay consistent.
-		tf, err := c.currentClient().GetFiles(id)
 		fyne.Do(func() {
-			if err != nil {
-				c.detailsStatus.SetText(fmt.Sprintf("Files reload failed: %v", err))
-				return
-			}
-			c.detailFiles = tf
-			c.refreshFileTree()
-			c.detailsStatus.SetText(fmt.Sprintf("File %d wanted set to %v", fileIndex, newWanted))
+			c.detailsStatus.SetText(fmt.Sprintf("File %d wanted set to %v", n.Index, wanted))
+		})
+	}()
+}
+
+// setFilePriority changes one file's priority from the in-grid
+// Select, with the same optimistic update / in-place refresh as
+// setFileWanted.
+func (c *controller) setFilePriority(n *fileNode, priority int) {
+	if n == nil || n.File == nil || n.Index < 0 {
+		return
+	}
+	id := c.selectedID
+	if !c.hasSelection && c.detailFiles != nil {
+		id = c.detailFiles.ID
+	}
+	if id <= 0 {
+		return
+	}
+	old := n.File.Priority
+	n.File.Priority = priority
+	if c.detailFiles != nil && n.Index < len(c.detailFiles.Files) {
+		c.detailFiles.Files[n.Index].Priority = priority
+	}
+	if c.fileTable != nil {
+		c.fileTable.Refresh()
+	}
+	go func() {
+		if err := c.currentClient().TorrentSetPriority(id, n.Index, priority); err != nil {
+			fyne.Do(func() {
+				n.File.Priority = old
+				if c.detailFiles != nil && n.Index < len(c.detailFiles.Files) {
+					c.detailFiles.Files[n.Index].Priority = old
+				}
+				if c.fileTable != nil {
+					c.fileTable.Refresh()
+				}
+				c.detailsStatus.SetText(fmt.Sprintf("Set file priority failed: %v", err))
+				dialog.ShowError(err, c.window)
+			})
+			return
+		}
+		fyne.Do(func() {
+			c.detailsStatus.SetText(fmt.Sprintf("File %d priority set to %s", n.Index, priorityName(priority)))
 		})
 	}()
 }
@@ -798,7 +849,7 @@ func (r *generalSectionHeaderRenderer) MinSize() fyne.Size {
 }
 
 func (r *generalSectionHeaderRenderer) Paint(size fyne.Size) {}
-func (r *generalSectionHeaderRenderer) Destroy()            {}
+func (r *generalSectionHeaderRenderer) Destroy()             {}
 
 func (r *generalSectionHeaderRenderer) Refresh() {
 	if r.header.bg != nil {

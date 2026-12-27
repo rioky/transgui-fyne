@@ -50,8 +50,11 @@ func TestFileNodesExpandCollapse(t *testing.T) {
 	if a.Downloaded != 250 {
 		t.Fatalf("a downloaded = %d, want 250", a.Downloaded)
 	}
-	if got := fileNodeNameText(a); got != "▼ a (300 B)" {
+	if got := fileNodeNameText(a); got != "a (300 B)" {
 		t.Fatalf("expanded dir name = %q", got)
+	}
+	if fileDirIcon(true) == nil || fileDirIcon(false) == nil {
+		t.Fatal("dir icons should be non-nil for both states")
 	}
 	// Collapse again hides children.
 	a.Expanded = false

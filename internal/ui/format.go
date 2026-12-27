@@ -11,7 +11,7 @@ import (
 // newTruncatedLabel returns an empty label whose text is clipped with
 // an ellipsis instead of overflowing into the next column. Use it as
 // the CreateCell/CreateHeader template for widget.Table cells.
-func newTruncatedLabel() fyne.CanvasObject {
+func newTruncatedLabel() *widget.Label {
 	l := widget.NewLabel("")
 	l.Truncation = fyne.TextTruncateEllipsis
 	return l

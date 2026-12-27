@@ -214,6 +214,27 @@ func TestTorrentSetWanted(t *testing.T) {
 	}
 }
 
+func TestTorrentSetFilePriority(t *testing.T) {
+	srv, last := newCaptureServer(t, func(req capturedRequest) string {
+		return `{"arguments":{},"result":"success"}`
+	})
+	defer srv.Close()
+	c := NewClient(srv.URL, "", "")
+	if err := c.TorrentSetPriority(63, 3, -1); err != nil {
+		t.Fatalf("TorrentSetPriority: %v", err)
+	}
+	if last.Method != "torrent-set" {
+		t.Fatalf("method = %s, want torrent-set", last.Method)
+	}
+	priority, ok := last.Arguments["priority"].(map[string]any)
+	if !ok || priority["3"] != float64(-1) {
+		t.Fatalf("priority = %v, want {\"3\": -1}", last.Arguments["priority"])
+	}
+	if err := c.TorrentSetPriority(63, 3, 2); err == nil {
+		t.Fatal("expected error for priority 2")
+	}
+}
+
 func TestDetailFetchNotFound(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"arguments":{"torrents":[]},"result":"success"}`))

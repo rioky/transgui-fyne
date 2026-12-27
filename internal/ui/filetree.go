@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/i18n"
@@ -102,6 +103,7 @@ type fileNode struct {
 	Children   []*fileNode
 	Expanded   bool            // directories only; all collapsed by default
 	File       *model.FileInfo // nil for directories
+	Index      int             // position in the original files slice (-1 for dirs)
 }
 
 // buildFileNodes builds the top-level directory tree from a flat
@@ -109,6 +111,12 @@ type fileNode struct {
 // All directories are collapsed by default.
 func buildFileNodes(files []model.FileInfo) []*fileNode {
 	children, dirSizes, byPath := buildFileTreeChildren(files)
+	indexByPath := make(map[string]int, len(files))
+	for i, f := range files {
+		if _, seen := indexByPath[f.Name]; !seen {
+			indexByPath[f.Name] = i
+		}
+	}
 	var build func(parent string, depth int) []*fileNode
 	build = func(parent string, depth int) []*fileNode {
 		var out []*fileNode
@@ -123,6 +131,7 @@ func buildFileNodes(files []model.FileInfo) []*fileNode {
 					Size:       f.Length,
 					Downloaded: f.BytesCompleted,
 					File:       &f,
+					Index:      indexByPath[child],
 				})
 			} else {
 				// Directory node: aggregate Downloaded from children
@@ -133,6 +142,7 @@ func buildFileNodes(files []model.FileInfo) []*fileNode {
 					Depth:    depth,
 					Size:     dirSizes[child],
 					Expanded: false,
+					Index:    -1,
 				}
 				node.Children = build(child, depth+1)
 				for _, ch := range node.Children {
@@ -186,19 +196,26 @@ func fileNodeBase(path string) string {
 	return path
 }
 
-// fileNodeNameText renders the Name column for a node: indent by
-// depth, "▶"/"▼" prefix for directories, base name, and for
-// directories " (total size)".
+// fileNodeNameText returns the display text for the Name column:
+// the base name, plus " (total size)" for directories. Indentation
+// by depth and the expand/collapse glyph are handled by the cell
+// renderer (theme icons), not by the text.
 func fileNodeNameText(n *fileNode) string {
-	indent := strings.Repeat("  ", n.Depth)
 	if n.IsDir {
-		prefix := "▶"
-		if n.Expanded {
-			prefix = "▼"
-		}
-		return fmt.Sprintf("%s%s %s (%s)", indent, prefix, fileNodeBase(n.Path), formatBytes(n.Size))
+		return fmt.Sprintf("%s (%s)", fileNodeBase(n.Path), formatBytes(n.Size))
 	}
-	return indent + fileNodeBase(n.Path)
+	return fileNodeBase(n.Path)
+}
+
+// fileDirIcon returns the expand/collapse icon for a directory: both
+// are theme chevrons/triangles from the same family (right-pointing
+// when collapsed, down-pointing when expanded), unlike the old
+// ▶/▼ font glyphs which rendered in different styles.
+func fileDirIcon(expanded bool) fyne.Resource {
+	if expanded {
+		return theme.MenuDropDownIcon()
+	}
+	return theme.MenuExpandIcon()
 }
 
 // fileCellText renders one cell of the file table for a visible node.
@@ -244,24 +261,173 @@ func fileTableHeaders() []string {
 	}
 }
 
+// fileTableCell is a pooled Table cell that morphs by column: a
+// label for most columns, a theme-icon + label for directory names,
+// a Check in the Wanted column and a Select in the Priority column
+// (desktop only, when onWanted/onPriority are non-nil). The
+// check/select callbacks read cell.node, which UpdateCell sets
+// before each display, so a pooled cell always edits its row.
+type fileTableCell struct {
+	widget.BaseWidget
+
+	icon     *widget.Icon
+	label    *widget.Label
+	check    *widget.Check
+	priority *widget.Select
+
+	node     *fileNode
+	col      int
+	depth    int  // Name column only: indent in 16px steps
+	suppress bool // setting check/select from UpdateCell, not a user edit
+	onWanted func(n *fileNode, wanted bool)
+	// priorityHandler is set by the CreateCell factory from the
+	// onPriority argument (a func value cannot be stored as a bool
+	// without the factory, and set() needs it synchronously).
+	priorityHandler bool
+}
+
+func newFileTableCell(onWanted func(n *fileNode, wanted bool), onPriority func(n *fileNode, priority int)) *fileTableCell {
+	c := &fileTableCell{onWanted: onWanted}
+	c.icon = widget.NewIcon(nil)
+	c.icon.Hide()
+	c.label = newTruncatedLabel()
+	c.check = widget.NewCheck("", func(wanted bool) {
+		if c.suppress || c.node == nil || c.onWanted == nil {
+			return
+		}
+		c.onWanted(c.node, wanted)
+	})
+	c.check.Hide()
+	c.priority = widget.NewSelect(priorityOptions(), func(name string) {
+		if c.suppress || c.node == nil {
+			return
+		}
+		if p, ok := priorityForName(name); ok {
+			onPriority(c.node, p)
+		}
+	})
+	c.priority.Hide()
+	c.ExtendBaseWidget(c)
+	return c
+}
+
+// set renders node in column col, showing exactly one control.
+func (c *fileTableCell) set(node *fileNode, col int) {
+	c.node = node
+	c.col = col
+	c.depth = 0
+	c.icon.Hide()
+	c.label.Hide()
+	c.check.Hide()
+	c.priority.Hide()
+	if col == 0 {
+		c.depth = node.Depth
+		c.label.SetText(fileNodeNameText(node))
+		c.label.Show()
+		if node.IsDir {
+			c.icon.SetResource(fileDirIcon(node.Expanded))
+			c.icon.Show()
+		}
+		return
+	}
+	if col == 4 && node.File != nil && c.onWanted != nil {
+		c.suppress = true
+		c.check.SetChecked(node.File.Wanted)
+		c.suppress = false
+		c.check.Show()
+		return
+	}
+	if col == 3 && node.File != nil && c.priority != nil && c.hasPriorityHandler() {
+		c.suppress = true
+		c.priority.SetSelected(priorityName(node.File.Priority))
+		c.suppress = false
+		c.priority.Show()
+		return
+	}
+	c.label.SetText(fileCellText(node, col))
+	c.label.Show()
+}
+
+// hasPriorityHandler reports whether this cell edits priority: it
+// is set at construction from the onPriority argument. The field is
+// kept on the cell so set() does not need it again.
+func (c *fileTableCell) hasPriorityHandler() bool { return c.priorityHandler }
+
+func (c *fileTableCell) CreateRenderer() fyne.WidgetRenderer {
+	return &fileTableCellRenderer{cell: c}
+}
+
+type fileTableCellRenderer struct{ cell *fileTableCell }
+
+func (r *fileTableCellRenderer) Layout(size fyne.Size) {
+	c := r.cell
+	indent := float32(c.depth) * 16
+	// Label: full cell, or shifted right past the expand icon.
+	if c.label.Visible() {
+		x := indent
+		if c.icon.Visible() {
+			x += 24
+		}
+		c.label.Move(fyne.NewPos(x, 0))
+		c.label.Resize(fyne.NewSize(size.Width-x, size.Height))
+	}
+	if c.icon.Visible() {
+		h := float32(24)
+		if size.Height < h {
+			h = size.Height
+		}
+		c.icon.Move(fyne.NewPos(indent, (size.Height-h)/2))
+		c.icon.Resize(fyne.NewSize(h, h))
+	}
+	if c.check.Visible() {
+		r.layoutControl(c.check, size)
+	}
+	if c.priority.Visible() {
+		r.layoutControl(c.priority, size)
+	}
+}
+
+// layoutControl sizes a check/select to its minimum height
+// (centred vertically) and the full cell width.
+func (r *fileTableCellRenderer) layoutControl(w fyne.Widget, size fyne.Size) {
+	h := size.Height
+	if mh := w.MinSize().Height; mh > 0 && mh < h {
+		h = mh
+	}
+	w.Move(fyne.NewPos(0, (size.Height-h)/2))
+	w.Resize(fyne.NewSize(size.Width, h))
+}
+
+func (r *fileTableCellRenderer) MinSize() fyne.Size { return fyne.NewSize(0, 20) }
+func (r *fileTableCellRenderer) Paint(fyne.Size)    {}
+func (r *fileTableCellRenderer) Destroy()           {}
+func (r *fileTableCellRenderer) Refresh()           {}
+func (r *fileTableCellRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.cell.icon, r.cell.label, r.cell.check, r.cell.priority}
+}
+
 // buildFileTable returns an expandable Table for files with columns
 // Name, Size, Downloaded, Priority, Wanted. Directories are collapsed
 // by default; clicking a directory row toggles expand/collapse and
 // rebuilds the visible list. onSelect, if non-nil, is called with the
-// clicked node's full path (directory or file). interactive is kept
-// for callers distinguishing desktop (wanted toggle) vs mobile
-// (read-only); the table itself behaves the same.
-func buildFileTable(files []model.FileInfo, interactive bool, onSelect func(path string)) *widget.Table {
-	_ = interactive
+// clicked node's full path (directory or file). onWanted/onPriority,
+// when non-nil (desktop), put a Check in the Wanted column and a
+// Select in the Priority column for file rows; nil (mobile) keeps
+// both columns read-only text.
+func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted func(n *fileNode, wanted bool), onPriority func(n *fileNode, priority int)) *widget.Table {
 	roots := buildFileNodes(files)
 	visible := visibleFileNodes(roots)
 	var table *widget.Table
 	table = widget.NewTable(
 		func() (int, int) { return len(visible), len(fileTableHeaders()) },
-		func() fyne.CanvasObject { return newTruncatedLabel() },
+		func() fyne.CanvasObject {
+			cell := newFileTableCell(onWanted, onPriority)
+			cell.priorityHandler = onPriority != nil
+			return cell
+		},
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok && id.Row >= 0 && id.Row < len(visible) && id.Col >= 0 && id.Col < len(fileTableHeaders()) {
-				label.SetText(fileCellText(visible[id.Row], id.Col))
+			if cell, ok := obj.(*fileTableCell); ok && id.Row >= 0 && id.Row < len(visible) && id.Col >= 0 && id.Col < len(fileTableHeaders()) {
+				cell.set(visible[id.Row], id.Col)
 			}
 		},
 	)
@@ -273,12 +439,20 @@ func buildFileTable(files []model.FileInfo, interactive bool, onSelect func(path
 			label.SetText(fileTableHeaders()[id.Col])
 		}
 	}
-	table.SetColumnWidth(0, 320)
-	table.SetColumnWidth(1, 110)
+	// Wide enough for the Russian headers (Желаемый, Приоритет) and
+	// for the in-cell priority Select; the table scrolls horizontally
+	// on narrow windows instead of truncating the headers.
+	table.SetColumnWidth(0, 300)
+	table.SetColumnWidth(1, 100)
 	table.SetColumnWidth(2, 140)
-	table.SetColumnWidth(3, 100)
-	table.SetColumnWidth(4, 80)
-	table.SetRowHeight(-1, 28)
+	table.SetColumnWidth(3, 170)
+	table.SetColumnWidth(4, 120)
+	if onWanted != nil || onPriority != nil {
+		// Check/Select controls need more than the 28px text rows.
+		table.SetRowHeight(-1, 40)
+	} else {
+		table.SetRowHeight(-1, 28)
+	}
 	table.OnSelected = func(id widget.TableCellID) {
 		if id.Row < 0 || id.Row >= len(visible) {
 			return
@@ -313,9 +487,9 @@ func (c *controller) refreshFileTree() {
 		files = c.detailFiles.Files
 	}
 	c.selectedFilePath = ""
-	table := buildFileTable(files, true, func(path string) {
+	table := buildFileTable(files, func(path string) {
 		c.selectedFilePath = path
-	})
+	}, c.setFileWanted, c.setFilePriority)
 	c.fileTable = table
 	c.fileTreeHolder.RemoveAll()
 	c.fileTreeHolder.Add(table)
