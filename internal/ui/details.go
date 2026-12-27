@@ -2,10 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"net/url"
 	"strings"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
@@ -724,17 +726,103 @@ func isHTTPURL(s string) bool {
 	return strings.HasPrefix(t, "http://") || strings.HasPrefix(t, "https://")
 }
 
+// generalHeaderBackground returns a shade of the theme background
+// clearly distinct from it (lightened on dark themes, darkened on
+// light ones), so the section headers stand apart from the pane.
+func generalHeaderBackground() color.Color {
+	base := theme.BackgroundColor()
+	if isDarkColor(base) {
+		return lightenColor(base, 0.12)
+	}
+	return darkenColor(base, 0.88)
+}
+
+// generalSectionHeader is a bold, horizontally centred section header
+// for the General tab, drawn on a background distinct from the pane
+// background. The text is a canvas.Text (not a widget.Label) so it can
+// be bold-only and vertically centred in the 32px bar.
+type generalSectionHeader struct {
+	widget.BaseWidget
+	text    string
+	bg      *canvas.Rectangle
+	textObj *canvas.Text
+}
+
+func newGeneralSectionHeader(text string) *generalSectionHeader {
+	h := &generalSectionHeader{text: text}
+	h.bg = canvas.NewRectangle(generalHeaderBackground())
+	h.textObj = canvas.NewText(text, headerTextColor())
+	h.textObj.TextSize = headerTextSize()
+	h.textObj.TextStyle = fyne.TextStyle{Bold: true}
+	h.textObj.Alignment = fyne.TextAlignCenter
+	h.ExtendBaseWidget(h)
+	return h
+}
+
+func (h *generalSectionHeader) CreateRenderer() fyne.WidgetRenderer {
+	return &generalSectionHeaderRenderer{header: h}
+}
+
+type generalSectionHeaderRenderer struct {
+	header *generalSectionHeader
+}
+
+func (r *generalSectionHeaderRenderer) Layout(size fyne.Size) {
+	r.header.bg.Resize(size)
+	r.header.bg.Move(fyne.NewPos(0, 0))
+	if r.header.textObj != nil {
+		textH := headerTextHeight(r.header.textObj)
+		if textH > size.Height {
+			textH = size.Height
+		}
+		if textH < 0 {
+			textH = 0
+		}
+		y := (size.Height - textH) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.header.textObj.Resize(fyne.NewSize(size.Width, textH))
+		r.header.textObj.Move(fyne.NewPos(0, y))
+	}
+}
+
+func (r *generalSectionHeaderRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(0, 32)
+}
+
+func (r *generalSectionHeaderRenderer) Paint(size fyne.Size) {}
+func (r *generalSectionHeaderRenderer) Destroy()            {}
+
+func (r *generalSectionHeaderRenderer) Refresh() {
+	if r.header.bg != nil {
+		r.header.bg.FillColor = generalHeaderBackground()
+		r.header.bg.Refresh()
+	}
+	if r.header.textObj != nil {
+		r.header.textObj.Text = r.header.text
+		r.header.textObj.TextSize = headerTextSize()
+		r.header.textObj.TextStyle = fyne.TextStyle{Bold: true}
+		r.header.textObj.Alignment = fyne.TextAlignCenter
+		r.header.textObj.Color = headerTextColor()
+		r.header.textObj.Refresh()
+	}
+}
+
+func (r *generalSectionHeaderRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.header.bg, r.header.textObj}
+}
+
 // buildGeneralView builds the General tab content: a Transfer grid
 // (GridWithColumns(6)), a Torrent grid (GridWithColumns(4)) and a
-// full-width comment row below them.
+// full-width comment row below them. Both section headers are bold,
+// centred and on a background distinct from the pane.
 func buildGeneralView(g *model.GeneralInfo) fyne.CanvasObject {
-	transferHeader := widget.NewLabel(i18n.T(i18n.KeyLabelGeneralTransfer))
-	transferHeader.Wrapping = fyne.TextWrapWord
+	transferHeader := newGeneralSectionHeader(i18n.T(i18n.KeyLabelGeneralTransfer))
 	transferGrid := container.NewGridWithColumns(6)
 	addGeneralPairs(transferGrid, transferPairs(g))
 
-	torrentHeader := widget.NewLabel(i18n.T(i18n.KeyLabelGeneralTorrent))
-	torrentHeader.Wrapping = fyne.TextWrapWord
+	torrentHeader := newGeneralSectionHeader(i18n.T(i18n.KeyLabelGeneralTorrent))
 	torrentGrid := container.NewGridWithColumns(4)
 	addGeneralPairs(torrentGrid, torrentPairs(g))
 

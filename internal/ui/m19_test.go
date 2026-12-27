@@ -3,7 +3,9 @@ package ui
 import (
 	"testing"
 
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 
 	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
@@ -144,6 +146,38 @@ func TestM19PickOpenTarget(t *testing.T) {
 	// No files: not ok.
 	if _, _, ok := pickOpenTarget(nil); ok {
 		t.Fatal("no files: ok = true, want false")
+	}
+}
+
+func TestM19GeneralSectionHeaderStyle(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	h := newGeneralSectionHeader("Transfer")
+	if !h.textObj.TextStyle.Bold {
+		t.Fatal("section header text is not Bold")
+	}
+	if h.textObj.Alignment != fyne.TextAlignCenter {
+		t.Fatalf("section header alignment = %v, want TextAlignCenter", h.textObj.Alignment)
+	}
+	r, ok := h.CreateRenderer().(*generalSectionHeaderRenderer)
+	if !ok {
+		t.Fatalf("CreateRenderer = %T, want *generalSectionHeaderRenderer", h.CreateRenderer())
+	}
+	if got := r.MinSize().Height; got < 32 {
+		t.Fatalf("section header MinSize height = %v, want >= 32", got)
+	}
+	// Background must differ from the plain theme background.
+	hr, hg, hb, _ := h.bg.FillColor.RGBA()
+	br, bg, bb, _ := theme.BackgroundColor().RGBA()
+	if hr == br && hg == bg && hb == bb {
+		t.Fatalf("section header background %v equals theme background", h.bg.FillColor)
+	}
+	// buildGeneralView leads with a section header for Transfer.
+	v := buildGeneralView(sampleGeneralInfo())
+	if box, ok := v.(*fyne.Container); ok && len(box.Objects) > 0 {
+		if _, ok := box.Objects[0].(*generalSectionHeader); !ok {
+			t.Fatalf("buildGeneralView first object = %T, want *generalSectionHeader", box.Objects[0])
+		}
 	}
 }
 
