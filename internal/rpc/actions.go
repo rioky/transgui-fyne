@@ -30,13 +30,14 @@ func (c *Client) TorrentAdd(filename string, opts *AddOptions) (int64, error) {
 }
 
 // TorrentAddMagnet adds a torrent by magnet URI and returns the new
-// torrent's id.
-func (c *Client) TorrentAddMagnet(magnetURI string) (int64, error) {
+// torrent's id. opts carries the shared download-dir / paused choice
+// (nil = defaults).
+func (c *Client) TorrentAddMagnet(magnetURI string, opts *AddOptions) (int64, error) {
 	magnetURI = strings.TrimSpace(magnetURI)
 	if !strings.HasPrefix(magnetURI, "magnet:") {
 		return 0, fmt.Errorf("torrent-add: not a magnet URI: %q", magnetURI)
 	}
-	return c.TorrentAdd(magnetURI, nil)
+	return c.TorrentAdd(magnetURI, opts)
 }
 
 // TorrentAddMetainfo adds a torrent from raw .torrent file contents,

@@ -59,7 +59,7 @@ func TestTorrentAddDuplicate(t *testing.T) {
 	})
 	defer srv.Close()
 	c := NewClient(srv.URL, "", "")
-	id, err := c.TorrentAddMagnet("magnet:?xt=urn:btih:abc")
+	id, err := c.TorrentAddMagnet("magnet:?xt=urn:btih:abc", nil)
 	if err != nil || id != 7 {
 		t.Fatalf("TorrentAddMagnet duplicate: id=%d err=%v, want 7", id, err)
 	}
@@ -67,7 +67,7 @@ func TestTorrentAddDuplicate(t *testing.T) {
 
 func TestTorrentAddMagnetRejectsNonMagnet(t *testing.T) {
 	c := NewClient("http://127.0.0.1:1", "", "")
-	if _, err := c.TorrentAddMagnet("http://example.com/x.torrent"); err == nil {
+	if _, err := c.TorrentAddMagnet("http://example.com/x.torrent", nil); err == nil {
 		t.Fatal("expected error for non-magnet URI")
 	}
 }
@@ -91,6 +91,21 @@ func TestTorrentAddMetainfoSendsBase64(t *testing.T) {
 	}
 	if last.Arguments["paused"] != true {
 		t.Fatalf("expected paused:true, got %+v", last.Arguments)
+	}
+}
+
+func TestTorrentAddMagnetAppliesOptions(t *testing.T) {
+	srv, last := newCaptureServer(t, func(req capturedRequest) string {
+		return `{"arguments":{"torrent-added":{"id":11}},"result":"success"}`
+	})
+	defer srv.Close()
+	c := NewClient(srv.URL, "", "")
+	id, err := c.TorrentAddMagnet("magnet:?xt=urn:btih:abc", &AddOptions{DownloadDir: "/data/torrents", Paused: true})
+	if err != nil || id != 11 {
+		t.Fatalf("TorrentAddMagnet: id=%d err=%v, want 11", id, err)
+	}
+	if last.Arguments["download-dir"] != "/data/torrents" || last.Arguments["paused"] != true {
+		t.Fatalf("magnet opts not sent: %+v", last.Arguments)
 	}
 }
 

@@ -249,6 +249,18 @@ const (
 	KeyLabelGeneralTransfer = "label.general_transfer"
 	KeyLabelGeneralTorrent  = "label.general_torrent"
 
+	KeyLabelAddMagnetButton  = "label.add_magnet_button"
+	KeyLabelAddPaused        = "label.add_paused"
+	KeyLabelDownloadLocation = "label.download_location"
+	KeyLabelBrowseFolder     = "label.browse_folder"
+	KeyLabelAddHistory       = "label.add_history"
+	KeyLabelDeleteHistory    = "label.delete_history"
+	KeyLabelAddServerDefault = "label.add_server_default"
+	KeyLabelAddPending       = "label.add_pending"
+	KeyLabelAddDragDropHint  = "label.add_dragdrop_hint"
+	KeyLabelAddEmpty         = "label.add_empty"
+	KeyLabelAddSummary       = "label.add_summary"
+
 	KeyGenStatus             = "gen.status"
 	KeyGenProgress           = "gen.progress"
 	KeyGenDownSpeed          = "gen.down_speed"
@@ -506,6 +518,17 @@ var translations = map[string]map[string]string{
 		KeyTrackerLeechers:              "Leechers",
 		KeyTrackerLastResult:            "Last result",
 		KeyTrackerNextAnnounce:          "Next announce",
+		KeyLabelAddMagnetButton:         "Add magnet",
+		KeyLabelAddPaused:               "Add paused",
+		KeyLabelDownloadLocation:        "Download location",
+		KeyLabelBrowseFolder:            "Browse folder…",
+		KeyLabelAddHistory:              "Recent locations",
+		KeyLabelDeleteHistory:           "Delete",
+		KeyLabelAddServerDefault:        "Leave empty to use the server's default download folder.",
+		KeyLabelAddPending:              "Pending torrents",
+		KeyLabelAddDragDropHint:         "Drag & drop .torrent files into the window, or add them below. All choices apply to every torrent in the list.",
+		KeyLabelAddEmpty:                "No torrents yet — add a .torrent file or a magnet link.",
+		KeyLabelAddSummary:              "Added %d of %d torrents",
 		KeyLabelGeneralTransfer:         "Transfer",
 		KeyLabelGeneralTorrent:          "Torrent",
 		KeyGenStatus:                    "Status",
@@ -763,6 +786,17 @@ var translations = map[string]map[string]string{
 		KeyTrackerLeechers:              "Личеры",
 		KeyTrackerLastResult:            "Последний результат",
 		KeyTrackerNextAnnounce:          "Следующее объявление",
+		KeyLabelAddMagnetButton:         "Добавить magnet",
+		KeyLabelAddPaused:               "Добавить на паузе",
+		KeyLabelDownloadLocation:        "Место скачивания",
+		KeyLabelBrowseFolder:            "Выбрать папку…",
+		KeyLabelAddHistory:              "Недавние места",
+		KeyLabelDeleteHistory:           "Удалить",
+		KeyLabelAddServerDefault:        "Оставьте пустым, чтобы использовать стандартную папку скачивания сервера.",
+		KeyLabelAddPending:              "Ожидающие торренты",
+		KeyLabelAddDragDropHint:         "Перетащите файлы .torrent в окно или добавьте их ниже. Все выборы применяются к каждому торренту в списке.",
+		KeyLabelAddEmpty:                "Пока нет торрентов — добавьте файл .torrent или magnet-ссылку.",
+		KeyLabelAddSummary:              "Добавлено %d из %d торрентов",
 		KeyLabelGeneralTransfer:         "Передача",
 		KeyLabelGeneralTorrent:          "Торрент",
 		KeyGenStatus:                    "Статус",

@@ -4,7 +4,6 @@ package ui
 
 import (
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,7 +14,6 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/lang"
-	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -104,6 +102,7 @@ func Run() {
 		w.SetContent(c.buildMobile())
 	} else {
 		w.SetContent(c.build())
+		w.SetOnDropped(c.onFilesDropped) // drag&drop .torrent files into the window
 		w.Resize(fyne.NewSize(1200, 800))
 	}
 	w.ShowAndRun()
@@ -214,6 +213,7 @@ type controller struct {
 	detailTrackers   []model.Tracker
 	detailGeneral    *model.GeneralInfo
 	selectedFilePath string // full daemon-relative path of the selected file in the file tree
+	addState         *addState // pending list of the open Add dialog (nil when closed)
 }
 
 func newController(a fyne.App, w fyne.Window) *controller {
@@ -804,77 +804,6 @@ func (c *controller) removeByID(id int64, name string) {
 					dialog.ShowError(err, c.window)
 				} else {
 					c.statusLabel.SetText(fmt.Sprintf("Removed: %s", name))
-				}
-				c.requestRefresh()
-			})
-		}()
-	}, c.window).Show()
-}
-
-func (c *controller) showAddTorrent() {
-	magnetEntry := widget.NewEntry()
-	magnetEntry.SetPlaceHolder(i18n.T(i18n.KeyLabelAddMagnetPlaceholder))
-	var fileData []byte
-	fileLabel := widget.NewLabel(i18n.T(i18n.KeyLabelNoFileSelected))
-	browseBtn := widget.NewButton(i18n.T(i18n.KeyLabelChooseTorrentFile), func() {
-		d := dialog.NewFileOpen(func(reader fyne.URIReadCloser, err error) {
-			if err != nil {
-				dialog.ShowError(err, c.window)
-				return
-			}
-			if reader == nil {
-				return
-			}
-			defer reader.Close()
-			data, readErr := io.ReadAll(reader)
-			if readErr != nil {
-				dialog.ShowError(readErr, c.window)
-				return
-			}
-			fileData = data
-			fileLabel.SetText(fmt.Sprintf("Selected file: %s (%d bytes)", reader.URI().Name(), len(data)))
-		}, c.window)
-		d.SetFilter(storage.NewExtensionFileFilter([]string{".torrent"}))
-		d.Show()
-	})
-	content := container.NewVBox(
-		widget.NewLabel(i18n.T(i18n.KeyLabelAddByMagnet)),
-		magnetEntry,
-		browseBtn,
-		fileLabel,
-	)
-	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogAddTorrent), i18n.T(i18n.KeyLabelOK), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
-		if !confirmed {
-			return
-		}
-		magnet := strings.TrimSpace(magnetEntry.Text)
-		if magnet == "" && len(fileData) == 0 {
-			dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelEnterMagnetOrFile)), c.window)
-			return
-		}
-		if magnet != "" {
-			go func() {
-				id, err := c.currentClient().TorrentAddMagnet(magnet)
-				fyne.Do(func() {
-					if err != nil {
-						c.statusLabel.SetText(fmt.Sprintf("Add failed: %v", err))
-						dialog.ShowError(err, c.window)
-					} else {
-						c.statusLabel.SetText(fmt.Sprintf("Added torrent id %d", id))
-					}
-					c.requestRefresh()
-				})
-			}()
-			return
-		}
-		go func() {
-			id, err := c.currentClient().TorrentAddMetainfo(fileData, nil)
-			fyne.Do(func() {
-				if err != nil {
-					c.statusLabel.SetText(fmt.Sprintf("Add failed: %v", err))
-					dialog.ShowError(err, c.window)
-				} else {
-					c.statusLabel.SetText(fmt.Sprintf("Added torrent id %d", id))
 				}
 				c.requestRefresh()
 			})
