@@ -303,8 +303,18 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 			fyne.Do(func() {
 				question := widget.NewLabel(i18n.T(i18n.KeyLabelAddUpdateTrackers))
 				question.Wrapping = fyne.TextWrapWord
-				list := widget.NewLabel(strings.Join(names, "\n"))
-				list.Wrapping = fyne.TextWrapWord
+				// Scrollable name list, same fixed-height treatment
+				// as the Add dialog's pending list: a long duplicate
+				// batch must not stretch the dialog past the screen
+				// (buttons stay visible, the rest scrolls).
+				listBox := container.NewVBox()
+				for _, name := range names {
+					lbl := widget.NewLabel(name)
+					lbl.Truncation = fyne.TextTruncateEllipsis
+					listBox.Add(lbl)
+				}
+				list := fyne.NewContainerWithLayout(fixedHeightLayout{height: pendingListHeight(c.isMobile)},
+					container.NewVScroll(listBox))
 				dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogAddDuplicate),
 					i18n.T(i18n.KeyLabelYes), i18n.T(i18n.KeyLabelNo),
 					container.NewVBox(question, list), func(update bool) {
