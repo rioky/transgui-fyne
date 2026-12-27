@@ -1,0 +1,167 @@
+package ui
+
+import (
+	"testing"
+
+	"fyne.io/fyne/v2/test"
+
+	"transgui-fyne/internal/i18n"
+	"transgui-fyne/internal/model"
+)
+
+func sampleGeneralInfo() *model.GeneralInfo {
+	return &model.GeneralInfo{
+		ID:                 42,
+		Name:               "Sample Torrent",
+		Status:             model.StatusDownloading,
+		RateDownload:       1024 * 1024,
+		RateUpload:         512 * 1024,
+		TotalSize:          1000,
+		SizeWhenDone:       1000,
+		LeftUntilDone:      500,
+		PieceCount:         10,
+		PieceSize:          16384,
+		HaveValid:          500,
+		DownloadLimit:      0,
+		UploadLimit:        2048,
+		MaxConnectedPeers:  50,
+		ETA:                300,
+		PeersSendingToUs:   3,
+		PeersGettingFromUs: 2,
+		Seeders:            5,
+		Leechers:           7,
+		UploadRatio:        1.5,
+		DownloadDir:        "/downloads",
+		IsPrivate:          true,
+		Comment:            "https://example.com/info",
+	}
+}
+
+func TestM19TransferAndTorrentPairs(t *testing.T) {
+	defer i18n.SetLanguage(i18n.LangEnglish)
+	i18n.SetLanguage(i18n.LangEnglish)
+
+	g := sampleGeneralInfo()
+
+	transfer := transferPairs(g)
+	if len(transfer) < 12 {
+		t.Fatalf("transferPairs len = %d, want >= 12", len(transfer))
+	}
+	if len(transfer)%3 != 0 {
+		t.Fatalf("transferPairs len = %d, want multiple of 3", len(transfer))
+	}
+	if len(transfer) != 15 {
+		t.Fatalf("transferPairs len = %d, want 15", len(transfer))
+	}
+	if len(transfer) == 0 || transfer[0].label != i18n.T(i18n.KeyGenStatus) {
+		t.Fatalf("transferPairs first label = %q, want %q", transfer[0].label, i18n.T(i18n.KeyGenStatus))
+	}
+	if len(transfer) > 1 && transfer[1].value != "50.0%" {
+		t.Fatalf("transferPairs progress = %q, want 50.0%%", transfer[1].value)
+	}
+
+	torrent := torrentPairs(g)
+	if len(torrent)%4 != 0 {
+		t.Fatalf("torrentPairs len = %d, want multiple of 4", len(torrent))
+	}
+	if len(torrent) != 20 {
+		t.Fatalf("torrentPairs len = %d, want 20", len(torrent))
+	}
+	if len(torrent) == 0 || torrent[0].label != i18n.T(i18n.KeyGenName) {
+		t.Fatalf("torrentPairs first label = %q, want %q", torrent[0].label, i18n.T(i18n.KeyGenName))
+	}
+	// Empty values fall back to "-".
+	for _, p := range torrent {
+		if p.label == i18n.T(i18n.KeyGenError) && p.value != "-" {
+			t.Fatalf("torrentPairs Error = %q, want -", p.value)
+		}
+		if p.label == i18n.T(i18n.KeyGenLabels) && p.value != "-" {
+			t.Fatalf("torrentPairs Labels = %q, want -", p.value)
+		}
+	}
+}
+
+func TestM19IsHTTPURL(t *testing.T) {
+	if !isHTTPURL("https://example.com/x") {
+		t.Fatal("isHTTPURL(https) = false, want true")
+	}
+	if !isHTTPURL("http://example.com") {
+		t.Fatal("isHTTPURL(http) = false, want true")
+	}
+	if !isHTTPURL("  https://example.com  ") {
+		t.Fatal("isHTTPURL(trimmed https) = false, want true")
+	}
+	if isHTTPURL("just some comment") {
+		t.Fatal("isHTTPURL(plain) = true, want false")
+	}
+	if isHTTPURL("") {
+		t.Fatal("isHTTPURL(empty) = true, want false")
+	}
+}
+
+func TestM19PickOpenTarget(t *testing.T) {
+	// Single file opens itself.
+	rel, isFile, ok := pickOpenTarget([]model.FileInfo{{Name: "movie.mkv"}})
+	if !ok || !isFile || rel != "movie.mkv" {
+		t.Fatalf("single: (%q, %v, %v), want (movie.mkv, true, true)", rel, isFile, ok)
+	}
+
+	// Video + subtitle (either order, case-insensitive) opens the video.
+	for _, files := range [][]model.FileInfo{
+		{{Name: "show/Movie.MKV"}, {Name: "show/Movie.SRT"}},
+		{{Name: "show/Movie.srt"}, {Name: "show/Movie.mkv"}},
+	} {
+		rel, isFile, ok := pickOpenTarget(files)
+		if !ok || !isFile || rel != "show/Movie.mkv" && rel != "show/Movie.MKV" {
+			t.Fatalf("video+subtitle %v: (%q, %v, %v), want video file", files, rel, isFile, ok)
+		}
+	}
+
+	// Two non-video files open their common directory.
+	rel, isFile, ok = pickOpenTarget([]model.FileInfo{
+		{Name: "pack/a.txt"}, {Name: "pack/b.txt"},
+	})
+	if !ok || isFile || rel != "pack" {
+		t.Fatalf("two non-video: (%q, %v, %v), want (pack, false, true)", rel, isFile, ok)
+	}
+
+	// Files at the root have no common directory.
+	rel, isFile, ok = pickOpenTarget([]model.FileInfo{
+		{Name: "a.txt"}, {Name: "b.txt"},
+	})
+	if !ok || isFile || rel != "" {
+		t.Fatalf("root files: (%q, %v, %v), want (, false, true)", rel, isFile, ok)
+	}
+
+	// Three files in divergent subdirectories open only the shared prefix.
+	rel, isFile, ok = pickOpenTarget([]model.FileInfo{
+		{Name: "root/sub1/a.txt"}, {Name: "root/sub2/b.txt"}, {Name: "root/c.txt"},
+	})
+	if !ok || isFile || rel != "root" {
+		t.Fatalf("three divergent: (%q, %v, %v), want (root, false, true)", rel, isFile, ok)
+	}
+
+	// No files: not ok.
+	if _, _, ok := pickOpenTarget(nil); ok {
+		t.Fatal("no files: ok = true, want false")
+	}
+}
+
+func TestM19BuildGeneralView(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	defer i18n.SetLanguage(i18n.LangEnglish)
+	i18n.SetLanguage(i18n.LangEnglish)
+
+	if v := buildGeneralView(sampleGeneralInfo()); v == nil {
+		t.Fatal("buildGeneralView with URL comment = nil")
+	}
+	g := sampleGeneralInfo()
+	g.Comment = "plain comment, not a URL"
+	if v := buildGeneralView(g); v == nil {
+		t.Fatal("buildGeneralView with plain comment = nil")
+	}
+	if v := buildGeneralView(nil); v == nil {
+		t.Fatal("buildGeneralView(nil) = nil")
+	}
+}

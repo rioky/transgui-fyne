@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -49,6 +50,7 @@ func (l fixedHeightLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.detailsStatus = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
 	c.generalLabel = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
+	c.generalHolder = container.NewMax(c.generalLabel)
 	c.prioritySelect = widget.NewSelect(priorityOptions(), c.onPriorityChanged)
 	c.prioritySelect.SetSelected(i18n.T(i18n.KeyPriorityNormal))
 
@@ -58,7 +60,7 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPriority)+":"), c.prioritySelect,
 			widget.NewButton(i18n.T(i18n.KeyLabelOpenFolder), c.openSelectedDownloadDir)),
 		nil, nil,
-		container.NewVScroll(c.generalLabel),
+		container.NewVScroll(c.generalHolder),
 	)
 
 	// Peers tab.
@@ -169,7 +171,13 @@ func (c *controller) loadDetails(id int64) {
 			}
 			if errGeneral == nil {
 				c.detailGeneral = general
-				c.generalLabel.SetText(generalInfoText(general))
+				if c.generalHolder != nil {
+					c.generalHolder.RemoveAll()
+					c.generalHolder.Add(buildGeneralView(general))
+					c.generalHolder.Refresh()
+				} else {
+					c.generalLabel.SetText(generalInfoText(general))
+				}
 				c.suppressPriority = true
 				c.prioritySelect.SetSelected(priorityName(general.BandwidthPriority))
 				c.suppressPriority = false
@@ -385,6 +393,172 @@ func (c *controller) openSelectedFile() {
 	}
 }
 
+// openCurrentTorrent opens the selected torrent's main file or folder
+// (double-click), fetched fresh via GetFiles. A single file opens
+// itself; a video+subtitle pair opens the video; otherwise the
+// common directory of all files (or the download dir) opens.
+func (c *controller) openCurrentTorrent() {
+	if !c.hasSelection {
+		return
+	}
+	id := c.selectedID
+	go func() {
+		client := c.currentClient()
+		var tf *model.TorrentFiles
+		if client != nil {
+			if fetched, err := client.GetFiles(id); err == nil {
+				tf = fetched
+			} else if c.detailFiles != nil && c.detailFiles.ID == id {
+				tf = c.detailFiles
+			}
+		} else if c.detailFiles != nil && c.detailFiles.ID == id {
+			tf = c.detailFiles
+		}
+		if tf == nil {
+			return
+		}
+		fetchedDir := tf.DownloadDir
+		files := tf.Files
+		fyne.Do(func() {
+			if !c.hasSelection || c.selectedID != id {
+				return
+			}
+			relPath, isFile, ok := pickOpenTarget(files)
+			if !ok {
+				return
+			}
+			downloadDir := fetchedDir
+			if downloadDir == "" && c.detailGeneral != nil {
+				downloadDir = c.detailGeneral.DownloadDir
+			}
+			if downloadDir == "" {
+				if t, ok := c.selectedTorrent(); ok {
+					downloadDir = t.DownloadDir
+				}
+			}
+			var remote string
+			if relPath == "" {
+				remote = downloadDir
+			} else if downloadDir == "" {
+				remote = relPath
+			} else {
+				remote = strings.TrimRight(downloadDir, "/") + "/" + relPath
+			}
+			if remote == "" {
+				return
+			}
+			local := MapRemoteToLocal(remote, c.pathMappings)
+			if local == "" {
+				if c.window != nil {
+					dialog.ShowInformation(i18n.T(i18n.KeyDialogPathMappings), fmt.Sprintf(i18n.T(i18n.KeyLabelNoPathMapping), remote), c.window)
+				}
+				return
+			}
+			if err := openLocalPath(local, isFile); err != nil && c.window != nil {
+				dialog.ShowError(err, c.window)
+			}
+		})
+	}()
+}
+
+// fileExtension returns the lower-cased extension (including dot) of
+// the final path segment of name, or "" when there is none.
+func fileExtension(name string) string {
+	base := name
+	if idx := strings.LastIndex(base, "/"); idx >= 0 {
+		base = base[idx+1:]
+	}
+	if idx := strings.LastIndex(base, "."); idx >= 0 {
+		return strings.ToLower(base[idx:])
+	}
+	return ""
+}
+
+func isVideoFile(name string) bool {
+	switch fileExtension(name) {
+	case ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".m4v", ".webm", ".ts",
+		".mpg", ".mpeg", ".flv", ".rm", ".rmvb", ".3gp", ".ogv", ".divx",
+		".vob", ".m2ts", ".mts":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSubtitleFile(name string) bool {
+	switch fileExtension(name) {
+	case ".srt", ".sub", ".ass", ".ssa", ".vtt", ".idx", ".sup", ".ttml", ".smi":
+		return true
+	default:
+		return false
+	}
+}
+
+// parentDir returns the directory portion of a daemon-relative path
+// (segments before the last "/"), or "" for root-level files.
+func parentDir(name string) string {
+	idx := strings.LastIndex(name, "/")
+	if idx < 0 {
+		return ""
+	}
+	return name[:idx]
+}
+
+// commonPathPrefix returns the longest common directory prefix of all
+// file names (directory segments only), or "" when files share no
+// directory segment (e.g. all at the root).
+func commonPathPrefix(files []model.FileInfo) string {
+	if len(files) == 0 {
+		return ""
+	}
+	common := strings.Split(parentDir(files[0].Name), "/")
+	if len(common) == 1 && common[0] == "" {
+		return ""
+	}
+	for _, f := range files[1:] {
+		parent := parentDir(f.Name)
+		if parent == "" {
+			return ""
+		}
+		segs := strings.Split(parent, "/")
+		n := len(common)
+		if len(segs) < n {
+			n = len(segs)
+		}
+		i := 0
+		for i < n && common[i] == segs[i] {
+			i++
+		}
+		common = common[:i]
+		if len(common) == 0 {
+			return ""
+		}
+	}
+	return strings.Join(common, "/")
+}
+
+// pickOpenTarget chooses what a double-click opens: a single file
+// opens itself; exactly one video plus one subtitle opens the video;
+// otherwise the common directory of all files opens ("" for the
+// download-dir root). ok is false only when there are no files.
+func pickOpenTarget(files []model.FileInfo) (relPath string, isFile bool, ok bool) {
+	if len(files) == 0 {
+		return "", false, false
+	}
+	if len(files) == 1 {
+		return files[0].Name, true, true
+	}
+	if len(files) == 2 {
+		if isVideoFile(files[0].Name) && isSubtitleFile(files[1].Name) {
+			return files[0].Name, true, true
+		}
+		if isVideoFile(files[1].Name) && isSubtitleFile(files[0].Name) {
+			return files[1].Name, true, true
+		}
+	}
+	return commonPathPrefix(files), false, true
+}
+
 func priorityOptions() []string {
 	return []string{
 		i18n.T(i18n.KeyPriorityNormal), i18n.T(i18n.KeyPriorityHigh), i18n.T(i18n.KeyPriorityLow),
@@ -403,45 +577,194 @@ func priorityName(p int) string {
 }
 
 func generalInfoText(g *model.GeneralInfo) string {
+	if g == nil {
+		return ""
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Name: %s\n", truncate(g.Name, 200))
-	fmt.Fprintf(&b, "ID: %d  Status: %s\n", g.ID, i18n.StatusName(int(g.Status)))
-	fmt.Fprintf(&b, "Size: %s  Progress: %.1f%%\n", formatBytes(g.TotalSize), g.Progress()*100)
-	fmt.Fprintf(&b, "Down: %s  Up: %s  ETA: %s  Ratio: %.2f\n",
-		formatSpeed(g.RateDownload), formatSpeed(g.RateUpload), formatETA(g.ETA), g.UploadRatio)
-	fmt.Fprintf(&b, "Downloaded ever: %s  Uploaded ever: %s  Corrupt: %s\n",
-		formatBytes(g.DownloadedEver), formatBytes(g.UploadedEver), formatBytes(g.CorruptEver))
-	fmt.Fprintf(&b, "Added: %s  Done: %s  Last activity: %s\n",
-		formatTime(g.AddedDate), formatTime(g.DoneDate), formatTime(g.ActivityDate))
-	fmt.Fprintf(&b, "Download dir: %s\n", g.DownloadDir)
-	fmt.Fprintf(&b, "Pieces: %d x %s  Have valid: %s\n",
-		g.PieceCount, formatBytes(g.PieceSize), formatBytes(g.HaveValid))
-	fmt.Fprintf(&b, "Download limit: %s  Upload limit: %s  Max connected peers: %d\n",
-		limitText(g.DownloadLimit), limitText(g.UploadLimit), g.MaxConnectedPeers)
-	fmt.Fprintf(&b, "Seconds downloading: %d  Seconds seeding: %d\n", g.SecondsDownloading, g.SecondsSeeding)
-	fmt.Fprintf(&b, "Peers sending to us: %d  Peers getting from us: %d  Seeders: %d  Leechers: %d\n",
-		g.PeersSendingToUs, g.PeersGettingFromUs, g.Seeders, g.Leechers)
-	fmt.Fprintf(&b, "Next announce: %s  Private: %v\n", formatTime(g.NextAnnounceTime), g.IsPrivate)
+	fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenName), truncate(g.Name, 200))
+	fmt.Fprintf(&b, "%s: %d  %s: %s\n", i18n.T(i18n.KeyGenID), g.ID, i18n.T(i18n.KeyGenStatus), i18n.StatusName(int(g.Status)))
+	fmt.Fprintf(&b, "%s: %s  %s: %.1f%%\n", i18n.T(i18n.KeyGenSize), formatBytes(g.TotalSize), i18n.T(i18n.KeyGenProgress), g.Progress()*100)
+	fmt.Fprintf(&b, "%s: %s  %s: %s  %s: %s  %s: %.2f\n",
+		i18n.T(i18n.KeyGenDownSpeed), formatSpeed(g.RateDownload), i18n.T(i18n.KeyGenUpSpeed), formatSpeed(g.RateUpload), i18n.T(i18n.KeyGenETA), formatETA(g.ETA), i18n.T(i18n.KeyGenRatio), g.UploadRatio)
+	fmt.Fprintf(&b, "%s: %s  %s: %s  %s: %s\n",
+		i18n.T(i18n.KeyGenDownloadedEver), formatBytes(g.DownloadedEver), i18n.T(i18n.KeyGenUploadedEver), formatBytes(g.UploadedEver), i18n.T(i18n.KeyGenCorruptEver), formatBytes(g.CorruptEver))
+	fmt.Fprintf(&b, "%s: %s  %s: %s  %s: %s\n",
+		i18n.T(i18n.KeyGenAdded), formatTime(g.AddedDate), i18n.T(i18n.KeyGenDone), formatTime(g.DoneDate), i18n.T(i18n.KeyGenLastActivity), formatTime(g.ActivityDate))
+	fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenDownloadDir), g.DownloadDir)
+	fmt.Fprintf(&b, "%s: %d x %s  %s: %s\n",
+		i18n.T(i18n.KeyGenPieces), g.PieceCount, formatBytes(g.PieceSize), i18n.T(i18n.KeyGenHaveValid), formatBytes(g.HaveValid))
+	fmt.Fprintf(&b, "%s: %s  %s: %s  %s: %d\n",
+		i18n.T(i18n.KeyGenDownloadLimit), limitText(g.DownloadLimit), i18n.T(i18n.KeyGenUploadLimit), limitText(g.UploadLimit), i18n.T(i18n.KeyGenMaxConnectedPeers), g.MaxConnectedPeers)
+	fmt.Fprintf(&b, "%s: %d  %s: %d\n", i18n.T(i18n.KeyGenSecondsDownloading), g.SecondsDownloading, i18n.T(i18n.KeyGenSecondsSeeding), g.SecondsSeeding)
+	fmt.Fprintf(&b, "%s: %d  %s: %d  %s: %d  %s: %d\n",
+		i18n.T(i18n.KeyGenPeersSending), g.PeersSendingToUs, i18n.T(i18n.KeyGenPeersGetting), g.PeersGettingFromUs, i18n.T(i18n.KeyGenSeeders), g.Seeders, i18n.T(i18n.KeyGenLeechers), g.Leechers)
+	private := i18n.T(i18n.KeyNo)
+	if g.IsPrivate {
+		private = i18n.T(i18n.KeyYes)
+	}
+	fmt.Fprintf(&b, "%s: %s  %s: %s\n", i18n.T(i18n.KeyGenNextAnnounce), formatTime(g.NextAnnounceTime), i18n.T(i18n.KeyGenPrivate), private)
 	if len(g.Labels) > 0 {
-		fmt.Fprintf(&b, "Labels: %s\n", strings.Join(g.Labels, ", "))
+		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenLabels), strings.Join(g.Labels, ", "))
 	}
 	if g.ErrorString != "" {
-		fmt.Fprintf(&b, "Error: %s\n", g.ErrorString)
+		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenError), g.ErrorString)
 	}
 	if g.AnnounceResponse != "" {
-		fmt.Fprintf(&b, "Announce response: %s\n", truncate(g.AnnounceResponse, 200))
+		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenAnnounceResponse), truncate(g.AnnounceResponse, 200))
 	}
 	if g.Comment != "" {
-		fmt.Fprintf(&b, "Comment: %s\n", truncate(g.Comment, 200))
+		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenComment), truncate(g.Comment, 200))
 	}
 	return b.String()
 }
 
 func limitText(limit int64) string {
 	if limit <= 0 {
-		return "unlimited"
+		return i18n.T(i18n.KeyGenUnlimited)
 	}
 	return formatSpeed(limit)
+}
+
+// generalPair is one label/value entry in the General tab grids.
+type generalPair struct {
+	label string
+	value string
+}
+
+// orDash returns s, or "-" when s is empty or only whitespace.
+func orDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "-"
+	}
+	return s
+}
+
+// transferPairs returns the 15 Transfer-section pairs (multiple of 3,
+// for a GridWithColumns(6) = 3 pairs per row).
+func transferPairs(g *model.GeneralInfo) []generalPair {
+	if g == nil {
+		return nil
+	}
+	return []generalPair{
+		{i18n.T(i18n.KeyGenStatus), i18n.StatusName(int(g.Status))},
+		{i18n.T(i18n.KeyGenProgress), fmt.Sprintf("%.1f%%", g.Progress()*100)},
+		{i18n.T(i18n.KeyGenDownSpeed), formatSpeed(g.RateDownload)},
+		{i18n.T(i18n.KeyGenUpSpeed), formatSpeed(g.RateUpload)},
+		{i18n.T(i18n.KeyGenETA), formatETA(g.ETA)},
+		{i18n.T(i18n.KeyGenRatio), fmt.Sprintf("%.2f", g.UploadRatio)},
+		{i18n.T(i18n.KeyGenDownloadLimit), limitText(g.DownloadLimit)},
+		{i18n.T(i18n.KeyGenUploadLimit), limitText(g.UploadLimit)},
+		{i18n.T(i18n.KeyGenPeersSending), fmt.Sprintf("%d", g.PeersSendingToUs)},
+		{i18n.T(i18n.KeyGenPeersGetting), fmt.Sprintf("%d", g.PeersGettingFromUs)},
+		{i18n.T(i18n.KeyGenSeeders), fmt.Sprintf("%d", g.Seeders)},
+		{i18n.T(i18n.KeyGenLeechers), fmt.Sprintf("%d", g.Leechers)},
+		{i18n.T(i18n.KeyGenNextAnnounce), formatTime(g.NextAnnounceTime)},
+		{i18n.T(i18n.KeyGenSecondsDownloading), fmt.Sprintf("%d", g.SecondsDownloading)},
+		{i18n.T(i18n.KeyGenSecondsSeeding), fmt.Sprintf("%d", g.SecondsSeeding)},
+	}
+}
+
+// torrentPairs returns the 20 Torrent-section pairs (multiple of 2,
+// for a GridWithColumns(4) = 2 pairs per row; also a multiple of 4).
+func torrentPairs(g *model.GeneralInfo) []generalPair {
+	if g == nil {
+		return nil
+	}
+	private := i18n.T(i18n.KeyNo)
+	if g.IsPrivate {
+		private = i18n.T(i18n.KeyYes)
+	}
+	labels := "-"
+	if len(g.Labels) > 0 {
+		labels = strings.Join(g.Labels, ", ")
+	}
+	return []generalPair{
+		{i18n.T(i18n.KeyGenName), orDash(truncate(g.Name, 200))},
+		{i18n.T(i18n.KeyGenID), fmt.Sprintf("%d", g.ID)},
+		{i18n.T(i18n.KeyGenSize), formatBytes(g.TotalSize)},
+		{i18n.T(i18n.KeyGenSizeWhenDone), formatBytes(g.SizeWhenDone)},
+		{i18n.T(i18n.KeyGenLeftUntilDone), formatBytes(g.LeftUntilDone)},
+		{i18n.T(i18n.KeyGenDownloadDir), orDash(g.DownloadDir)},
+		{i18n.T(i18n.KeyGenAdded), formatTime(g.AddedDate)},
+		{i18n.T(i18n.KeyGenDone), formatTime(g.DoneDate)},
+		{i18n.T(i18n.KeyGenLastActivity), formatTime(g.ActivityDate)},
+		{i18n.T(i18n.KeyGenPieces), fmt.Sprintf("%d x %s", g.PieceCount, formatBytes(g.PieceSize))},
+		{i18n.T(i18n.KeyGenHaveValid), formatBytes(g.HaveValid)},
+		{i18n.T(i18n.KeyGenMaxConnectedPeers), fmt.Sprintf("%d", g.MaxConnectedPeers)},
+		{i18n.T(i18n.KeyGenDownloadedEver), formatBytes(g.DownloadedEver)},
+		{i18n.T(i18n.KeyGenUploadedEver), formatBytes(g.UploadedEver)},
+		{i18n.T(i18n.KeyGenCorruptEver), formatBytes(g.CorruptEver)},
+		{i18n.T(i18n.KeyGenError), orDash(g.ErrorString)},
+		{i18n.T(i18n.KeyGenAnnounceResponse), orDash(truncate(g.AnnounceResponse, 200))},
+		{i18n.T(i18n.KeyGenLabels), labels},
+		{i18n.T(i18n.KeyGenPrivate), private},
+		{i18n.T(i18n.KeyGenPriority), priorityName(g.BandwidthPriority)},
+	}
+}
+
+// addGeneralPairs appends label/value widget pairs to grid, in order.
+func addGeneralPairs(grid *fyne.Container, pairs []generalPair) {
+	for _, p := range pairs {
+		label := widget.NewLabel(p.label)
+		label.Truncation = fyne.TextTruncateEllipsis
+		grid.Add(label)
+		value := p.value
+		if strings.TrimSpace(value) == "" {
+			value = "-"
+		}
+		v := widget.NewLabel(value)
+		v.Wrapping = fyne.TextWrapWord
+		grid.Add(v)
+	}
+}
+
+// isHTTPURL reports whether s, trimmed, starts with http:// or https://.
+func isHTTPURL(s string) bool {
+	t := strings.TrimSpace(s)
+	return strings.HasPrefix(t, "http://") || strings.HasPrefix(t, "https://")
+}
+
+// buildGeneralView builds the General tab content: a Transfer grid
+// (GridWithColumns(6)), a Torrent grid (GridWithColumns(4)) and a
+// full-width comment row below them.
+func buildGeneralView(g *model.GeneralInfo) fyne.CanvasObject {
+	transferHeader := widget.NewLabel(i18n.T(i18n.KeyLabelGeneralTransfer))
+	transferHeader.Wrapping = fyne.TextWrapWord
+	transferGrid := container.NewGridWithColumns(6)
+	addGeneralPairs(transferGrid, transferPairs(g))
+
+	torrentHeader := widget.NewLabel(i18n.T(i18n.KeyLabelGeneralTorrent))
+	torrentHeader.Wrapping = fyne.TextWrapWord
+	torrentGrid := container.NewGridWithColumns(4)
+	addGeneralPairs(torrentGrid, torrentPairs(g))
+
+	commentLabel := widget.NewLabel(i18n.T(i18n.KeyGenComment))
+	commentLabel.Wrapping = fyne.TextWrapWord
+	var commentValue fyne.CanvasObject
+	comment := ""
+	if g != nil {
+		comment = strings.TrimSpace(g.Comment)
+	}
+	if comment == "" {
+		lbl := widget.NewLabel("-")
+		lbl.Wrapping = fyne.TextWrapWord
+		commentValue = lbl
+	} else if isHTTPURL(comment) {
+		if parsed, err := url.Parse(comment); err == nil {
+			commentValue = widget.NewHyperlink(comment, parsed)
+		} else {
+			lbl := widget.NewLabel(truncate(comment, 400))
+			lbl.Wrapping = fyne.TextWrapWord
+			commentValue = lbl
+		}
+	} else {
+		lbl := widget.NewLabel(truncate(comment, 400))
+		lbl.Wrapping = fyne.TextWrapWord
+		commentValue = lbl
+	}
+	commentRow := container.NewVBox(commentLabel, commentValue)
+
+	return container.NewVBox(transferHeader, transferGrid, torrentHeader, torrentGrid, commentRow)
 }
 
 func peerCellText(p model.Peer, col int) string {

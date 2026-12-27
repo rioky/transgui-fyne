@@ -10,6 +10,8 @@ import (
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"transgui-fyne/internal/i18n"
 )
 
 // tableOverlayLayout lays out the table full-size and the transparent
@@ -65,6 +67,8 @@ type tableContextOverlay struct {
 	table            *widget.Table
 	headerHeight     float32
 	pendingModifiers fyne.KeyModifier
+	lastTapRow       int
+	lastTapTime      time.Time
 }
 
 var (
@@ -129,7 +133,7 @@ func (t zeroPaddingTheme) Size(name fyne.ThemeSizeName) float32 {
 // a row, and zebra backgrounds touch instead of showing divider gaps.
 func makeTableWithOverlayForRowHeight(ctrl *controller, table *widget.Table) fyne.CanvasObject {
 	h := headerHeightForRowHeight(ctrl.rowHeight)
-	overlay := &tableContextOverlay{ctrl: ctrl, table: table, headerHeight: float32(h)}
+	overlay := &tableContextOverlay{ctrl: ctrl, table: table, headerHeight: float32(h), lastTapRow: -1}
 	overlay.ExtendBaseWidget(overlay)
 	inner := fyne.NewContainerWithLayout(tableOverlayLayout{headerHeight: float32(h)}, table, overlay)
 	var base fyne.Theme
@@ -190,10 +194,32 @@ func snapTableTapY(tableY, headerHeight float32, rowHeight int, padding float32)
 // 1..padding+2 px, selecting the row above the gap. snapTableTapY
 // is kept for tests but no longer relied on here, since it snaps
 // by viewport Y only and ignores the table's scroll offset.
+// noteTap records a successful tap and opens the torrent when the
+// same row was tapped again within 400ms (double-click). prevRow and
+// prevTime are the values captured before the tap attempts.
+func (o *tableContextOverlay) noteTap(prevRow int, prevTime time.Time) {
+	if o.ctrl == nil || !o.ctrl.hasSelection {
+		o.lastTapRow = -1
+		o.lastTapTime = time.Time{}
+		return
+	}
+	row := o.ctrl.selectedRow
+	if !prevTime.IsZero() && row == prevRow && time.Since(prevTime) < 400*time.Millisecond {
+		o.ctrl.openCurrentTorrent()
+		o.lastTapRow = -1
+		o.lastTapTime = time.Time{}
+		return
+	}
+	o.lastTapRow = row
+	o.lastTapTime = time.Now()
+}
+
 func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 	if o.table == nil || e == nil {
 		return
 	}
+	prevRow := o.lastTapRow
+	prevTime := o.lastTapTime
 	orig := o.table.OnSelected
 	fired := false
 	o.table.OnSelected = func(id widget.TableCellID) {
@@ -211,10 +237,12 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 		return fired
 	}
 	if tapAt(0) {
+		o.noteTap(prevRow, prevTime)
 		return
 	}
 	o.table.UnselectAll()
 	if tapAt(0) {
+		o.noteTap(prevRow, prevTime)
 		return
 	}
 	padding := theme.Size(theme.SizeNamePadding)
@@ -223,6 +251,7 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 	}
 	for d := float32(1); d <= padding+2; d++ {
 		if tapAt(d) {
+			o.noteTap(prevRow, prevTime)
 			return
 		}
 	}
@@ -284,11 +313,11 @@ func (o *tableContextOverlay) showContextMenu(pos fyne.Position) {
 		return
 	}
 	menu := fyne.NewMenu("",
-		fyne.NewMenuItem("Start", o.ctrl.startSelected),
-		fyne.NewMenuItem("Stop", o.ctrl.stopSelected),
-		fyne.NewMenuItem("Verify", o.ctrl.verifySelected),
-		fyne.NewMenuItem("Remove", o.ctrl.removeSelected),
-		fyne.NewMenuItem("Open folder", o.ctrl.openSelectedDownloadDir),
+		fyne.NewMenuItem(i18n.T(i18n.KeyStart), o.ctrl.startSelected),
+		fyne.NewMenuItem(i18n.T(i18n.KeyStop), o.ctrl.stopSelected),
+		fyne.NewMenuItem(i18n.T(i18n.KeyVerify), o.ctrl.verifySelected),
+		fyne.NewMenuItem(i18n.T(i18n.KeyRemove), o.ctrl.removeSelected),
+		fyne.NewMenuItem(i18n.T(i18n.KeyLabelOpenFolder), o.ctrl.openSelectedDownloadDir),
 	)
 	if canvas := o.ctrl.window.Canvas(); canvas != nil {
 		widget.ShowPopUpMenuAtPosition(menu, canvas, pos)
