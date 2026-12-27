@@ -1,0 +1,5 @@
+transgui-fyne (0.2.0-1) unstable; urgency=medium
+
+  * Initial Debian packaging.
+
+ -- Reki <reki@nekolayer.net>  Sun, 27 Dec 2026 00:00:00 +0300

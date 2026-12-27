@@ -1,0 +1,28 @@
+Source: transgui-fyne
+Section: utils
+Priority: optional
+Maintainer: Reki <reki@nekolayer.net>
+Build-Depends: debhelper-compat (= 13),
+               golang (>= 1.25.5),
+               gcc,
+               pkg-config,
+               libgl1-mesa-dev,
+               libx11-dev,
+               libxcursor-dev,
+               libxrandr-dev,
+               libxinerama-dev,
+               libxi-dev,
+               libxkbcommon-dev,
+               libdbus-1-dev
+Standards-Version: 4.7.0
+Homepage: https://github.com/rioky/transgui-fyne
+Rules-Requires-Root: no
+
+Package: transgui-fyne
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends},
+         ${misc:Depends}
+Description: Go + Fyne rewrite of Transmission Remote GUI
+ A desktop (and Android) client for the Transmission JSON-RPC daemon.
+ Single binary with delta sync, thousands of torrents, server profiles
+ and path mappings.

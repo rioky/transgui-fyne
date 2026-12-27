@@ -1,0 +1,27 @@
+#!/usr/bin/make -f
+# Build transgui-fyne from the module root (not the dh_golang layout).
+export CGO_ENABLED=1
+export GOFLAGS := -trimpath -mod=readonly
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	go build -trimpath -ldflags "-s -w" -o transgui-fyne .
+
+override_dh_auto_install:
+	install -Dm755 transgui-fyne debian/transgui-fyne/usr/bin/transgui-fyne
+	install -Dm644 packaging/linux/transgui-fyne.desktop \
+		debian/transgui-fyne/usr/share/applications/transgui-fyne.desktop
+	install -Dm644 icon.png \
+		debian/transgui-fyne/usr/share/icons/hicolor/512x512/apps/transgui-fyne.png
+	install -Dm644 README.md \
+		debian/transgui-fyne/usr/share/doc/transgui-fyne/README.md
+
+override_dh_auto_clean:
+	rm -f transgui-fyne
+	dh_auto_clean
+
+override_dh_installdocs:
+	# README.md is installed by override_dh_auto_install.
+	true

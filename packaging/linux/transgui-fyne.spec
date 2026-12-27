@@ -1,0 +1,62 @@
+# RPM spec for transgui-fyne. Build from the GitHub tag tarball:
+#   rpmbuild -bb packaging/linux/transgui-fyne.spec
+# Requires Go >= 1.25.5 and the Fyne/GLFW C dependencies below.
+# Bump Version (and Release) on each release; see packaging/linux/README.md.
+Name:           transgui-fyne
+Version:        0.2.0
+Release:        1%{?dist}
+Summary:        Go + Fyne rewrite of Transmission Remote GUI
+
+License:         GPL-2.0-or-later
+URL:            https://github.com/rioky/transgui-fyne
+Source0:        https://github.com/rioky/transgui-fyne/archive/refs/tags/v%{version}.tar.gz
+
+BuildRequires:  gcc
+BuildRequires:  pkgconfig
+BuildRequires:  go >= 1.25.5
+BuildRequires:  mesa-libGL-devel
+BuildRequires:  libX11-devel
+BuildRequires:  libXcursor-devel
+BuildRequires:  libXrandr-devel
+BuildRequires:  libXinerama-devel
+BuildRequires:  libXi-devel
+BuildRequires:  libxkbcommon-devel
+BuildRequires:  dbus-devel
+Requires:       libGL
+Requires:       libX11
+Requires:       libXcursor
+Requires:       libXrandr
+Requires:       libXinerama
+Requires:       libXi
+Requires:       libxkbcommon
+Requires:       dbus-libs
+
+%description
+Go + Fyne rewrite of Transmission Remote GUI: a desktop (and Android)
+client for the Transmission JSON-RPC daemon. Single binary, delta sync,
+thousands of torrents, server profiles and path mappings.
+
+%prep
+%autosetup -n %{name}-%{version}
+
+%build
+# CGO is required (Fyne/GLFW). Build from the module root.
+export CGO_ENABLED=1
+go build -trimpath -ldflags "-s -w" -o transgui-fyne .
+
+%install
+install -Dm755 transgui-fyne %{buildroot}%{_bindir}/transgui-fyne
+install -Dm644 packaging/linux/transgui-fyne.desktop \
+    %{buildroot}%{_datadir}/applications/transgui-fyne.desktop
+install -Dm644 icon.png \
+    %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/transgui-fyne.png
+
+%files
+%{_bindir}/transgui-fyne
+%{_datadir}/applications/transgui-fyne.desktop
+%{_datadir}/icons/hicolor/512x512/apps/transgui-fyne.png
+%doc README.md
+
+%changelog
+* Sun Dec 27 2026 Reki <reki@nekolayer.net> - 0.2.0-1
+- Initial RPM packaging.

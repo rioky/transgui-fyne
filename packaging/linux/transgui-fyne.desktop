@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Transmission Remote GUI (Fyne)
+GenericName=Transmission Remote Client
+Comment=Go + Fyne rewrite of Transmission Remote GUI
+Exec=transgui-fyne %u
+Icon=transgui-fyne
+Terminal=false
+Categories=Utility;Network;
+MimeType=application/x-bittorrent;
+StartupNotify=false

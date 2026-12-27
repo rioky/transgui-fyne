@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0
+Upstream-Name: transgui-fyne
+Upstream-Contact: Reki <reki@nekolayer.net>
+Source: https://github.com/rioky/transgui-fyne
+License: GPL-2.0-or-later
+
+Files: *
+Copyright: 2026 Reki
+License: GPL-2.0-or-later
