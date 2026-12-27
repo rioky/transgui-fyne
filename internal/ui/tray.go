@@ -95,6 +95,10 @@ func (c *controller) setupTray() bool {
 // "SystrayClass", uID 100) — independent of Fyne's focus state — and
 // clearTray's transparent icon plus the delay are kept as a fallback
 // for Explorer to register the change before app.Quit().
+// findOwnSystrayWindow scopes the lookup to this process: a plain
+// FindWindowW would grab another process's SystrayClass (e.g. the
+// running app's, when the test binary calls deleteWindowsTrayIcon)
+// and delete its icon.
 func (c *controller) quitFromTray() {
 	c.quitting = true
 	c.clearTray()
