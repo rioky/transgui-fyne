@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"reflect"
 	"testing"
 
 	"fyne.io/fyne/v2/test"
+
+	"transgui-fyne/internal/model"
 )
 
 func TestAddHistoryMRUAndCap(t *testing.T) {
@@ -43,6 +46,82 @@ func TestAddHistoryCapTen(t *testing.T) {
 	}
 	if got := len(c.loadDownloadDirHistory()); got != maxAddHistory {
 		t.Fatalf("history length = %d, want cap %d", got, maxAddHistory)
+	}
+}
+
+func TestMergeDownloadDirOptions(t *testing.T) {
+	cases := []struct {
+		name     string
+		history  []string
+		existing []string
+		want     []string
+	}{
+		{
+			name:     "history first, existing appended, deduped",
+			history:  []string{"/recent", "/shared"},
+			existing: []string{"/existing", "/shared", "/other"},
+			want:     []string{"/recent", "/shared", "/existing", "/other"},
+		},
+		{
+			name:     "existing only",
+			history:  nil,
+			existing: []string{"/a", "/b"},
+			want:     []string{"/a", "/b"},
+		},
+		{
+			name:     "history only",
+			history:  []string{"/a"},
+			existing: nil,
+			want:     []string{"/a"},
+		},
+		{
+			name:     "both empty",
+			history:  nil,
+			existing: nil,
+			want:     nil,
+		},
+		{
+			name:     "blanks and duplicates trimmed",
+			history:  []string{"  ", "/a", "/a"},
+			existing: []string{" /a ", "/b", ""},
+			want:     []string{"/a", "/b"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mergeDownloadDirOptions(tc.history, tc.existing); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("mergeDownloadDirOptions(%v, %v) = %v, want %v", tc.history, tc.existing, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExistingDownloadDirsFromStore(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	c := &controller{app: app, store: model.NewStore()}
+	// Nothing known yet: no full-info fetch.
+	c.store.ApplySnapshot([]model.Torrent{
+		{ID: 1, Name: "a", DownloadDir: "/home/user/Downloads"},
+		{ID: 2, Name: "b"},
+		{ID: 3, Name: "c"},
+	})
+	if got := c.existingDownloadDirs(); got != nil {
+		t.Fatalf("before full fetch existingDownloadDirs = %v, want nil", got)
+	}
+	c.store.UpdateDownloadDirs([]model.Torrent{
+		{ID: 1, DownloadDir: "/home/user/Downloads"},
+		{ID: 2, DownloadDir: "/home/user/Downloads/Torrents"},
+		{ID: 3, DownloadDir: ""},
+	})
+	got := c.existingDownloadDirs()
+	want := []string{"/home/user/Downloads", "/home/user/Downloads/Torrents"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("existingDownloadDirs = %v, want %v (full paths, unknown skipped)", got, want)
+	}
+	// A nil store is safe.
+	if got := (&controller{app: app}).existingDownloadDirs(); got != nil {
+		t.Fatalf("nil store existingDownloadDirs = %v, want nil", got)
 	}
 }
 

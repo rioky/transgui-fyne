@@ -28,7 +28,7 @@ const (
 // .torrent file's bytes or a magnet URI. All pending torrents share
 // the dialog's download-location / paused choices (Deluge-style).
 type pendingAdd struct {
-	Name     string // display name: torrent name (parsed from the
+	Name string // display name: torrent name (parsed from the
 	// .torrent info dict, or the magnet dn= param), else file name
 	FileName string // original .torrent file name (files only)
 	Data     []byte // .torrent contents (files only)
@@ -141,8 +141,12 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 	// another PC, so no local folder dialog) prefilled with the last
 	// chosen location or, failing that, the server's default
 	// download-dir; the user edits the full path by hand. A recent
-	// history select (choosing fills the entry; Delete drops it)
-	// backs it up.
+	// locations select (choosing fills the entry; Delete drops it
+	// from this dialog) backs it up: saved history first, then the
+	// download folders already in use by the current torrent set
+	// (the location filter's folders, full paths), so a folder a
+	// torrent already uses is offered even if it was never picked
+	// in this dialog before.
 	locationEntry := widget.NewEntry()
 	locationEntry.SetPlaceHolder(i18n.T(i18n.KeyLabelAddServerDefault))
 	switch {
@@ -159,13 +163,26 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 		}
 	})
 	historySelect.PlaceHolder = i18n.T(i18n.KeyLabelAddHistory)
+	// Folders dropped via Delete while this dialog is open: saved
+	// history entries stay dropped after closing, existing folders
+	// just hide until the next open (they still exist on the server).
+	hiddenExisting := make(map[string]bool)
 	refreshHistory := func() {
-		history := c.loadDownloadDirHistory()
-		if len(history) == 0 {
+		options := mergeDownloadDirOptions(c.loadDownloadDirHistory(), c.existingDownloadDirs())
+		if len(hiddenExisting) > 0 {
+			kept := options[:0]
+			for _, dir := range options {
+				if !hiddenExisting[dir] {
+					kept = append(kept, dir)
+				}
+			}
+			options = kept
+		}
+		if len(options) == 0 {
 			historySelect.SetOptions(nil)
 			return
 		}
-		historySelect.SetOptions(history)
+		historySelect.SetOptions(options)
 	}
 	refreshHistory()
 	deleteHistoryBtn := widget.NewButton(i18n.T(i18n.KeyLabelDeleteHistory), func() {
@@ -177,6 +194,7 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 			return
 		}
 		c.removeDownloadDirHistory(dir)
+		hiddenExisting[dir] = true
 		refreshHistory()
 	})
 	pausedCheck := widget.NewCheck(i18n.T(i18n.KeyLabelAddPaused), nil)
@@ -531,4 +549,42 @@ func (c *controller) removeDownloadDirHistory(dir string) {
 		}
 	}
 	c.saveDownloadDirHistory(out)
+}
+
+// existingDownloadDirs returns the distinct, non-empty downloadDirs
+// already in use by the current torrent set — the folders offered
+// by the location filter — in LocationCounts order (alphabetical).
+// Nil until a full-info fetch has populated downloadDirs, matching
+// the filter's "not yet known" state.
+func (c *controller) existingDownloadDirs() []string {
+	if c.store == nil || !c.store.DownloadDirsKnown() {
+		return nil
+	}
+	var out []string
+	for _, lc := range c.store.LocationCounts() {
+		if strings.TrimSpace(lc.Dir) != "" {
+			out = append(out, lc.Dir)
+		}
+	}
+	return out
+}
+
+// mergeDownloadDirOptions builds the Add dialog's recent-locations
+// list: saved history (most recent first) followed by existing
+// download folders not already in the history. Full paths only,
+// trimmed and de-duplicated; nil when both inputs are empty.
+func mergeDownloadDirOptions(history, existing []string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, dirs := range [][]string{history, existing} {
+		for _, dir := range dirs {
+			dir = strings.TrimSpace(dir)
+			if dir == "" || seen[dir] {
+				continue
+			}
+			seen[dir] = true
+			out = append(out, dir)
+		}
+	}
+	return out
 }
