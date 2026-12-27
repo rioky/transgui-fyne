@@ -101,6 +101,7 @@ var (
 	_ desktop.Mouseable = (*tableContextOverlay)(nil)
 	_ desktop.Hoverable = (*tableContextOverlay)(nil)
 	_ fyne.Tappable     = (*tableContextOverlay)(nil)
+	_ fyne.Focusable    = (*tableContextOverlay)(nil)
 )
 
 // zeroPaddingTheme delegates to the current app theme but reports
@@ -244,6 +245,7 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 	if o.table == nil || e == nil {
 		return
 	}
+	defer o.focusGrid()
 	prevRow := o.lastTapRow
 	prevTime := o.lastTapTime
 	orig := o.table.OnSelected
@@ -293,6 +295,7 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 }
 
 func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {
+	defer o.focusGrid()
 	if o.ctrl != nil {
 		o.ctrl.lastHoverAt = time.Now()
 	}
@@ -347,6 +350,130 @@ func (o *tableContextOverlay) MouseIn(e *desktop.MouseEvent) {
 func (o *tableContextOverlay) MouseOut() {
 	if o.table != nil {
 		o.table.MouseOut()
+	}
+}
+
+// FocusGained/FocusLost are no-ops: the overlay takes focus so its
+// TypedKey can handle PageUp/PageDown/Home/End (stock Table.TypedKey
+// only knows arrows and Space), delegating every other key to the
+// table. The whole-row selection is the overlay/controller's own
+// state, not Table's focus marker, so losing Table focus is free.
+func (o *tableContextOverlay) FocusGained() {}
+func (o *tableContextOverlay) FocusLost()   {}
+
+func (o *tableContextOverlay) TypedRune(r rune) {
+	if o.table != nil {
+		o.table.TypedRune(r)
+	}
+}
+
+// focusGrid gives the overlay the keyboard focus after a grid tap:
+// Table.Tapped focuses the Table itself, which would swallow the
+// page keys again. Guarded for tests with a bare controller.
+func (o *tableContextOverlay) focusGrid() {
+	if o.ctrl == nil || o.ctrl.window == nil {
+		return
+	}
+	if canvas := o.ctrl.window.Canvas(); canvas != nil {
+		canvas.Focus(o)
+	}
+}
+
+func (o *tableContextOverlay) TypedKey(ev *fyne.KeyEvent) {
+	if ev == nil || o.table == nil {
+		return
+	}
+	switch ev.Name {
+	case fyne.KeyPageDown:
+		o.pageRow(1)
+	case fyne.KeyPageUp:
+		o.pageRow(-1)
+	case fyne.KeyHome:
+		o.gotoRow(0)
+	case fyne.KeyEnd:
+		if o.table.Length != nil {
+			if rows, _ := o.table.Length(); rows > 0 {
+				o.gotoRow(rows - 1)
+			}
+		}
+	default:
+		o.table.TypedKey(ev)
+	}
+}
+
+// tablePageStep returns how many data rows a PageUp/PageDown jumps:
+// the rows that fit in the table viewport below the header, at least
+// one. Page keys move the highlight/selection by this many rows,
+// exactly as pressing Down/Up that many times would.
+func tablePageStep(viewportHeight float32, headerHeight, rowHeight int) int {
+	if rowHeight <= 0 {
+		rowHeight = 32
+	}
+	if headerHeight < 0 {
+		headerHeight = 0
+	}
+	if viewportHeight <= float32(headerHeight) {
+		return 1
+	}
+	visible := int((viewportHeight - float32(headerHeight)) / float32(rowHeight))
+	if visible < 1 {
+		return 1
+	}
+	return visible
+}
+
+// pageRow moves the selection one page in dir (+1 down, -1 up),
+// clamped to the view. With no selection the implicit cursor is
+// row 0, so PageDown lands on the first row of the next page.
+func (o *tableContextOverlay) pageRow(dir int) {
+	if dir == 0 || o.table.Length == nil {
+		return
+	}
+	rows, _ := o.table.Length()
+	if rows <= 0 {
+		return
+	}
+	rowHeight := 32
+	if o.ctrl != nil && o.ctrl.rowHeight > 0 {
+		rowHeight = o.ctrl.rowHeight
+	}
+	step := tablePageStep(o.table.Size().Height, int(o.headerHeight), rowHeight)
+	base := 0
+	if o.ctrl != nil && o.ctrl.hasSelection && o.ctrl.selectedRow >= 0 {
+		base = o.ctrl.selectedRow
+	}
+	target := base + dir*step
+	if target < 0 {
+		target = 0
+	}
+	if target > rows-1 {
+		target = rows - 1
+	}
+	o.gotoRow(target)
+}
+
+// gotoRow highlights and selects row, scrolling it into view via
+// Table.Highlight/Select. Highlight fires OnHighlighted (which may
+// already select the row); the explicit Select makes the page/Home/
+// End keys select even when a recent mouse hover would have made
+// OnHighlighted skip promotion. Select is a no-op for the same cell.
+func (o *tableContextOverlay) gotoRow(row int) {
+	if o.table.Length == nil {
+		return
+	}
+	rows, cols := o.table.Length()
+	if rows <= 0 || cols <= 0 {
+		return
+	}
+	if row < 0 {
+		row = 0
+	}
+	if row > rows-1 {
+		row = rows - 1
+	}
+	o.table.Highlight(widget.TableCellID{Row: row, Col: 0})
+	if o.ctrl != nil {
+		o.table.Select(widget.TableCellID{Row: row, Col: 0})
 	}
 }
 
