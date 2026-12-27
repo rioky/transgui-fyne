@@ -10,12 +10,19 @@ import (
 
 // ServerProfile is one connection profile: host+port only (no URL).
 type ServerProfile struct {
-	Name     string `json:"name"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
-	Scheme   string `json:"scheme"` // "http" or "https", default "http"
+	Name        string `json:"name"`
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	Username    string `json:"username,omitempty"`
+	Password    string `json:"password,omitempty"`
+	Scheme      string `json:"scheme"` // "http" or "https", default "http"
+	RPCPath     string `json:"rpcPath,omitempty"`
+	UseProxy    bool   `json:"useProxy,omitempty"`
+	ProxyHost   string `json:"proxyHost,omitempty"`
+	ProxyPort   int    `json:"proxyPort,omitempty"`
+	ProxyUser   string `json:"proxyUser,omitempty"`
+	ProxyPass   string `json:"proxyPass,omitempty"`
+	ProxySocks5 bool   `json:"proxySocks5,omitempty"`
 }
 
 const defaultProfileName = "Local"
@@ -29,18 +36,72 @@ func defaultProfile() ServerProfile {
 func normalizeProfile(p ServerProfile) ServerProfile {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Host = strings.TrimSpace(p.Host)
+	p.ProxyHost = strings.TrimSpace(p.ProxyHost)
+	p.ProxyUser = strings.TrimSpace(p.ProxyUser)
 	if p.Scheme != "https" {
 		p.Scheme = "http"
 	}
 	if p.Port <= 0 || p.Port > 65535 {
 		p.Port = defaultPort
 	}
+	p.RPCPath = strings.TrimSpace(p.RPCPath)
+	if p.RPCPath == "" {
+		p.RPCPath = "/transmission/rpc"
+	} else {
+		if !strings.HasPrefix(p.RPCPath, "/") {
+			p.RPCPath = "/" + p.RPCPath
+		}
+		for len(p.RPCPath) > 1 && strings.HasSuffix(p.RPCPath, "/") {
+			p.RPCPath = strings.TrimSuffix(p.RPCPath, "/")
+		}
+	}
+	if p.UseProxy && p.ProxyPort <= 0 {
+		if p.ProxySocks5 {
+			p.ProxyPort = 1080
+		} else {
+			p.ProxyPort = 8080
+		}
+	}
 	return p
 }
 
 func profileURL(p ServerProfile) string {
 	p = normalizeProfile(p)
-	return fmt.Sprintf("%s://%s:%d/transmission/rpc", p.Scheme, p.Host, p.Port)
+	return fmt.Sprintf("%s://%s:%d%s", p.Scheme, p.Host, p.Port, p.RPCPath)
+}
+
+// proxyURLForProfile returns the proxy URL for p, or "" when no proxy
+// is configured. SOCKS5 proxies use socks5h so DNS is resolved via
+// the proxy; other proxies use http. The port defaults via
+// normalizeProfile (1080 for SOCKS5, 8080 otherwise).
+func proxyURLForProfile(p ServerProfile) string {
+	p = normalizeProfile(p)
+	if !p.UseProxy {
+		return ""
+	}
+	host := strings.TrimSpace(p.ProxyHost)
+	if host == "" {
+		return ""
+	}
+	if p.ProxyPort <= 0 {
+		if p.ProxySocks5 {
+			p.ProxyPort = 1080
+		} else {
+			p.ProxyPort = 8080
+		}
+	}
+	scheme := "http"
+	if p.ProxySocks5 {
+		scheme = "socks5h"
+	}
+	u := &url.URL{
+		Scheme: scheme,
+		Host:   fmt.Sprintf("%s:%d", host, p.ProxyPort),
+	}
+	if strings.TrimSpace(p.ProxyUser) != "" {
+		u.User = url.UserPassword(strings.TrimSpace(p.ProxyUser), p.ProxyPass)
+	}
+	return u.String()
 }
 
 func encodeProfiles(profiles []ServerProfile) string {
@@ -108,6 +169,9 @@ func profileFromLegacyURL(rawURL string) ServerProfile {
 	if u.User != nil {
 		p.Username = u.User.Username()
 		p.Password, _ = u.User.Password()
+	}
+	if u.Path != "" {
+		p.RPCPath = u.Path
 	}
 	return p
 }

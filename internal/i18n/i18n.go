@@ -197,6 +197,18 @@ const (
 	KeyLabelDiscoverySection        = "label.discovery_section"
 	KeyLabelSpeedLimitsSection      = "label.speed_limits_section"
 	KeyLabelQueuesSection           = "label.queues_section"
+	KeyLabelRPCPath                 = "label.rpc_path"
+	KeyLabelUseProxy                = "label.use_proxy"
+	KeyLabelProxyHost               = "label.proxy_host"
+	KeyLabelProxyPort               = "label.proxy_port"
+	KeyLabelProxySocks5             = "label.proxy_socks5"
+	KeyLabelProxyUser               = "label.proxy_user"
+	KeyLabelProxyPassword           = "label.proxy_password"
+	KeyLabelFontSize                = "label.font_size"
+	KeyFontSizeSmall                = "font_size.small"
+	KeyFontSizeNormal               = "font_size.normal"
+	KeyFontSizeLarge                = "font_size.large"
+	KeyFontSizeExtraLarge           = "font_size.extra_large"
 
 	KeySortName      = "sort.name"
 	KeySortID        = "sort.id"
@@ -233,6 +245,49 @@ const (
 	KeyTrackerLeechers     = "tracker.leechers"
 	KeyTrackerLastResult   = "tracker.last_result"
 	KeyTrackerNextAnnounce = "tracker.next_announce"
+
+	KeyLabelGeneralTransfer = "label.general_transfer"
+	KeyLabelGeneralTorrent  = "label.general_torrent"
+
+	KeyGenStatus             = "gen.status"
+	KeyGenProgress           = "gen.progress"
+	KeyGenDownSpeed          = "gen.down_speed"
+	KeyGenUpSpeed            = "gen.up_speed"
+	KeyGenETA                = "gen.eta"
+	KeyGenRatio              = "gen.ratio"
+	KeyGenDownloadLimit      = "gen.download_limit"
+	KeyGenUploadLimit        = "gen.upload_limit"
+	KeyGenPeersSending       = "gen.peers_sending"
+	KeyGenPeersGetting       = "gen.peers_getting"
+	KeyGenSeeders            = "gen.seeders"
+	KeyGenLeechers           = "gen.leechers"
+	KeyGenNextAnnounce       = "gen.next_announce"
+	KeyGenSecondsDownloading = "gen.seconds_downloading"
+	KeyGenSecondsSeeding     = "gen.seconds_seeding"
+	KeyGenName               = "gen.name"
+	KeyGenID                 = "gen.id"
+	KeyGenSize               = "gen.size"
+	KeyGenSizeWhenDone       = "gen.size_when_done"
+	KeyGenLeftUntilDone      = "gen.left_until_done"
+	KeyGenDownloadDir        = "gen.download_dir"
+	KeyGenAdded              = "gen.added"
+	KeyGenDone               = "gen.done"
+	KeyGenLastActivity       = "gen.last_activity"
+	KeyGenPieces             = "gen.pieces"
+	KeyGenHaveValid          = "gen.have_valid"
+	KeyGenMaxConnectedPeers  = "gen.max_connected_peers"
+	KeyGenDownloadedEver     = "gen.downloaded_ever"
+	KeyGenUploadedEver       = "gen.uploaded_ever"
+	KeyGenCorruptEver        = "gen.corrupt_ever"
+	KeyGenError              = "gen.error"
+	KeyGenAnnounceResponse   = "gen.announce_response"
+	KeyGenLabels             = "gen.labels"
+	KeyGenPrivate            = "gen.private"
+	KeyGenPriority           = "gen.priority"
+	KeyGenComment            = "gen.comment"
+	KeyGenUnlimited          = "gen.unlimited"
+	KeyYes                   = "yes"
+	KeyNo                    = "no"
 )
 
 var translations = map[string]map[string]string{
@@ -408,6 +463,18 @@ var translations = map[string]map[string]string{
 		KeyLabelDiscoverySection:        "Peer limits and discovery",
 		KeyLabelSpeedLimitsSection:      "Speed limits",
 		KeyLabelQueuesSection:           "Queues",
+		KeyLabelRPCPath:                 "RPC path",
+		KeyLabelUseProxy:                "Use proxy",
+		KeyLabelProxyHost:               "Proxy host",
+		KeyLabelProxyPort:               "Proxy port",
+		KeyLabelProxySocks5:             "SOCKS5 proxy",
+		KeyLabelProxyUser:               "Proxy username",
+		KeyLabelProxyPassword:           "Proxy password",
+		KeyLabelFontSize:                "Font size",
+		KeyFontSizeSmall:                "small",
+		KeyFontSizeNormal:               "normal",
+		KeyFontSizeLarge:                "large",
+		KeyFontSizeExtraLarge:           "extra large",
 		KeySortName:                     "Name",
 		KeySortID:                       "ID",
 		KeySortStatus:                   "Status",
@@ -439,6 +506,47 @@ var translations = map[string]map[string]string{
 		KeyTrackerLeechers:              "Leechers",
 		KeyTrackerLastResult:            "Last result",
 		KeyTrackerNextAnnounce:          "Next announce",
+		KeyLabelGeneralTransfer:         "Transfer",
+		KeyLabelGeneralTorrent:          "Torrent",
+		KeyGenStatus:                    "Status",
+		KeyGenProgress:                  "Progress",
+		KeyGenDownSpeed:                 "Down speed",
+		KeyGenUpSpeed:                   "Up speed",
+		KeyGenETA:                       "ETA",
+		KeyGenRatio:                     "Ratio",
+		KeyGenDownloadLimit:             "Download limit",
+		KeyGenUploadLimit:               "Upload limit",
+		KeyGenPeersSending:              "Peers sending to us",
+		KeyGenPeersGetting:              "Peers getting from us",
+		KeyGenSeeders:                   "Seeders",
+		KeyGenLeechers:                  "Leechers",
+		KeyGenNextAnnounce:              "Next announce",
+		KeyGenSecondsDownloading:        "Seconds downloading",
+		KeyGenSecondsSeeding:            "Seconds seeding",
+		KeyGenName:                      "Name",
+		KeyGenID:                        "ID",
+		KeyGenSize:                      "Size",
+		KeyGenSizeWhenDone:              "Size when done",
+		KeyGenLeftUntilDone:             "Left until done",
+		KeyGenDownloadDir:               "Download dir",
+		KeyGenAdded:                     "Added",
+		KeyGenDone:                      "Done",
+		KeyGenLastActivity:              "Last activity",
+		KeyGenPieces:                    "Pieces",
+		KeyGenHaveValid:                 "Have valid",
+		KeyGenMaxConnectedPeers:         "Max connected peers",
+		KeyGenDownloadedEver:            "Downloaded ever",
+		KeyGenUploadedEver:              "Uploaded ever",
+		KeyGenCorruptEver:               "Corrupt ever",
+		KeyGenError:                     "Error",
+		KeyGenAnnounceResponse:          "Announce response",
+		KeyGenLabels:                    "Labels",
+		KeyGenPrivate:                   "Private",
+		KeyGenPriority:                  "Bandwidth priority",
+		KeyGenComment:                   "Comment",
+		KeyGenUnlimited:                 "Unlimited",
+		KeyYes:                          "yes",
+		KeyNo:                           "no",
 	},
 	LangRussian: {
 		KeyStart:                        "Старт",
@@ -612,6 +720,18 @@ var translations = map[string]map[string]string{
 		KeyLabelDiscoverySection:        "Лимиты пиров и обнаружение",
 		KeyLabelSpeedLimitsSection:      "Лимиты скорости",
 		KeyLabelQueuesSection:           "Очереди",
+		KeyLabelRPCPath:                 "Путь RPC",
+		KeyLabelUseProxy:                "Использовать прокси",
+		KeyLabelProxyHost:               "Хост прокси",
+		KeyLabelProxyPort:               "Порт прокси",
+		KeyLabelProxySocks5:             "Прокси SOCKS5",
+		KeyLabelProxyUser:               "Имя пользователя прокси",
+		KeyLabelProxyPassword:           "Пароль прокси",
+		KeyLabelFontSize:                "Размер шрифта",
+		KeyFontSizeSmall:                "маленький",
+		KeyFontSizeNormal:               "обычный",
+		KeyFontSizeLarge:                "большой",
+		KeyFontSizeExtraLarge:           "очень большой",
 		KeySortName:                     "Имя",
 		KeySortID:                       "ID",
 		KeySortStatus:                   "Статус",
@@ -643,6 +763,47 @@ var translations = map[string]map[string]string{
 		KeyTrackerLeechers:              "Личеры",
 		KeyTrackerLastResult:            "Последний результат",
 		KeyTrackerNextAnnounce:          "Следующее объявление",
+		KeyLabelGeneralTransfer:         "Передача",
+		KeyLabelGeneralTorrent:          "Торрент",
+		KeyGenStatus:                    "Статус",
+		KeyGenProgress:                  "Прогресс",
+		KeyGenDownSpeed:                 "Скорость загрузки",
+		KeyGenUpSpeed:                   "Скорость отдачи",
+		KeyGenETA:                       "ETA",
+		KeyGenRatio:                     "Коэффициент",
+		KeyGenDownloadLimit:             "Лимит загрузки",
+		KeyGenUploadLimit:               "Лимит отдачи",
+		KeyGenPeersSending:              "Пиры, отправляющие нам",
+		KeyGenPeersGetting:              "Пиры, получающие от нас",
+		KeyGenSeeders:                   "Сиды",
+		KeyGenLeechers:                  "Личеры",
+		KeyGenNextAnnounce:              "Следующее объявление",
+		KeyGenSecondsDownloading:        "Секунд загрузки",
+		KeyGenSecondsSeeding:            "Секунд раздачи",
+		KeyGenName:                      "Имя",
+		KeyGenID:                        "ID",
+		KeyGenSize:                      "Размер",
+		KeyGenSizeWhenDone:              "Размер при завершении",
+		KeyGenLeftUntilDone:             "Осталось до завершения",
+		KeyGenDownloadDir:               "Директория загрузки",
+		KeyGenAdded:                     "Добавлено",
+		KeyGenDone:                      "Завершено",
+		KeyGenLastActivity:              "Последняя активность",
+		KeyGenPieces:                    "Кусочки",
+		KeyGenHaveValid:                 "Имеется валидных",
+		KeyGenMaxConnectedPeers:         "Макс. подключённых пиров",
+		KeyGenDownloadedEver:            "Скачано всего",
+		KeyGenUploadedEver:              "Отдано всего",
+		KeyGenCorruptEver:               "Повреждено всего",
+		KeyGenError:                     "Ошибка",
+		KeyGenAnnounceResponse:          "Ответ объявления",
+		KeyGenLabels:                    "Метки",
+		KeyGenPrivate:                   "Приватный",
+		KeyGenPriority:                  "Приоритет пропускной способности",
+		KeyGenComment:                   "Комментарий",
+		KeyGenUnlimited:                 "Без лимита",
+		KeyYes:                          "да",
+		KeyNo:                           "нет",
 	},
 }
 

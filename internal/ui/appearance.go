@@ -53,14 +53,64 @@ func (t lightButtonTheme) Size(name fyne.ThemeSizeName) float32 {
 	return t.Theme.Size(name)
 }
 
-// applyThemeVariant applies the built-in Fyne theme for the variant
-// immediately (no restart needed for new windows/dialogs).
-func applyThemeVariant(a fyne.App, variant string) {
-	if normalizeThemeVariant(variant) == themeVariantLight {
-		a.Settings().SetTheme(lightButtonTheme{theme.LightTheme()})
-	} else {
-		a.Settings().SetTheme(theme.DarkTheme())
+// scaledTextTheme wraps a base theme, scaling only the text sizes
+// relative to the 14px default: text -> textSize, heading ->
+// textSize*24/14, sub-heading -> *18/14, caption -> *11/14. All
+// other sizes, colours, fonts and icons delegate to the base theme.
+type scaledTextTheme struct {
+	base     fyne.Theme
+	textSize float32
+}
+
+func (t scaledTextTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	return t.base.Color(name, variant)
+}
+
+func (t scaledTextTheme) Font(style fyne.TextStyle) fyne.Resource {
+	return t.base.Font(style)
+}
+
+func (t scaledTextTheme) Icon(name fyne.ThemeIconName) fyne.Resource {
+	return t.base.Icon(name)
+}
+
+func (t scaledTextTheme) Size(name fyne.ThemeSizeName) float32 {
+	switch name {
+	case theme.SizeNameText:
+		return t.textSize
+	case theme.SizeNameHeadingText:
+		return t.textSize * 24 / 14
+	case theme.SizeNameSubHeadingText:
+		return t.textSize * 18 / 14
+	case theme.SizeNameCaptionText:
+		return t.textSize * 11 / 14
+	default:
+		return t.base.Size(name)
 	}
+}
+
+// applyThemeVariant applies the built-in Fyne theme for the variant
+// immediately (no restart needed for new windows/dialogs), at the
+// default 14px text size.
+func applyThemeVariant(a fyne.App, variant string) {
+	applyThemeScaled(a, variant, 0)
+}
+
+// applyThemeScaled applies the built-in Fyne theme for the variant at
+// the given text size. A size of <=0 or 14 uses the plain base theme;
+// other sizes wrap it in a scaledTextTheme.
+func applyThemeScaled(a fyne.App, variant string, textSize float32) {
+	var base fyne.Theme
+	if normalizeThemeVariant(variant) == themeVariantLight {
+		base = lightButtonTheme{theme.LightTheme()}
+	} else {
+		base = theme.DarkTheme()
+	}
+	if textSize <= 0 || textSize == 14 {
+		a.Settings().SetTheme(base)
+		return
+	}
+	a.Settings().SetTheme(scaledTextTheme{base: base, textSize: textSize})
 }
 
 // Allowed main-table row heights (M9, extended in M10 with 16 and 20).
@@ -111,6 +161,50 @@ func rowHeightForLabel(s string) int {
 	return 32
 }
 
+// Allowed font (text) sizes (M19): 12/14/16/18 px.
+var allowedFontSizes = []int{12, 14, 16, 18}
+
+func isAllowedFontSize(s int) bool {
+	for _, v := range allowedFontSizes {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func fontSizeLabel(s int) string {
+	var desc string
+	switch s {
+	case 12:
+		desc = i18n.T(i18n.KeyFontSizeSmall)
+	case 16:
+		desc = i18n.T(i18n.KeyFontSizeLarge)
+	case 18:
+		desc = i18n.T(i18n.KeyFontSizeExtraLarge)
+	default:
+		desc = i18n.T(i18n.KeyFontSizeNormal)
+	}
+	return fmt.Sprintf("%d px (%s)", s, desc)
+}
+
+func fontSizeOptions() []string {
+	opts := make([]string, 0, len(allowedFontSizes))
+	for _, s := range allowedFontSizes {
+		opts = append(opts, fontSizeLabel(s))
+	}
+	return opts
+}
+
+func fontSizeForLabel(s string) int {
+	for _, v := range allowedFontSizes {
+		if fontSizeLabel(v) == s {
+			return v
+		}
+	}
+	return 14
+}
+
 // showAppearance opens the unified Settings dialog (M13); the
 // Appearance tab holds the theme and row-height controls. Kept as
 // a wrapper for any old callers.
@@ -139,9 +233,16 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 		c.rowHeight = 32
 	}
 	rowHeightSelect.SetSelected(rowHeightLabel(c.rowHeight))
+	fontSizeSelect := widget.NewSelect(fontSizeOptions(), nil)
+	fontSize := int(c.fontScale)
+	if !isAllowedFontSize(fontSize) {
+		fontSize = 14
+	}
+	fontSizeSelect.SetSelected(fontSizeLabel(fontSize))
 	form := c.makeForm([]formField{
 		{label: i18n.T(i18n.KeyLabelTheme), widget: themeSelect},
 		{label: i18n.T(i18n.KeyLabelRowHeight), widget: rowHeightSelect},
+		{label: i18n.T(i18n.KeyLabelFontSize), widget: fontSizeSelect},
 	})
 	saveBtn := widget.NewButton(i18n.T(i18n.KeyLabelSave), func() {
 		variant := themeVariantDark
@@ -150,7 +251,10 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 		}
 		c.themeVariant = variant
 		c.app.Preferences().SetString(prefThemeVariant, variant)
-		applyThemeVariant(c.app, variant)
+		size := fontSizeForLabel(fontSizeSelect.Selected)
+		c.fontScale = float32(size)
+		c.app.Preferences().SetInt(prefFontScale, size)
+		applyThemeScaled(c.app, variant, float32(size))
 		if h := rowHeightForLabel(rowHeightSelect.Selected); h != c.rowHeight {
 			c.rowHeight = h
 			c.app.Preferences().SetInt(prefRowHeight, h)

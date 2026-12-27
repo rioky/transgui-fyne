@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,7 @@ type Client struct {
 	username string
 	password string
 	timeout  time.Duration
+	proxyURL string
 	http     *http.Client
 
 	mu         sync.Mutex
@@ -54,15 +56,31 @@ func NewClient(baseURL, username, password string) *Client {
 
 // NewClientWithTimeout creates a client with an explicit timeout.
 func NewClientWithTimeout(baseURL, username, password string, timeout time.Duration) *Client {
+	return NewClientWithOptions(baseURL, username, password, timeout, "")
+}
+
+// NewClientWithOptions creates a client with an explicit timeout and
+// an optional proxy URL (empty for a direct connection).
+func NewClientWithOptions(baseURL, username, password string, timeout time.Duration, proxyURL string) *Client {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
+	}
+	httpClient := &http.Client{Timeout: timeout}
+	if proxyURL != "" {
+		if parsed, err := url.Parse(proxyURL); err == nil && parsed != nil {
+			httpClient = &http.Client{
+				Timeout:   timeout,
+				Transport: &http.Transport{Proxy: http.ProxyURL(parsed)},
+			}
+		}
 	}
 	return &Client{
 		baseURL:  strings.TrimRight(baseURL, "/"),
 		username: username,
 		password: password,
 		timeout:  timeout,
-		http:     &http.Client{Timeout: timeout},
+		proxyURL: proxyURL,
+		http:     httpClient,
 	}
 }
 
@@ -71,6 +89,9 @@ func (c *Client) Timeout() time.Duration { return c.timeout }
 
 // BaseURL returns the configured RPC base URL.
 func (c *Client) BaseURL() string { return c.baseURL }
+
+// ProxyURL returns the configured proxy URL, or "" for a direct connection.
+func (c *Client) ProxyURL() string { return c.proxyURL }
 
 // RPCVersion returns the detected RPC version, or 0 if not yet known.
 func (c *Client) RPCVersion() int {
@@ -180,7 +201,7 @@ func (c *Client) PortTest() (bool, error) {
 		return false, err
 	}
 	var resp struct {
-		PortTest  bool `json:"port-test"`
+		PortTest   bool `json:"port-test"`
 		PortIsOpen bool `json:"port-is-open"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {

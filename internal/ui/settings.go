@@ -39,6 +39,13 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 	userEntry := widget.NewEntry()
 	passEntry := widget.NewPasswordEntry()
 	schemeSelect := widget.NewSelect([]string{"http", "https"}, nil)
+	rpcPathEntry := widget.NewEntry()
+	useProxyCheck := widget.NewCheck(i18n.T(i18n.KeyLabelUseProxy), nil)
+	proxyHostEntry := widget.NewEntry()
+	proxyPortEntry := widget.NewEntry()
+	proxySocks5Check := widget.NewCheck(i18n.T(i18n.KeyLabelProxySocks5), nil)
+	proxyUserEntry := widget.NewEntry()
+	proxyPassEntry := widget.NewPasswordEntry()
 	intervalEntry := widget.NewEntry()
 	intervalEntry.SetText(strconv.Itoa(p.IntWithFallback(prefInterval, defaultIntervalForDevice())))
 	timeoutEntry := widget.NewEntry()
@@ -68,6 +75,17 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 		userEntry.SetText(prof.Username)
 		passEntry.SetText(prof.Password)
 		schemeSelect.SetSelected(prof.Scheme)
+		rpcPathEntry.SetText(prof.RPCPath)
+		useProxyCheck.SetChecked(prof.UseProxy)
+		proxyHostEntry.SetText(prof.ProxyHost)
+		if prof.ProxyPort > 0 {
+			proxyPortEntry.SetText(strconv.Itoa(prof.ProxyPort))
+		} else {
+			proxyPortEntry.SetText("")
+		}
+		proxySocks5Check.SetChecked(prof.ProxySocks5)
+		proxyUserEntry.SetText(prof.ProxyUser)
+		proxyPassEntry.SetText(prof.ProxyPass)
 		urlInfo.SetText(profileURL(prof))
 	}
 	refreshProfileOptions := func(selectName string) {
@@ -156,6 +174,13 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 		{label: i18n.T(i18n.KeyLabelUsername), widget: userEntry},
 		{label: i18n.T(i18n.KeyLabelPassword), widget: passEntry},
 		{label: i18n.T(i18n.KeyLabelScheme), widget: schemeSelect},
+		{label: i18n.T(i18n.KeyLabelRPCPath), widget: rpcPathEntry},
+		{label: i18n.T(i18n.KeyLabelUseProxy), widget: useProxyCheck},
+		{label: i18n.T(i18n.KeyLabelProxyHost), widget: proxyHostEntry},
+		{label: i18n.T(i18n.KeyLabelProxyPort), widget: proxyPortEntry},
+		{label: i18n.T(i18n.KeyLabelProxySocks5), widget: proxySocks5Check},
+		{label: i18n.T(i18n.KeyLabelProxyUser), widget: proxyUserEntry},
+		{label: i18n.T(i18n.KeyLabelProxyPassword), widget: proxyPassEntry},
 		{label: "", widget: urlInfo},
 		{label: i18n.T(i18n.KeyLabelRefreshInterval), widget: intervalEntry},
 		{label: i18n.T(i18n.KeyLabelConnectionTimeout), widget: timeoutEntry},
@@ -166,13 +191,26 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 		// old entry is replaced by name match on the old selected
 		// name: update in place when possible.
 		newName := strings.TrimSpace(nameEntry.Text)
+		// ProxyPort: only set when parsed > 0; normalizeProfile (via
+		// saveProfileAndSettings) fills 1080/8080 when UseProxy.
+		proxyPort := 0
+		if parsed, err := strconv.Atoi(strings.TrimSpace(proxyPortEntry.Text)); err == nil && parsed > 0 && parsed <= 65535 {
+			proxyPort = parsed
+		}
 		prof := ServerProfile{
-			Name:     newName,
-			Host:     strings.TrimSpace(hostEntry.Text),
-			Port:     parsePort(portEntry.Text),
-			Username: userEntry.Text,
-			Password: passEntry.Text,
-			Scheme:   schemeSelect.Selected,
+			Name:        newName,
+			Host:        strings.TrimSpace(hostEntry.Text),
+			Port:        parsePort(portEntry.Text),
+			Username:    userEntry.Text,
+			Password:    passEntry.Text,
+			Scheme:      schemeSelect.Selected,
+			RPCPath:     strings.TrimSpace(rpcPathEntry.Text),
+			UseProxy:    useProxyCheck.Checked,
+			ProxyHost:   strings.TrimSpace(proxyHostEntry.Text),
+			ProxyPort:   proxyPort,
+			ProxyUser:   proxyUserEntry.Text,
+			ProxyPass:   proxyPassEntry.Text,
+			ProxySocks5: proxySocks5Check.Checked,
 		}
 		if prof.Host == "" {
 			dialog.ShowError(fmt.Errorf("host is required"), c.window)
@@ -536,9 +574,32 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 	return container.NewVScroll(content)
 }
 
+// settingsDialogSize returns the desktop Settings dialog size for a
+// window of windowSize: 60% of the window width (minimum 720, capped
+// at 85%) by 65% of the window height (minimum 520, capped at 90%).
+// Unknown (non-positive) window sizes fall back to 720x520.
+func settingsDialogSize(windowSize fyne.Size) fyne.Size {
+	if windowSize.Width <= 0 || windowSize.Height <= 0 {
+		return fyne.NewSize(720, 520)
+	}
+	w := clampDialogSize(int(float64(windowSize.Width)*0.6), 720, int(float64(windowSize.Width)*0.85))
+	h := clampDialogSize(int(float64(windowSize.Height)*0.65), 520, int(float64(windowSize.Height)*0.9))
+	return fyne.NewSize(float32(w), float32(h))
+}
+
+func clampDialogSize(v, min, max int) int {
+	if v < min {
+		v = min
+	}
+	if v > max {
+		v = max
+	}
+	return v
+}
+
 // showSettingsTabbed opens the unified Settings dialog (M13) with
-// Connection, Server, Appearance and About tabs. Desktop size
-// 720x520; mobile ~90% of the window (via dialogSize).
+// Connection, Server, Appearance and About tabs. Desktop size is
+// settingsDialogSize(window); mobile ~90% of the window (via dialogSize).
 func (c *controller) showSettingsTabbed() {
 	aboutLabel := widget.NewLabel(fmt.Sprintf(i18n.T(i18n.KeyLabelAboutText), Version))
 	aboutLabel.Wrapping = fyne.TextWrapWord
@@ -551,7 +612,11 @@ func (c *controller) showSettingsTabbed() {
 	tabs.SetTabLocation(container.TabLocationTop)
 	d := dialog.NewCustom(i18n.T(i18n.KeySettings), i18n.T(i18n.KeyLabelClose), tabs, c.window)
 	if !c.isMobile {
-		d.Resize(fyne.NewSize(720, 520))
+		var windowSize fyne.Size
+		if c.window != nil && c.window.Canvas() != nil {
+			windowSize = c.window.Canvas().Size()
+		}
+		d.Resize(settingsDialogSize(windowSize))
 	} else {
 		d.Resize(c.dialogSize())
 	}
