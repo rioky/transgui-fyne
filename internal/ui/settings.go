@@ -40,6 +40,7 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 	passEntry := widget.NewPasswordEntry()
 	schemeSelect := widget.NewSelect([]string{"http", "https"}, nil)
 	rpcPathEntry := widget.NewEntry()
+	rpcPathEntry.SetPlaceHolder(defaultRPCPath)
 	useProxyCheck := widget.NewCheck(i18n.T(i18n.KeyLabelUseProxy), nil)
 	proxyHostEntry := widget.NewEntry()
 	proxyPortEntry := widget.NewEntry()
@@ -69,6 +70,10 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 	var profileSelect *widget.Select
 	var suppressSelect bool
 	loadFields := func(prof ServerProfile) {
+		// Show the values that will actually be used: a stored
+		// profile saved before a field had a default (e.g. an
+		// empty RPC path) must display that default, not "".
+		prof = normalizeProfile(prof)
 		nameEntry.SetText(prof.Name)
 		hostEntry.SetText(prof.Host)
 		portEntry.SetText(strconv.Itoa(prof.Port))
@@ -132,7 +137,7 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 				break
 			}
 		}
-		prof := ServerProfile{Name: name, Host: "", Port: envPort(), Scheme: "http"}
+		prof := ServerProfile{Name: name, Host: "", Port: envPort(), Scheme: "http", RPCPath: defaultRPCPath}
 		c.profiles = append(c.profiles, prof)
 		p.SetString(prefProfiles, encodeProfiles(c.profiles))
 		refreshProfileOptions(name)
@@ -239,6 +244,12 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 			c.profiles = kept
 		}
 		c.saveProfileAndSettings(prof, interval, timeout)
+		// Refresh the dropdown in place: without this a rename kept
+		// showing the old name (and a cleared RPC path stayed empty)
+		// until the dialog was reopened. loadFields also re-displays
+		// the normalized profile (e.g. the default RPC path).
+		refreshProfileOptions(prof.Name)
+		loadFields(prof)
 		lang := i18n.LangEnglish
 		if langSelect.Selected == i18n.DisplayName(i18n.LangRussian) {
 			lang = i18n.LangRussian

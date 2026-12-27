@@ -148,6 +148,25 @@ func NewStore() *Store {
 	}
 }
 
+// Reset drops every torrent and all server-derived view state:
+// filter, location and search query back to "all", downloadDirs
+// unknown again. Sort field/direction is a user preference, not
+// server data, so it is kept. Used when switching to another
+// server, so the previous server's torrents do not linger until
+// the first poll of the new one returns.
+func (s *Store) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.byID = make(map[int64]*Torrent)
+	s.order = nil
+	s.history = make(map[int64]*speedHistory)
+	s.filter = FilterAll
+	s.location = ""
+	s.downloadDirsKnown = false
+	s.query = ""
+	s.refreshViewLocked()
+}
+
 // Len returns the number of torrents in the store (unfiltered).
 func (s *Store) Len() int {
 	s.mu.RLock()

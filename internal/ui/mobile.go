@@ -123,6 +123,7 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 
 	search := widget.NewEntry()
 	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
+	c.mobileSearch = search
 	search.OnChanged = func(s string) {
 		c.store.SetQuery(s)
 		c.clearMultiSelection()

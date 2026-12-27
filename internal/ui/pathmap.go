@@ -79,6 +79,34 @@ func MapRemoteToLocal(remote string, mappings []PathMapping) string {
 	return strings.TrimRight(best.Local, "/\\") + sep + strings.TrimLeft(rest, "/\\")
 }
 
+// isLocalServer reports whether the active profile points at this
+// machine itself (see isLocalHost), so daemon paths are local paths.
+func (c *controller) isLocalServer() bool {
+	if c == nil {
+		return false
+	}
+	prof, ok := findProfile(c.profiles, c.activeProfile)
+	return ok && prof.IsLocal()
+}
+
+// resolveLocalPath turns a daemon (remote) path into a path that can
+// be opened on this machine: an explicit path mapping wins (longest
+// prefix, see MapRemoteToLocal); for a local server the remote path
+// is already local, so it is used as-is without any mapping; a remote
+// server without a matching mapping has no local path (ok == false).
+func (c *controller) resolveLocalPath(remote string) (string, bool) {
+	if strings.TrimSpace(remote) == "" {
+		return "", false
+	}
+	if local := MapRemoteToLocal(remote, c.pathMappings); local != "" {
+		return local, true
+	}
+	if c.isLocalServer() {
+		return remote, true
+	}
+	return "", false
+}
+
 // openLocalPath opens a local path with the OS default handler.
 // isFile selects file semantics on Windows (rundll32 vs explorer).
 func openLocalPath(localPath string, isFile bool) error {

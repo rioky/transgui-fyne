@@ -172,6 +172,7 @@ type controller struct {
 	sidebarLocationScroll  *container.Scroll                  // Scroll around the location box (spacer sizing)
 	sidebarLocationButtons []*sidebarLocationRow              // current desktop sidebar location rows
 	sidebarSearch          *widget.Entry                      // desktop sidebar search entry
+	mobileSearch           *widget.Entry                      // mobile filters-panel search entry
 	mainSplit              *container.Split                   // M13: resizable sidebar/table HSplit
 	freeSpaceLabel         *widget.Label                      // M10: bottom status bar free-space label (desktop)
 	serverDownloadDir      string                             // M19: last known server downloadDir, for shortening sidebar locations
@@ -334,13 +335,101 @@ func (c *controller) loadSettings() {
 	c.showFilters = p.BoolWithFallback(prefShowFilters, defaultShowFilters(c.isMobile))
 }
 
-// applyProfile reloads the RPC client for prof and requests a refresh.
+// applyProfile switches to prof: disconnect from the old server,
+// clear every piece of old-server state (main grid, details pane,
+// filters, search, status), and only then point the RPC client at
+// the new profile and request a refresh. Bumping gen/detailGen
+// first discards in-flight polls/details from the old server, so
+// they cannot repopulate the cleared grids after the switch.
 func (c *controller) applyProfile(prof ServerProfile) {
 	prof = normalizeProfile(prof)
+	c.activeProfile = prof.Name
+
+	c.gen.Add(1)
+	c.detailGen.Add(1)
+	c.mobileDetailGen.Add(1)
+	if c.store != nil {
+		c.store.Reset()
+	}
+	c.clearMultiSelection()
+	// Details pane: drop the old torrent's peers/files/trackers and
+	// restore the "no torrent selected" placeholder.
+	c.detailPeers = nil
+	c.detailFiles = nil
+	c.detailTrackers = nil
+	c.detailGeneral = nil
+	c.selectedFilePath = ""
+	if c.detailsStatus != nil {
+		c.detailsStatus.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
+	}
+	if c.generalLabel != nil {
+		c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
+	}
+	if c.generalHolder != nil {
+		c.generalHolder.RemoveAll()
+		c.generalHolder.Add(c.generalLabel)
+		c.generalHolder.Refresh()
+	}
+	if c.prioritySelect != nil {
+		c.suppressPriority = true
+		c.prioritySelect.SetSelected(i18n.T(i18n.KeyPriorityNormal))
+		c.suppressPriority = false
+	}
+	if c.peerTable != nil {
+		c.peerTable.Refresh()
+	}
+	if c.trackerTable != nil {
+		c.trackerTable.Refresh()
+	}
+	// Rebuilds the file table from (now nil) detailFiles, clearing
+	// the selected file too; a no-op before the details pane exists.
+	c.refreshFileTree()
+	if c.statusLabel != nil {
+		if c.isMobile {
+			c.statusLabel.SetText(mobileStatusLine(false, 0, 0, ""))
+		} else {
+			c.statusLabel.SetText(i18n.T(i18n.KeyLabelStarting))
+		}
+	}
+	if c.freeSpaceLabel != nil {
+		c.freeSpaceLabel.SetText(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
+	}
+	// Search entries: clearing them fires OnChanged, which re-sets
+	// the (already reset) query and refreshes the grid. Guard on
+	// non-empty so a fresh UI is not churned.
+	if c.sidebarSearch != nil && c.sidebarSearch.Text != "" {
+		c.sidebarSearch.SetText("")
+	}
+	if c.mobileSearch != nil && c.mobileSearch.Text != "" {
+		c.mobileSearch.SetText("")
+	}
+	// Filter/location controls derive from the reset store: rebuild
+	// them now (all-zero counts, "All") instead of waiting for the
+	// first poll of the new server.
+	if c.store != nil {
+		c.refreshFilterSelects()
+	}
+	if c.table != nil {
+		c.resetTableScroll()
+		c.table.Refresh()
+	}
+	if c.mobileList != nil {
+		c.mobileList.UnselectAll()
+		c.mobileList.Refresh()
+	}
+	// Server-derived metadata from the old server.
+	c.serverVersion = ""
+	c.serverRPCVersion = 0
+	c.serverDownloadDir = ""
+	c.locationFetchFailed = false
+	c.pollCount = 0
+	c.mobileConnected = false
+	c.mobileFreeSpace = ""
+
+	// Connect to the new profile last.
 	c.mu.Lock()
 	c.client = rpc.NewClientWithOptions(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second, proxyURLForProfile(prof))
 	c.mu.Unlock()
-	c.gen.Add(1)
 	c.requestRefresh()
 }
 
@@ -987,9 +1076,15 @@ func (c *controller) pollOnce() {
 			c.locationFetchFailed = false
 			c.store.UpdateDownloadDirs(full)
 		}
+		if gen != c.gen.Load() {
+			return // profile switched mid-full-fetch; drop old metadata
+		}
 		// Cache server version/rpc-version for the status bar, and
 		// use the same session-get for free space (desktop only).
 		if info, serr := client.SessionGet(); serr == nil {
+			if gen != c.gen.Load() {
+				return // profile switched during session-get
+			}
 			c.serverVersion = info.Version
 			c.serverRPCVersion = info.RPCVersion
 			c.serverDownloadDir = info.DownloadDir

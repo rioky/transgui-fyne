@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -29,6 +30,7 @@ type ServerProfile struct {
 const defaultProfileName = "Local"
 const fallbackHost = "localhost"
 const fallbackPort = 9091
+const defaultRPCPath = "/transmission/rpc"
 
 // Environment overrides for the first-run default profile. A saved
 // profile in preferences always wins; env only seeds the default
@@ -71,6 +73,10 @@ func envScheme() string {
 }
 
 func defaultProfile() ServerProfile {
+	rpcPath := envValue("TRANSMISSION_RPC_PATH")
+	if rpcPath == "" {
+		rpcPath = defaultRPCPath
+	}
 	p := ServerProfile{
 		Name:     defaultProfileName,
 		Host:     envHost(),
@@ -78,7 +84,7 @@ func defaultProfile() ServerProfile {
 		Scheme:   envScheme(),
 		Username: envValue("TRANSMISSION_USER"),
 		Password: envValue("TRANSMISSION_PASSWORD"),
-		RPCPath:  envValue("TRANSMISSION_RPC_PATH"),
+		RPCPath:  rpcPath,
 	}
 	if raw := envValue("TRANSMISSION_URL"); raw != "" {
 		p = applyURLToProfile(p, raw)
@@ -99,7 +105,7 @@ func normalizeProfile(p ServerProfile) ServerProfile {
 	}
 	p.RPCPath = strings.TrimSpace(p.RPCPath)
 	if p.RPCPath == "" {
-		p.RPCPath = "/transmission/rpc"
+		p.RPCPath = defaultRPCPath
 	} else {
 		if !strings.HasPrefix(p.RPCPath, "/") {
 			p.RPCPath = "/" + p.RPCPath
@@ -116,6 +122,31 @@ func normalizeProfile(p ServerProfile) ServerProfile {
 		}
 	}
 	return p
+}
+
+// isLocalHost reports whether host names this machine itself:
+// "localhost" (any case), a loopback address (127.0.0.0/8, ::1) or
+// the unspecified address (0.0.0.0 / ::, i.e. listen-all). For such
+// a server the daemon's paths are local paths, so files can be
+// opened directly without a path mapping.
+func isLocalHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	host = strings.Trim(host, "[]")
+	if host == "" {
+		return false
+	}
+	if host == "localhost" || host == "0.0.0.0" || host == "::" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+// IsLocal reports whether the profile points at this machine itself.
+func (p ServerProfile) IsLocal() bool {
+	return isLocalHost(p.Host)
 }
 
 func profileURL(p ServerProfile) string {

@@ -158,7 +158,9 @@ func (c *controller) loadDetails(id int64) {
 	c.detailGen.Add(1)
 	gen := c.detailGen.Load()
 	fyne.Do(func() {
-		c.detailsStatus.SetText(fmt.Sprintf("Loading details for torrent %d…", id))
+		if gen == c.detailGen.Load() && c.detailsStatus != nil {
+			c.detailsStatus.SetText(fmt.Sprintf("Loading details for torrent %d…", id))
+		}
 	})
 	go func() {
 		client := c.currentClient()
@@ -383,7 +385,8 @@ func (c *controller) setFilePriority(n *fileNode, priority int) {
 }
 
 // openSelectedDownloadDir opens the selected torrent's downloadDir,
-// mapped through pathMappings. Shows a dialog when no mapping matches.
+// mapped through pathMappings (or used as-is for a local server).
+// Shows a dialog when no mapping matches a remote server.
 func (c *controller) openSelectedDownloadDir() {
 	remoteDir := ""
 	if c.detailGeneral != nil && c.detailGeneral.DownloadDir != "" {
@@ -395,8 +398,8 @@ func (c *controller) openSelectedDownloadDir() {
 		dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
 		return
 	}
-	local := MapRemoteToLocal(remoteDir, c.pathMappings)
-	if local == "" {
+	local, ok := c.resolveLocalPath(remoteDir)
+	if !ok {
 		dialog.ShowInformation(i18n.T(i18n.KeyDialogPathMappings), fmt.Sprintf(i18n.T(i18n.KeyLabelNoPathMapping), remoteDir), c.window)
 		return
 	}
@@ -406,7 +409,8 @@ func (c *controller) openSelectedDownloadDir() {
 }
 
 // openSelectedFile opens the selected file in the file tree, mapped
-// through pathMappings. A directory selection opens as a folder.
+// through pathMappings (or used as-is for a local server). A
+// directory selection opens as a folder.
 func (c *controller) openSelectedFile() {
 	if c.selectedFilePath == "" {
 		dialog.ShowError(fmt.Errorf("select a file first"), c.window)
@@ -442,8 +446,8 @@ func (c *controller) openSelectedFile() {
 			isFile = false
 		}
 	}
-	local := MapRemoteToLocal(remotePath, c.pathMappings)
-	if local == "" {
+	local, ok := c.resolveLocalPath(remotePath)
+	if !ok {
 		dialog.ShowInformation(i18n.T(i18n.KeyDialogPathMappings), fmt.Sprintf(i18n.T(i18n.KeyLabelNoPathMapping), remotePath), c.window)
 		return
 	}
@@ -506,8 +510,8 @@ func (c *controller) openCurrentTorrent() {
 			if remote == "" {
 				return
 			}
-			local := MapRemoteToLocal(remote, c.pathMappings)
-			if local == "" {
+			local, ok := c.resolveLocalPath(remote)
+			if !ok {
 				if c.window != nil {
 					dialog.ShowInformation(i18n.T(i18n.KeyDialogPathMappings), fmt.Sprintf(i18n.T(i18n.KeyLabelNoPathMapping), remote), c.window)
 				}
