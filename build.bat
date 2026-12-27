@@ -33,8 +33,9 @@ echo ==^> bin\ui.test.exe
 bin\ui.test.exe || goto :fail
 echo ==^> go vet ./...
 go vet ./... || goto :fail
-echo ==^> go build -o transgui-fyne.exe .
-go build -o transgui-fyne.exe . || goto :fail
+rem -H windowsgui: no separate empty console window on Windows.
+echo ==^> go build -ldflags "-H windowsgui" -o transgui-fyne.exe .
+go build -ldflags "-H windowsgui" -o transgui-fyne.exe . || goto :fail
 
 if /i "%~1"=="android" (
   where fyne >nul 2>&1 || (

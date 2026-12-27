@@ -137,6 +137,7 @@ type controller struct {
 	stopBtn                *widget.Button
 	verifyBtn              *widget.Button
 	removeBtn              *widget.Button
+	toolbarSep             *widget.Separator                  // shown only with a selection, between general and torrent actions
 	rowHeight              int                                // M9: ui.rowHeight, default 32
 	fontScale              float32                            // M19: ui.fontScale, default 14 (normal)
 	showFilters            bool                               // M10: ui.showFilters, desktop default true, mobile false
@@ -147,6 +148,7 @@ type controller struct {
 	sidebarPanel           fyne.CanvasObject                  // desktop filter sidebar (~240px)
 	sidebarFilterButtons   map[model.Filter]*sidebarStatusRow // desktop sidebar status rows
 	sidebarLocationBox     *fyne.Container                    // VBox of desktop sidebar location buttons (M13)
+	sidebarLocationScroll  *container.Scroll                  // Scroll around the location box (spacer sizing)
 	sidebarLocationButtons []*sidebarLocationRow              // current desktop sidebar location rows
 	sidebarSearch          *widget.Entry                      // desktop sidebar search entry
 	mainSplit              *container.Split                   // M13: resizable sidebar/table HSplit
@@ -193,7 +195,7 @@ type controller struct {
 	selectedRows     map[int]bool
 	anchorRow        int
 	pendingModifiers fyne.KeyModifier
-	// lastHoverAt is set by the overlay's MouseMoved. OnHighlighted
+	// lastHoverAt is set by the overlay's MouseIn/MouseMoved/MouseDown. OnHighlighted
 	// uses it to tell a mouse hover (just stamped, fires
 	// OnHighlighted via Table.MouseMoved) from a keyboard arrow
 	// (stale), so only arrows move the whole-row selection.
@@ -214,7 +216,7 @@ type controller struct {
 	detailFiles      *model.TorrentFiles
 	detailTrackers   []model.Tracker
 	detailGeneral    *model.GeneralInfo
-	selectedFilePath string // full daemon-relative path of the selected file in the file tree
+	selectedFilePath string    // full daemon-relative path of the selected file in the file tree
 	addState         *addState // pending list of the open Add dialog (nil when closed)
 }
 
@@ -374,13 +376,18 @@ func (c *controller) build() fyne.CanvasObject {
 	c.stopBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), c.stopSelected)
 	c.verifyBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), c.verifySelected)
 	c.removeBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyRemove), theme.DeleteIcon(), c.removeSelected)
+	c.toolbarSep = widget.NewSeparator()
 	c.updateSelectionButtons()
+	// Order: Filters, Add, Settings, then — only when a torrent is
+	// selected — a separator and the torrent actions (Start, Stop,
+	// Verify, Remove). The separator and actions are hidden until
+	// a selection exists (see updateSelectionButtons).
 	toolbar := container.NewHBox(
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelFilters), theme.MenuIcon(), c.toggleShowFilters),
-		c.startBtn, c.stopBtn, c.verifyBtn, c.removeBtn,
-		widget.NewSeparator(),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyAddTorrent), theme.ContentAddIcon(), c.showAddTorrent),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeySettings), theme.SettingsIcon(), c.showSettings),
+		c.toolbarSep,
+		c.startBtn, c.stopBtn, c.verifyBtn, c.removeBtn,
 	)
 	toolbar.Resize(fyne.NewSize(0, 36))
 
@@ -462,18 +469,37 @@ func (c *controller) toggleShowFilters() {
 	}
 }
 
-// updateSelectionButtons enables/disables the selected-torrent toolbar
-// actions (Start/Stop/Verify/Remove) according to hasSelection.
+// updateSelectionButtons shows the separator and the selected-torrent
+// toolbar actions (Start/Stop/Verify/Remove) only when a torrent is
+// selected; with no selection the toolbar is just Filters/Add/Settings.
 func (c *controller) updateSelectionButtons() {
 	for _, b := range []*widget.Button{c.startBtn, c.stopBtn, c.verifyBtn, c.removeBtn} {
 		if b == nil {
 			continue
 		}
 		if c.hasSelection {
+			b.Show()
 			b.Enable()
 		} else {
-			b.Disable()
+			b.Hide()
 		}
+	}
+	if c.toolbarSep != nil {
+		if c.hasSelection {
+			c.toolbarSep.Show()
+		} else {
+			c.toolbarSep.Hide()
+		}
+	}
+}
+
+// resetTableScroll scrolls the main table back to the top. Filter,
+// location, search and sort changes replace the view, so a stale
+// scroll offset could leave the grid looking empty (scrolled past
+// the end of a now-shorter list).
+func (c *controller) resetTableScroll() {
+	if c.table != nil {
+		c.table.ScrollToTop()
 	}
 }
 
@@ -492,6 +518,8 @@ func (c *controller) buildTable() *widget.Table {
 				cell.text.Text = ""
 				cell.showProgress = false
 				cell.progress = 0
+				cell.text.Color = headerTextColor()
+				cell.text.TextStyle = fyne.TextStyle{}
 				cell.text.Refresh()
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 				cell.bg.Refresh()
@@ -501,9 +529,13 @@ func (c *controller) buildTable() *widget.Table {
 			if defs[id.Col].ID == colIDProgress {
 				cell.showProgress = true
 				cell.progress = t.Progress()
+				cell.text.Color = progressCellTextColor(t.Progress())
+				cell.text.TextStyle = fyne.TextStyle{Bold: true}
 			} else {
 				cell.showProgress = false
 				cell.progress = 0
+				cell.text.Color = headerTextColor()
+				cell.text.TextStyle = fyne.TextStyle{}
 			}
 			cell.text.Refresh()
 			if c.selectedRows[id.Row] {
@@ -713,9 +745,18 @@ func (c *controller) stopByID(id int64, name string) {
 }
 
 func (c *controller) verifyByID(id int64, name string) {
-	c.runTorrentActionByID(i18n.T(i18n.KeyVerify), id, name, func(client *rpc.Client, id int64) error {
-		return client.TorrentVerify([]int64{id})
-	})
+	content := container.NewVBox(
+		widget.NewLabel(fmt.Sprintf("%s %q?", i18n.T(i18n.KeyVerify), truncate(name, 80))),
+		widget.NewLabel(i18n.T(i18n.KeyLabelVerifyConfirmText)),
+	)
+	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogVerifyConfirm), i18n.T(i18n.KeyVerify), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
+		if !confirmed {
+			return
+		}
+		c.runTorrentActionByID(i18n.T(i18n.KeyVerify), id, name, func(client *rpc.Client, id int64) error {
+			return client.TorrentVerify([]int64{id})
+		})
+	}, c.window).Show()
 }
 
 func (c *controller) startSelected() {
@@ -731,6 +772,28 @@ func (c *controller) stopSelected() {
 }
 
 func (c *controller) verifySelected() {
+	ids := c.selectedTorrentIDs()
+	if len(ids) == 1 {
+		if t, ok := c.selectedTorrent(); ok {
+			c.verifyByID(t.ID, t.Name)
+			return
+		}
+	}
+	if len(ids) > 1 {
+		content := container.NewVBox(
+			widget.NewLabel(fmt.Sprintf("%s %d torrents?", i18n.T(i18n.KeyVerify), len(ids))),
+			widget.NewLabel(i18n.T(i18n.KeyLabelVerifyConfirmText)),
+		)
+		dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogVerifyConfirm), i18n.T(i18n.KeyVerify), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
+			if !confirmed {
+				return
+			}
+			c.runTorrentAction(i18n.T(i18n.KeyVerify), func(client *rpc.Client, id int64) error {
+				return client.TorrentVerify([]int64{id})
+			})
+		}, c.window).Show()
+		return
+	}
 	c.runTorrentAction(i18n.T(i18n.KeyVerify), func(client *rpc.Client, id int64) error {
 		return client.TorrentVerify([]int64{id})
 	})

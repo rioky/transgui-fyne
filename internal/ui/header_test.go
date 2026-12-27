@@ -72,21 +72,30 @@ func TestHeaderGripWidthSixteen(t *testing.T) {
 	}
 }
 
-func TestHeaderGripMouseableDrag(t *testing.T) {
+func TestHeaderGripDraggableOnly(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 	c := &controller{app: app, columnWidths: map[string]int{}}
 	h := newHeaderCell(c)
 	h.setHeader(colIDSize, 1, "Size", true)
-	// Default size width is 110; press at X=8, move to X=58 (+50).
-	h.grip.MouseDown(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(8, 0)}})
-	h.grip.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(58, 0)}})
-	if got := c.columnWidths[colIDSize]; got != 160 {
-		t.Fatalf("MouseMoved resize = %d, want 160", got)
+	// The grip is Draggable only: no Mouseable press state, so a
+	// live resize cannot move the grip out from under the press
+	// point (the widening stall). Sequential Dragged deltas
+	// accumulate from the start width, in either direction.
+	if _, ok := interface{}(h.grip).(desktop.Mouseable); ok {
+		t.Fatal("grip should not be Mouseable (Draggable only)")
 	}
-	h.grip.MouseUp(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(58, 0)}})
+	h.grip.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(50, 0)})
 	if got := c.columnWidths[colIDSize]; got != 160 {
-		t.Fatalf("MouseUp persisted width = %d, want 160", got)
+		t.Fatalf("Dragged +50: got %d, want 160", got)
+	}
+	h.grip.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(-30, 0)})
+	if got := c.columnWidths[colIDSize]; got != 130 {
+		t.Fatalf("Dragged +50-30: got %d, want 130", got)
+	}
+	h.grip.DragEnd()
+	if got := c.columnWidths[colIDSize]; got != 130 {
+		t.Fatalf("DragEnd width = %d, want 130", got)
 	}
 }
 

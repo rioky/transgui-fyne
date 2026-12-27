@@ -177,12 +177,14 @@ func (c *controller) loadDetails(id int64) {
 					c.generalHolder.RemoveAll()
 					c.generalHolder.Add(buildGeneralView(general))
 					c.generalHolder.Refresh()
-				} else {
+				} else if c.generalLabel != nil {
 					c.generalLabel.SetText(generalInfoText(general))
 				}
-				c.suppressPriority = true
-				c.prioritySelect.SetSelected(priorityName(general.BandwidthPriority))
-				c.suppressPriority = false
+				if c.prioritySelect != nil {
+					c.suppressPriority = true
+					c.prioritySelect.SetSelected(priorityName(general.BandwidthPriority))
+					c.suppressPriority = false
+				}
 			}
 			if errPeers == nil {
 				c.detailPeers = peers
@@ -193,11 +195,15 @@ func (c *controller) loadDetails(id int64) {
 			if errTrackers == nil {
 				c.detailTrackers = trackers
 			}
-			c.peerTable.Refresh()
+			if c.peerTable != nil {
+				c.peerTable.Refresh()
+			}
 			if errFiles == nil {
 				c.refreshFileTree()
 			}
-			c.trackerTable.Refresh()
+			if c.trackerTable != nil {
+				c.trackerTable.Refresh()
+			}
 			switch {
 			case errGeneral != nil:
 				c.detailsStatus.SetText(fmt.Sprintf("Details error: %v", errGeneral))

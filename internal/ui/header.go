@@ -64,7 +64,7 @@ func headerHeightForRowHeight(rowHeight int) int {
 // headerCell is a built-in Table header cell (CreateHeader template).
 // It is a container of two sub-widgets: a sort button (Tappable,
 // default cursor) occupying the cell except for the right edge,
-// and a 16px grip (Draggable + Mouseable/Hoverable, HResize cursor)
+// and a 16px grip (Draggable, HResize cursor)
 // on the right edge. Only the grip drags; only the button sorts. The cell is pooled by
 // widget.Table: UpdateHeader calls setHeader before each display, so
 // the stored colID/colIndex/text always match the column currently
@@ -102,10 +102,8 @@ func (h *headerCell) setHeader(colID string, colIndex int, text string, sortable
 		// transient drag state left over from the previous column
 		// so a stale in-progress drag does not bleed across.
 		h.grip.dragging = false
-		h.grip.mouseDragging = false
 		h.grip.totalDelta = 0
 		h.grip.dragAbs = 0
-		h.grip.mouseStartAbs = 0
 	}
 	h.grip.colID = colID
 	h.grip.colIndex = colIndex
@@ -315,11 +313,19 @@ func (r *headerSortButtonRenderer) Objects() []fyne.CanvasObject {
 }
 
 // headerGrip is the 16px right-edge handle of a header cell. It is
-// Draggable (resize on drag, handles movement beyond the grip) and
-// Mouseable/Hoverable (immediate resize while pressed over the grip,
-// so a drag starts on press without waiting for the Draggable
-// threshold), and reports an HResize cursor. The visible 4px line
-// is centred in the 16px grip, so cursor zone == drag zone.
+// Draggable only (plus an HResize cursor) and reports an HResize
+// cursor. The visible 4px line is centred in the 16px grip, so
+// cursor zone == drag zone.
+//
+// Deliberately no Mouseable/MouseMoved resizing: the driver starts
+// a drag from the object under the *press* position, and a live
+// MouseMoved resize moves the grip rightwards as the column grows,
+// so the press point quickly ends up outside the grip and the drag
+// never started — resizing stalled when widening (shrinking worked,
+// because the grip moves left, over the press point). With a plain
+// Draggable the grip stays put until the drag starts (2px
+// threshold), the driver then owns the captured object, and
+// Dragged deltas are per-event, independent of grip position.
 type headerGrip struct {
 	widget.BaseWidget
 
@@ -332,89 +338,12 @@ type headerGrip struct {
 	startWidth int
 	totalDelta float32
 	dragAbs    float32
-	// Mouseable drag state.
-	mouseDragging   bool
-	mouseStartAbs   float32
-	mouseStartWidth int
-	mouseLastWidth  int
-}
-
-// gripAbsX returns the absolute X for a grip mouse event, falling
-// back to the grip-relative Position.X when AbsolutePosition is
-// unset (zero). Absolute X is stable while the grip moves as the
-// column resizes; relative X shrinks/grows with the grip, so using
-// it against a stale start would drift the width on every move.
-func gripAbsX(e *desktop.MouseEvent) float32 {
-	if e == nil {
-		return 0
-	}
-	if e.AbsolutePosition.X != 0 {
-		return e.AbsolutePosition.X
-	}
-	return e.Position.X
 }
 
 var (
 	_ fyne.Draggable     = (*headerGrip)(nil)
 	_ desktop.Cursorable = (*headerGrip)(nil)
-	_ desktop.Mouseable  = (*headerGrip)(nil)
-	_ desktop.Hoverable  = (*headerGrip)(nil)
 )
-
-func (g *headerGrip) MouseDown(e *desktop.MouseEvent) {
-	if g.ctrl == nil || e.Button != desktop.MouseButtonPrimary {
-		return
-	}
-	g.mouseDragging = true
-	g.mouseStartAbs = gripAbsX(e)
-	g.mouseStartWidth = g.ctrl.columnWidthForID(g.colID)
-	g.mouseLastWidth = g.mouseStartWidth
-}
-
-func (g *headerGrip) MouseUp(e *desktop.MouseEvent) {
-	if !g.mouseDragging {
-		return
-	}
-	g.mouseDragging = false
-	if !g.dragging && g.ctrl != nil {
-		// No Draggable drag started: persist from the Mouseable
-		// position. If a Draggable drag did start, DragEnd
-		// persists instead.
-		newWidth := clampColumnWidth(g.mouseStartWidth + int(gripAbsX(e)-g.mouseStartAbs))
-		if newWidth != g.mouseLastWidth {
-			g.ctrl.onColumnDragged(g.colID, g.colIndex, newWidth)
-		}
-		g.ctrl.onColumnDragEnd(g.colID, newWidth)
-		if int(gripAbsX(e)-g.mouseStartAbs) > 4 || int(gripAbsX(e)-g.mouseStartAbs) < -4 {
-			if g.parent != nil {
-				g.parent.suppressNextTap = true
-			}
-		}
-	}
-}
-
-func (g *headerGrip) MouseIn(*desktop.MouseEvent) {}
-
-func (g *headerGrip) MouseOut() {
-	// MouseUp only fires over a Mouseable object, so a release over
-	// the (Tappable-only) sort button or outside the grip would
-	// otherwise leave mouseDragging set and hovering would keep
-	// resizing. Leaving the grip without a Draggable drag ends the
-	// Mouseable press; while dragging, the driver suppresses
-	// MouseOut for the dragged object, so a real drag is unaffected.
-	if !g.dragging {
-		g.mouseDragging = false
-	}
-}
-
-func (g *headerGrip) MouseMoved(e *desktop.MouseEvent) {
-	if !g.mouseDragging || g.ctrl == nil {
-		return
-	}
-	newWidth := clampColumnWidth(g.mouseStartWidth + int(gripAbsX(e)-g.mouseStartAbs))
-	g.mouseLastWidth = newWidth
-	g.ctrl.onColumnDragged(g.colID, g.colIndex, newWidth)
-}
 
 func (g *headerGrip) Dragged(e *fyne.DragEvent) {
 	if g.ctrl == nil {
@@ -422,10 +351,6 @@ func (g *headerGrip) Dragged(e *fyne.DragEvent) {
 	}
 	if !g.dragging {
 		g.dragging = true
-		// The Draggable now owns the drag: MouseMoved stops firing
-		// and MouseUp will skip the persist (dragging), so hand
-		// over from the Mouseable press immediately.
-		g.mouseDragging = false
 		g.startWidth = g.ctrl.columnWidthForID(g.colID)
 		g.totalDelta = 0
 		g.dragAbs = 0
@@ -437,7 +362,6 @@ func (g *headerGrip) Dragged(e *fyne.DragEvent) {
 		g.dragAbs += e.Dragged.DX
 	}
 	newWidth := clampColumnWidth(g.startWidth + int(g.totalDelta))
-	g.mouseLastWidth = newWidth
 	g.ctrl.onColumnDragged(g.colID, g.colIndex, newWidth)
 }
 
@@ -446,7 +370,6 @@ func (g *headerGrip) DragEnd() {
 		return
 	}
 	g.dragging = false
-	g.mouseDragging = false
 	if g.dragAbs > 4 {
 		if g.parent != nil {
 			g.parent.suppressNextTap = true
@@ -535,6 +458,7 @@ func (c *controller) onHeaderClick(colID string) {
 		c.table.UnselectAll()
 	}
 	c.clearMultiSelection()
+	c.resetTableScroll()
 	if c.table != nil {
 		c.table.Refresh()
 	}

@@ -35,6 +35,16 @@ func (l tableOverlayLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 	return min
 }
 
+// scrollBarReserve returns the width/height of the table's
+// scrollbars (theme SizeNameScrollBar, 12px in the built-in
+// themes), falling back to 12 when no theme size is available.
+func scrollBarReserve() float32 {
+	if s := theme.Size(theme.SizeNameScrollBar); s > 0 {
+		return s
+	}
+	return 12
+}
+
 func (l tableOverlayLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	if len(objects) == 0 {
 		return
@@ -51,7 +61,23 @@ func (l tableOverlayLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) 
 		if h > size.Height {
 			h = size.Height
 		}
-		overlay.Resize(fyne.NewSize(size.Width, size.Height-h))
+		// Leave the rightmost and bottommost scrollbar strips
+		// uncovered: the overlay sits on top of the table, so
+		// without the reserve the scrollbars never saw MouseIn
+		// and stayed at their small width until a drag started,
+		// and then stuck large (MouseOut never fired while the
+		// dragged object was captured). The exposed strips are
+		// exactly the internal Scroll's bar areas.
+		reserve := scrollBarReserve()
+		w := size.Width - reserve
+		if w < 0 {
+			w = 0
+		}
+		oh := size.Height - h - reserve
+		if oh < 0 {
+			oh = 0
+		}
+		overlay.Resize(fyne.NewSize(w, oh))
 		overlay.Move(fyne.NewPos(0, h))
 	}
 }
@@ -240,6 +266,15 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 		o.noteTap(prevRow, prevTime)
 		return
 	}
+	// Second click of a double-click on the already-selected row:
+	// Table.Select early-returned, so do not UnselectAll + re-select
+	// (that fired OnSelected again and reloaded the details for
+	// every click); just open the torrent.
+	if o.ctrl != nil && o.ctrl.hasSelection && prevRow == o.ctrl.selectedRow &&
+		!prevTime.IsZero() && time.Since(prevTime) < 400*time.Millisecond {
+		o.noteTap(prevRow, prevTime)
+		return
+	}
 	o.table.UnselectAll()
 	if tapAt(0) {
 		o.noteTap(prevRow, prevTime)
@@ -258,6 +293,9 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 }
 
 func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {
+	if o.ctrl != nil {
+		o.ctrl.lastHoverAt = time.Now()
+	}
 	if o.table == nil {
 		return
 	}
@@ -293,6 +331,13 @@ func (o *tableContextOverlay) MouseMoved(e *desktop.MouseEvent) {
 }
 
 func (o *tableContextOverlay) MouseIn(e *desktop.MouseEvent) {
+	// Stamp before forwarding: Table.MouseIn fires OnHighlighted
+	// for the row under the cursor, and without the stamp that
+	// hover was mistaken for a keyboard arrow and selected the
+	// first row entered from the sidebar — no click needed.
+	if o.ctrl != nil {
+		o.ctrl.lastHoverAt = time.Now()
+	}
 	if o.table != nil {
 		adj := o.adjust(e)
 		o.table.MouseIn(&adj)

@@ -54,6 +54,7 @@ const (
 	KeyDialogConnectionSettings = "dialog.connection_settings"
 	KeyDialogAddTorrent         = "dialog.add_torrent"
 	KeyDialogRemoveConfirm      = "dialog.remove_confirm"
+	KeyDialogVerifyConfirm      = "dialog.verify_confirm"
 	KeyDialogColumns            = "dialog.columns"
 	KeyDialogAppearance         = "dialog.appearance"
 	KeyDialogAbout              = "dialog.about"
@@ -99,6 +100,7 @@ const (
 	KeyLabelAddMagnetPlaceholder   = "label.add_magnet_placeholder"
 	KeyLabelEnterMagnetOrFile      = "label.enter_magnet_or_file"
 	KeyLabelRemoveConfirmText      = "label.remove_confirm_text"
+	KeyLabelVerifyConfirmText      = "label.verify_confirm_text"
 	KeyLabelStarting               = "label.starting"
 	KeyLabelTorrentDetails         = "label.torrent_details"
 	KeyLabelFilesToggleHint        = "label.files_toggle_hint"
@@ -336,6 +338,7 @@ var translations = map[string]map[string]string{
 		KeyDialogConnectionSettings:     "Connection settings",
 		KeyDialogAddTorrent:             "Add Torrent",
 		KeyDialogRemoveConfirm:          "Remove torrent",
+		KeyDialogVerifyConfirm:          "Verify torrent",
 		KeyDialogColumns:                "Columns",
 		KeyDialogAppearance:             "Appearance",
 		KeyDialogAbout:                  "About",
@@ -378,6 +381,7 @@ var translations = map[string]map[string]string{
 		KeyLabelAddMagnetPlaceholder:    "magnet:?xt=urn:btih:…",
 		KeyLabelEnterMagnetOrFile:       "enter a magnet URL or choose a .torrent file",
 		KeyLabelRemoveConfirmText:       "This removes the torrent from the daemon. Uncheck to keep the local files.",
+		KeyLabelVerifyConfirmText:       "This re-checks the torrent's data on the daemon.",
 		KeyLabelStarting:                "Starting…",
 		KeyLabelTorrentDetails:          "Torrent details",
 		KeyLabelFilesToggleHint:         "Select a file, then toggle its wanted flag:",
@@ -604,6 +608,7 @@ var translations = map[string]map[string]string{
 		KeyDialogConnectionSettings:     "Настройки соединения",
 		KeyDialogAddTorrent:             "Добавить торрент",
 		KeyDialogRemoveConfirm:          "Удалить торрент",
+		KeyDialogVerifyConfirm:          "Проверить торрент",
 		KeyDialogColumns:                "Колонки",
 		KeyDialogAppearance:             "Внешний вид",
 		KeyDialogAbout:                  "О программе",
@@ -646,6 +651,7 @@ var translations = map[string]map[string]string{
 		KeyLabelAddMagnetPlaceholder:    "magnet:?xt=urn:btih:…",
 		KeyLabelEnterMagnetOrFile:       "укажите magnet URL или выберите файл .torrent",
 		KeyLabelRemoveConfirmText:       "Торрент будет удалён из демона. Снимите отметку, чтобы сохранить локальные файлы.",
+		KeyLabelVerifyConfirmText:       "Данные торрента будут перепроверены на демоне.",
 		KeyLabelStarting:                "Запуск…",
 		KeyLabelTorrentDetails:          "Детали торрента",
 		KeyLabelFilesToggleHint:         "Выберите файл, затем переключите флаг желаемого:",

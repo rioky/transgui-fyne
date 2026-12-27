@@ -36,42 +36,16 @@ func TestM18LightButtonThemeDarkensButtonDelegatesBackground(t *testing.T) {
 	}
 }
 
-func TestM18HeaderGripMouseOutEndsMouseDrag(t *testing.T) {
+func TestM18HeaderGripDragEndResetsDragState(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 	c := &controller{app: app, columnWidths: map[string]int{}}
 	h := newHeaderCell(c)
 	h.setHeader(colIDSize, 1, "Size", true)
-	// Default size width is 110. Press at X=8, then leave the grip
-	// (release happened over a non-Mouseable object, so no MouseUp),
-	// then move far: the stale press must not resize.
-	h.grip.MouseDown(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(8, 0)}})
-	if !h.grip.mouseDragging {
-		t.Fatal("mouseDragging should be true after MouseDown")
-	}
-	h.grip.MouseOut()
-	if h.grip.mouseDragging {
-		t.Fatal("MouseOut without a drag should clear mouseDragging")
-	}
-	h.grip.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(58, 0)}})
-	if got := c.columnWidthForID(colIDSize); got != 110 {
-		t.Fatalf("MouseMoved after MouseOut resized to %d, want 110", got)
-	}
-}
-
-func TestM18HeaderGripDraggedClearsMouseDragging(t *testing.T) {
-	app := test.NewApp()
-	defer app.Quit()
-	c := &controller{app: app, columnWidths: map[string]int{}}
-	h := newHeaderCell(c)
-	h.setHeader(colIDSize, 1, "Size", true)
-	// Default size width is 110. Press, then a Draggable drag of
-	// +50: the first Dragged hands over from the Mouseable press.
-	h.grip.MouseDown(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(8, 0)}})
+	// Default size width is 110; a Draggable drag of +50 then
+	// DragEnd persists 160 and resets the transient drag state,
+	// so a later drag starts from the new width.
 	h.grip.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(50, 0)})
-	if h.grip.mouseDragging {
-		t.Fatal("first Dragged should clear mouseDragging")
-	}
 	if got := c.columnWidths[colIDSize]; got != 160 {
 		t.Fatalf("Dragged +50: got %d, want 160", got)
 	}
@@ -79,11 +53,26 @@ func TestM18HeaderGripDraggedClearsMouseDragging(t *testing.T) {
 	if got := c.columnWidths[colIDSize]; got != 160 {
 		t.Fatalf("DragEnd width = %d, want 160", got)
 	}
-	// A later MouseMoved far away (e.g. a stray move with no press)
-	// must not resize again.
-	h.grip.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(1008, 0)}})
-	if got := c.columnWidths[colIDSize]; got != 160 {
-		t.Fatalf("MouseMoved after DragEnd resized to %d, want 160", got)
+	if h.grip.dragging || h.grip.totalDelta != 0 || h.grip.dragAbs != 0 {
+		t.Fatalf("DragEnd should reset drag state: %+v", h.grip)
+	}
+	h.grip.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(-10, 0)})
+	h.grip.DragEnd()
+	if got := c.columnWidths[colIDSize]; got != 150 {
+		t.Fatalf("second drag -10 from 160: got %d, want 150", got)
+	}
+}
+
+func TestM18HeaderGripIsDraggableOnly(t *testing.T) {
+	h := newHeaderCell(nil)
+	if _, ok := interface{}(h.grip).(fyne.Draggable); !ok {
+		t.Fatal("grip should be Draggable")
+	}
+	if _, ok := interface{}(h.grip).(desktop.Mouseable); ok {
+		t.Fatal("grip should not be Mouseable: live MouseMoved resizing moved the grip out from under the press point")
+	}
+	if _, ok := interface{}(h.grip).(desktop.Hoverable); ok {
+		t.Fatal("grip should not be Hoverable")
 	}
 }
 

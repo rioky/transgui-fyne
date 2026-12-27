@@ -39,8 +39,13 @@ echo "==> ./bin/ui.test"
 echo "==> go vet ./..."
 go vet ./...
 
-echo "==> go build -o transgui-fyne ."
-go build -o transgui-fyne .
+# -H windowsgui on Windows: no separate empty console window.
+LDFLAGS=""
+if [ "$(go env GOOS)" = "windows" ]; then
+  LDFLAGS="-H windowsgui"
+fi
+echo "==> go build -ldflags \"$LDFLAGS\" -o transgui-fyne ."
+go build -ldflags "$LDFLAGS" -o transgui-fyne .
 
 if [ "${1:-}" = "--android" ] || [ "${1:-}" = "--all" ]; then
 	if ! command -v fyne >/dev/null 2>&1; then

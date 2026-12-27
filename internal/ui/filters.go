@@ -44,15 +44,17 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 	statusSection := container.NewVBox(statusRows...)
 
 	c.sidebarLocationBox = container.NewVBox()
-	// Single ScrollBoth container: the wheel scrolls vertically
-	// (a 600px spacer at the end of the box keeps the content
-	// taller than the viewport, so Scroll's height-fits swap to
-	// horizontal scrolling never triggers). Horizontal scrolling
-	// is via the horizontal scrollbar / Shift+wheel.
-	locationScroll := container.NewScroll(c.sidebarLocationBox)
+	// Single ScrollBoth container: the wheel scrolls vertically.
+	// A spacer at the end of the box keeps the content just
+	// taller than the viewport (see sidebarSpacer), so Scroll's
+	// height-fits swap to horizontal scrolling never triggers,
+	// but the scroll stops at the last row instead of running a
+	// whole viewport past it. Horizontal scrolling is via the
+	// horizontal scrollbar / Shift+wheel.
+	c.sidebarLocationScroll = container.NewScroll(c.sidebarLocationBox)
 	locationSection := container.NewBorder(
 		widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"),
-		nil, nil, nil, locationScroll,
+		nil, nil, nil, c.sidebarLocationScroll,
 	)
 	c.rebuildSidebarLocations()
 
@@ -61,6 +63,7 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 	search.OnChanged = func(s string) {
 		c.store.SetQuery(s)
 		c.clearMultiSelection()
+		c.resetTableScroll()
 		if c.table != nil {
 			c.table.Refresh()
 		}
@@ -178,6 +181,7 @@ func (r *sidebarStatusRow) Tapped(*fyne.PointEvent) {
 	}
 	r.ctrl.store.SetFilter(r.filter)
 	r.ctrl.clearMultiSelection()
+	r.ctrl.resetTableScroll()
 	if r.ctrl.table != nil {
 		r.ctrl.table.Refresh()
 	}
@@ -303,6 +307,7 @@ func (r *sidebarLocationRow) Tapped(*fyne.PointEvent) {
 	}
 	r.ctrl.store.SetLocation(r.loc)
 	r.ctrl.clearMultiSelection()
+	r.ctrl.resetTableScroll()
 	if r.ctrl.table != nil {
 		r.ctrl.table.Refresh()
 	}
@@ -384,27 +389,56 @@ func (r *sidebarLocationRowRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.row.bg, r.row.textObj}
 }
 
-// sidebarSpacer is an invisible object with a fixed minimum height,
-// appended at the end of the location box so the scroll content is
-// always taller than the viewport (wheel scrolls vertically).
+// sidebarSpacer is an invisible object appended at the end of the
+// location box. Its height is dynamic: just enough that the scroll
+// content is one pixel taller than the viewport, so the wheel
+// scrolls vertically (Fyne swaps to horizontal scrolling when the
+// content fits the height) but the scroll stops at the last row
+// instead of running a whole viewport past it (the old fixed 600px
+// spacer let every row scroll out of view). itemsHeight is the
+// MinSize of the location box without the spacer, captured on
+// rebuild; the scroll's Size() is already set when its layout
+// queries the spacer's MinSize.
 type sidebarSpacer struct {
 	widget.BaseWidget
+	scroll      *container.Scroll
+	itemsHeight float32
 }
 
-func newSidebarSpacer() *sidebarSpacer {
-	s := &sidebarSpacer{}
+func newSidebarSpacer(scroll *container.Scroll, itemsHeight float32) *sidebarSpacer {
+	s := &sidebarSpacer{scroll: scroll, itemsHeight: itemsHeight}
 	s.ExtendBaseWidget(s)
 	return s
 }
 
 func (s *sidebarSpacer) CreateRenderer() fyne.WidgetRenderer {
-	return &sidebarSpacerRenderer{}
+	return &sidebarSpacerRenderer{spacer: s}
 }
 
-type sidebarSpacerRenderer struct{}
+type sidebarSpacerRenderer struct {
+	spacer *sidebarSpacer
+}
 
 func (r *sidebarSpacerRenderer) Layout(size fyne.Size) {}
 func (r *sidebarSpacerRenderer) MinSize() fyne.Size {
+	if r.spacer != nil && r.spacer.scroll != nil {
+		if h := r.spacer.scroll.Size().Height; h > 0 {
+			padding := theme.Size(theme.SizeNamePadding)
+			if padding <= 0 {
+				padding = 4
+			}
+			// +1: content must exceed the viewport height;
+			// -padding: VBox padding between last row and spacer.
+			need := h - r.spacer.itemsHeight - padding + 1
+			if need < 0 {
+				need = 0
+			}
+			return fyne.NewSize(0, need)
+		}
+	}
+	// Before the first layout the scroll size is unknown; keep the
+	// content tall so the wheel scrolls vertically. The next
+	// layout recomputes the exact height.
 	return fyne.NewSize(0, 600)
 }
 func (r *sidebarSpacerRenderer) Paint(size fyne.Size)         {}
@@ -416,9 +450,9 @@ func (r *sidebarSpacerRenderer) Objects() []fyne.CanvasObject { return nil }
 // for "All locations" plus one per distinct downloadDir from
 // store.LocationCounts(). Before downloadDirs are known only "All
 // locations" is offered, matching the old locationSelect behaviour.
-// The currently selected location is highlighted. A spacer keeps the
-// scroll content taller than the viewport so the wheel scrolls
-// vertically.
+// The currently selected location is highlighted. A dynamic spacer
+// keeps the scroll content just taller than the viewport so the
+// wheel scrolls vertically, without scrolling past the last row.
 func (c *controller) rebuildSidebarLocations() {
 	if c.sidebarLocationBox == nil {
 		return
@@ -444,7 +478,7 @@ func (c *controller) rebuildSidebarLocations() {
 			addRow(sidebarLocationButtonText(lc.Dir, lc.Count, c.serverDownloadDir), loc)
 		}
 	}
-	c.sidebarLocationBox.Add(newSidebarSpacer())
+	c.sidebarLocationBox.Add(newSidebarSpacer(c.sidebarLocationScroll, c.sidebarLocationBox.MinSize().Height))
 	c.sidebarLocationBox.Refresh()
 }
 

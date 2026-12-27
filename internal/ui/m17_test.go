@@ -6,7 +6,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -98,24 +97,24 @@ func TestM17RowBackgroundEvenDiffersFromOdd(t *testing.T) {
 	}
 }
 
-func TestM17HeaderGripAbsolutePosition(t *testing.T) {
+func TestM17HeaderGripDraggedDeltasAccumulate(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 	c := &controller{app: app, columnWidths: map[string]int{}}
 	h := newHeaderCell(c)
 	h.setHeader(colIDSize, 1, "Size", true)
-	// Default size width is 110. Press at relative X=8 / absolute
-	// 1000, then move with relative X still 8 but absolute 1050:
-	// the width must grow by 50 (absolute delta), not stay put.
-	h.grip.MouseDown(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(8, 0), AbsolutePosition: fyne.NewPos(1000, 0)}})
-	h.grip.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(8, 0), AbsolutePosition: fyne.NewPos(1050, 0)}})
+	// Dragged deltas are per-event and independent of grip
+	// position, so widening past the original press point keeps
+	// growing instead of stalling.
+	h.grip.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(50, 0)})
 	if got := c.columnWidths[colIDSize]; got != 160 {
-		t.Fatalf("absolute MouseMoved resize = %d, want 160", got)
+		t.Fatalf("Dragged +50: got %d, want 160", got)
 	}
-	h.grip.MouseUp(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(8, 0), AbsolutePosition: fyne.NewPos(1050, 0)}})
-	if got := c.columnWidths[colIDSize]; got != 160 {
-		t.Fatalf("absolute MouseUp persisted width = %d, want 160", got)
+	h.grip.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(40, 0)})
+	if got := c.columnWidths[colIDSize]; got != 200 {
+		t.Fatalf("Dragged +50+40: got %d, want 200", got)
 	}
+	h.grip.DragEnd()
 }
 
 func TestM17HeaderSetHeaderResetsGripStateForNewColumn(t *testing.T) {
@@ -124,18 +123,18 @@ func TestM17HeaderSetHeaderResetsGripStateForNewColumn(t *testing.T) {
 	c := &controller{app: app, columnWidths: map[string]int{}}
 	h := newHeaderCell(c)
 	h.setHeader(colIDSize, 1, "Size", true)
-	h.grip.MouseDown(&desktop.MouseEvent{Button: desktop.MouseButtonPrimary, PointEvent: fyne.PointEvent{Position: fyne.NewPos(8, 0)}})
-	if !h.grip.mouseDragging {
-		t.Fatal("mouseDragging should be true after MouseDown")
+	h.grip.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(10, 0)})
+	if !h.grip.dragging {
+		t.Fatal("dragging should be true after Dragged")
 	}
 	// Re-setting the same column keeps the drag state.
 	h.setHeader(colIDSize, 1, "Size", true)
-	if !h.grip.mouseDragging {
-		t.Fatal("same-column setHeader should keep mouseDragging")
+	if !h.grip.dragging {
+		t.Fatal("same-column setHeader should keep dragging")
 	}
 	// Recycling for a different column resets transient state.
 	h.setHeader(colIDName, 0, "Name", true)
-	if h.grip.mouseDragging || h.grip.dragging || h.grip.totalDelta != 0 || h.grip.dragAbs != 0 {
+	if h.grip.dragging || h.grip.totalDelta != 0 || h.grip.dragAbs != 0 {
 		t.Fatalf("different-column setHeader should reset grip state: %+v", h.grip)
 	}
 }

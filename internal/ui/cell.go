@@ -18,17 +18,19 @@ import (
 // where a Label's RichText inner padding pushed text down.
 type torrentCell struct {
 	widget.BaseWidget
-	bg           *canvas.Rectangle
-	text         *canvas.Text
-	showProgress bool
-	progress     float64
-	progressFill *canvas.Rectangle
+	bg            *canvas.Rectangle
+	text          *canvas.Text
+	showProgress  bool
+	progress      float64
+	progressFill  *canvas.Rectangle
+	progressTrack *canvas.Rectangle
 }
 
 func newTorrentCell() fyne.CanvasObject {
 	c := &torrentCell{}
 	c.bg = canvas.NewRectangle(color.Transparent)
 	c.progressFill = canvas.NewRectangle(color.Transparent)
+	c.progressTrack = canvas.NewRectangle(color.Transparent)
 	c.text = canvas.NewText("", headerTextColor())
 	c.text.TextSize = headerTextSize()
 	c.text.Alignment = fyne.TextAlignLeading
@@ -71,17 +73,27 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 	if r.cell.progressFill != nil {
 		if r.cell.showProgress {
 			const inset = float32(2)
-			fillWidth := size.Width - 2*inset
-			fillHeight := size.Height - 2*inset
-			if fillWidth < 0 {
-				fillWidth = 0
+			barWidth := size.Width - 2*inset
+			barHeight := size.Height - 2*inset
+			if barWidth < 0 {
+				barWidth = 0
 			}
-			if fillHeight < 0 {
-				fillHeight = 0
+			if barHeight < 0 {
+				barHeight = 0
 			}
-			r.cell.progressFill.Resize(fyne.NewSize(progressFillWidth(fillWidth, r.cell.progress), fillHeight))
+			// Track behind the fill (full bar width) so the
+			// empty part reads as a bar, not as bare row zebra,
+			// and the fill edge is always visible.
+			if r.cell.progressTrack != nil {
+				r.cell.progressTrack.Resize(fyne.NewSize(barWidth, barHeight))
+				r.cell.progressTrack.Move(fyne.NewPos(inset, inset))
+			}
+			r.cell.progressFill.Resize(fyne.NewSize(progressFillWidth(barWidth, r.cell.progress), barHeight))
 			r.cell.progressFill.Move(fyne.NewPos(inset, inset))
 		} else {
+			if r.cell.progressTrack != nil {
+				r.cell.progressTrack.Resize(fyne.NewSize(0, 0))
+			}
 			r.cell.progressFill.Resize(fyne.NewSize(0, 0))
 		}
 	}
@@ -115,24 +127,79 @@ func (r *torrentCellRenderer) Paint(size fyne.Size) {}
 
 func (r *torrentCellRenderer) Destroy() {}
 
+// progressTextOnFill reports whether the percent text should be
+// drawn in the on-primary colour (white on the blue primary) rather
+// than the foreground colour. The text is left-aligned and starts
+// at x=4, so it sits over the fill once the fill covers most of
+// the column; at the default 90px column width that is roughly
+// 60% progress. Below that the text mostly lies over the track /
+// row background, where the foreground colour contrasts best.
+func progressTextOnFill(progress float64) bool {
+	return clamp01(progress) >= 0.6
+}
+
+// progressCellTextColor returns the percent text colour for a
+// progress cell at the given fraction.
+func progressCellTextColor(progress float64) color.Color {
+	if progressTextOnFill(progress) {
+		if fyne.CurrentApp() != nil {
+			return theme.Color(theme.ColorNameForegroundOnPrimary)
+		}
+	}
+	return headerTextColor()
+}
+
+// progressFillColor returns the fill colour: the primary colour,
+// darkened on light themes so the bar (and white text over it)
+// stands out against the white background instead of washing out.
+func progressFillColor() color.Color {
+	if fyne.CurrentApp() == nil {
+		return color.Transparent
+	}
+	primary := theme.Color(theme.ColorNamePrimary)
+	if fyne.CurrentApp().Settings().ThemeVariant() == theme.VariantLight {
+		return darkenColor(primary, 0.8)
+	}
+	return primary
+}
+
+// progressTrackColor returns a subtle track colour: the background
+// lightened on dark themes and darkened on light themes, clearly
+// distinct from the row zebra but not competing with the fill.
+func progressTrackColor() color.Color {
+	base := theme.BackgroundColor()
+	if isDarkColor(base) {
+		return lightenColor(base, 0.15)
+	}
+	return darkenColor(base, 0.88)
+}
+
 func (r *torrentCellRenderer) Refresh() {
 	if r.cell.text != nil {
 		r.cell.text.TextSize = headerTextSize()
-		r.cell.text.Color = headerTextColor()
+		if r.cell.showProgress {
+			r.cell.text.Color = progressCellTextColor(r.cell.progress)
+			r.cell.text.TextStyle = fyne.TextStyle{Bold: true}
+		} else {
+			r.cell.text.Color = headerTextColor()
+			r.cell.text.TextStyle = fyne.TextStyle{}
+		}
 		r.cell.text.Refresh()
 	}
 	if r.cell.progressFill != nil {
-		if fyne.CurrentApp() != nil {
-			r.cell.progressFill.FillColor = theme.Color(theme.ColorNamePrimary)
-		}
+		r.cell.progressFill.FillColor = progressFillColor()
 		r.cell.progressFill.Refresh()
+	}
+	if r.cell.progressTrack != nil {
+		r.cell.progressTrack.FillColor = progressTrackColor()
+		r.cell.progressTrack.Refresh()
 	}
 	r.cell.bg.Refresh()
 }
 
 func (r *torrentCellRenderer) Objects() []fyne.CanvasObject {
 	if r.cell.progressFill != nil {
-		return []fyne.CanvasObject{r.cell.bg, r.cell.progressFill, r.cell.text}
+		return []fyne.CanvasObject{r.cell.bg, r.cell.progressTrack, r.cell.progressFill, r.cell.text}
 	}
 	return []fyne.CanvasObject{r.cell.bg, r.cell.text}
 }
