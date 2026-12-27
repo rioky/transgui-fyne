@@ -33,9 +33,22 @@ echo ==^> bin\ui.test.exe
 bin\ui.test.exe || goto :fail
 echo ==^> go vet ./...
 go vet ./... || goto :fail
-rem -H windowsgui: no separate empty console window on Windows.
+rem Desktop build. Prefer `fyne package -os windows`: it embeds the
+rem icon as RT_ICON/RT_GROUP_ICON (file icon + pinned taskbar, even
+rem while the app is closed) and uses -H windowsgui (no separate
+rem empty console window). Plain `go build` has no icon resource,
+rem so the app.SetIcon at runtime only helps while it is running.
+for /f "tokens=4 delims= " %%a in ('findstr /C:"const Version" internal\ui\version.go') do set "VERSION=%%a"
+set "VERSION=%VERSION:"=%"
+where fyne >nul 2>&1
+if errorlevel 1 goto :plain-build
+echo ==^> fyne package -os windows -icon icon.png -app-version %VERSION% -app-id net.rioky.transgui.fyne
+fyne package -os windows -icon icon.png -app-version %VERSION% -app-id net.rioky.transgui.fyne || goto :fail
+goto :desktop-done
+:plain-build
 echo ==^> go build -ldflags "-H windowsgui" -o transgui-fyne.exe .
 go build -ldflags "-H windowsgui" -o transgui-fyne.exe . || goto :fail
+:desktop-done
 
 if /i "%~1"=="android" (
   where fyne >nul 2>&1 || (

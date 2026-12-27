@@ -10,6 +10,14 @@ Design and requirements: [SPEC.md](SPEC.md).
 
 Requires Go 1.25+ and a C compiler (Fyne uses cgo).
 
+Prefer `build.bat` (Windows) / `build.sh` (Unix) — they run the tests,
+`go vet` and the build. On Windows they use `fyne package -os windows`,
+which embeds the icon as a PE resource (file icon and pinned taskbar
+entry, even while the app is closed) and the GUI subsystem (no empty
+console window). A plain `go build` has neither: the icon only appears
+while the app is running (runtime `app.SetIcon`), and a console window
+stays open.
+
 ```sh
 go run .
 go build -o transgui-fyne .
@@ -54,8 +62,10 @@ fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png
 ```
 
 This produces an unsigned `transgui-fyne.apk` in the repo root. The
-icon is the old `transgui.png` upscaled to 512×512. For a single
-architecture use `-os android/arm64` instead of `-os android`.
+icon is `icon.png` (512×512, the old `transgui.png` upscaled); a copy
+at `internal/ui/icon.png` is embedded for the runtime window/tray
+icon. For a single architecture use `-os android/arm64` instead of
+`-os android`.
 
 ## Localization (M6)
 
@@ -82,6 +92,19 @@ seeding/seeding-wait, or reach 100%) a desktop notification
 poll does not notify (newly-seen torrents are ignored). Mobile has
 no tray and no completion notifications.
 
+## Current state (v0.2.0)
+
+Desktop: virtualized torrent table (thousands of torrents, delta
+sync, sortable/draggable columns, configurable row height), resizable
+filter sidebar (status + location + search), details pane
+(General/Peers/Files/Trackers; file wanted/priority edited in the
+grid), server profiles (host:port, proxy, RPC path) and server→local
+path mappings for opening files/folders, drag & drop of `.torrent`
+files and magnets with a recent download-location history, single
+instance (second launch raises the first), tray + completion
+notifications. Android: card list with detail actions, sort in the
+filters block, label-above-field settings. English/Russian UI.
+
 ## Releases
 
 Version is `Version = "0.2.0"` in `internal/ui/version.go`, shown in
@@ -89,12 +112,21 @@ the About dialog. To release:
 
 ```sh
 # bump Version in internal/ui/version.go, then:
-./build.sh          # tests + go build -o transgui-fyne .
+./build.sh          # tests + desktop build (fyne package on Windows)
 ./build.sh --android  # also fyne package APK (needs fyne CLI + SDK/NDK, skipped gracefully if absent)
 git tag v0.2.0
 git push --tags
+git push github --tags   # secondary GitHub mirror (see below)
 ```
 
 On Windows use `build.bat` / `build.bat android` (produces
 `transgui-fyne.exe`). The Android step is skipped gracefully when the
-`fyne` CLI or `ANDROID_HOME`/`ANDROID_NDK_HOME` are not set.
+`fyne` CLI or `ANDROID_HOME`/`ANDROID_NDK_HOME` are not set. The
+`fyne package` app-version is taken from `version.go` automatically.
+
+## Remotes
+
+`origin` is the primary Forgejo repo
+(`https://git.rioky.net/Reki/transgui-fyne.git`); `github` is a
+secondary mirror (`https://github.com/.../transgui-fyne.git`) for
+publishing. Main work happens in Forgejo; push both after a release.

@@ -39,13 +39,30 @@ echo "==> ./bin/ui.test"
 echo "==> go vet ./..."
 go vet ./...
 
-# -H windowsgui on Windows: no separate empty console window.
-LDFLAGS=""
-if [ "$(go env GOOS)" = "windows" ]; then
-  LDFLAGS="-H windowsgui"
+# Desktop build. On Windows prefer `fyne package -os windows`: it
+# embeds the icon as RT_ICON/RT_GROUP_ICON (file icon + pinned
+# taskbar, even while the app is closed) and uses -H windowsgui
+# (no separate empty console window). Plain `go build` has no icon
+# resource, so the app.SetIcon at runtime only helps while running.
+BUILT=""
+if [ "$(go env GOOS)" = "windows" ] && command -v fyne >/dev/null 2>&1; then
+  VERSION=$(sed -n 's/.*const Version = "\(.*\)".*/\1/p' internal/ui/version.go)
+  if [ -n "$VERSION" ]; then
+    echo "==> fyne package -os windows -icon icon.png -app-version $VERSION -app-id net.rioky.transgui.fyne"
+    fyne package -os windows -icon icon.png -app-version "$VERSION" -app-id net.rioky.transgui.fyne
+    BUILT=yes
+  fi
 fi
-echo "==> go build -ldflags \"$LDFLAGS\" -o transgui-fyne ."
-go build -ldflags "$LDFLAGS" -o transgui-fyne .
+# Fall back to plain go build when fyne is absent or the version was
+# unreadable. (fyne package exits non-zero on failure via set -e.)
+if [ -z "$BUILT" ]; then
+  LDFLAGS=""
+  if [ "$(go env GOOS)" = "windows" ]; then
+    LDFLAGS="-H windowsgui"
+  fi
+  echo "==> go build -ldflags \"$LDFLAGS\" -o transgui-fyne ."
+  go build -ldflags "$LDFLAGS" -o transgui-fyne .
+fi
 
 if [ "${1:-}" = "--android" ] || [ "${1:-}" = "--all" ]; then
 	if ! command -v fyne >/dev/null 2>&1; then

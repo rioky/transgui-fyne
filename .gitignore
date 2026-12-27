@@ -7,6 +7,8 @@
 # Fyne packaging
 *.apk
 *.app
+fyne.syso
+fyne_metadata_init.go
 # IDE / OS
 .idea/
 .vscode/
