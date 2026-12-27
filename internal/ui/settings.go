@@ -132,7 +132,7 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 				break
 			}
 		}
-		prof := ServerProfile{Name: name, Host: "", Port: defaultPort, Scheme: "http"}
+		prof := ServerProfile{Name: name, Host: "", Port: envPort(), Scheme: "http"}
 		c.profiles = append(c.profiles, prof)
 		p.SetString(prefProfiles, encodeProfiles(c.profiles))
 		refreshProfileOptions(name)
@@ -286,7 +286,7 @@ func parsePort(s string) int {
 	if port, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && port > 0 && port <= 65535 {
 		return port
 	}
-	return defaultPort
+	return envPort()
 }
 
 // showServerSettings opens the unified Settings dialog (M13); the

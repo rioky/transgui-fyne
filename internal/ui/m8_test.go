@@ -38,6 +38,7 @@ func TestMapRemoteToLocal(t *testing.T) {
 }
 
 func TestProfileRoundTripAndURL(t *testing.T) {
+	clearTransmissionEnv(t)
 	profiles := []ServerProfile{
 		{Name: "Local", Host: "10.0.0.2", Port: 9091, Scheme: "http"},
 		{Name: "Remote", Host: "example.com", Port: 443, Username: "u", Password: "p", Scheme: "https"},
@@ -73,8 +74,9 @@ func TestProfileFromLegacyURL(t *testing.T) {
 	if p.Scheme != "https" || p.Host != "host.example" || p.Port != 8443 || p.Username != "user" || p.Password != "pass" {
 		t.Fatalf("legacy https = %+v", p)
 	}
+	clearTransmissionEnv(t)
 	p = profileFromLegacyURL("garbage")
-	if p.Host != defaultHost || p.Port != defaultPort {
+	if p.Host != fallbackHost || p.Port != fallbackPort {
 		t.Fatalf("garbage fallback = %+v", p)
 	}
 }

@@ -38,7 +38,6 @@ const (
 	prefRowHeight      = "ui.rowHeight"
 	prefShowFilters    = "ui.showFilters"
 	prefFontScale      = "ui.fontScale"
-	defaultRPCURL      = "http://10.0.0.2:9091/transmission/rpc"
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
 	// background polling is cheaper / less chatty than on desktop
@@ -306,11 +305,11 @@ func (c *controller) loadSettings() {
 		c.activeProfile = c.profiles[0].Name
 		p.SetString(prefActiveProfile, c.activeProfile)
 	}
-	if prof, ok := findProfile(c.profiles, c.activeProfile); ok {
-		c.client = rpc.NewClientWithOptions(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second, proxyURLForProfile(prof))
-	} else {
-		c.client = rpc.NewClient(defaultRPCURL, "", "")
+	prof, ok := findProfile(c.profiles, c.activeProfile)
+	if !ok {
+		prof = defaultProfile()
 	}
+	c.client = rpc.NewClientWithOptions(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second, proxyURLForProfile(prof))
 	c.pathMappings = parsePathMappings(p.String(prefPathMappings))
 	c.language = i18n.Normalize(p.StringWithFallback(prefLanguage, i18n.LangEnglish))
 	i18n.SetLanguage(c.language)

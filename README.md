@@ -92,6 +92,24 @@ seeding/seeding-wait, or reach 100%) a desktop notification
 poll does not notify (newly-seen torrents are ignored). Mobile has
 no tray and no completion notifications.
 
+## Default server from the environment
+
+On first run (no saved profile in preferences) the default server
+profile is seeded from the environment instead of a hardcoded address:
+
+| Variable | Meaning | Fallback |
+|---|---|---|
+| `TRANSMISSION_URL` | Full URL, e.g. `http://user:pass@host:9091/transmission/rpc` (overrides the vars below) | — |
+| `TRANSMISSION_HOST` | Default host | `localhost` |
+| `TRANSMISSION_PORT` | Default port | `9091` |
+| `TRANSMISSION_SCHEME` | `http` or `https` | `http` |
+| `TRANSMISSION_USER` / `TRANSMISSION_PASSWORD` | Default credentials | — |
+| `TRANSMISSION_RPC_PATH` | Default RPC path | `/transmission/rpc` |
+
+Saved profiles always win; env only seeds the first-run default and
+fills a missing port. Change the server afterwards in Settings →
+Connection.
+
 ## Windows installer
 
 The app is a single self-contained exe, so the installer is thin:

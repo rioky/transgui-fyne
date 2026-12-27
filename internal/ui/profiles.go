@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -26,11 +27,63 @@ type ServerProfile struct {
 }
 
 const defaultProfileName = "Local"
-const defaultHost = "10.0.0.2"
-const defaultPort = 9091
+const fallbackHost = "localhost"
+const fallbackPort = 9091
+
+// Environment overrides for the first-run default profile. A saved
+// profile in preferences always wins; env only seeds the default
+// profile and fills missing fields in normalizeProfile.
+//
+//	TRANSMISSION_URL        full URL, e.g.
+//	                         http://user:pass@host:9091/transmission/rpc
+//	                         (overrides the individual vars below)
+//	TRANSMISSION_HOST       default host (fallback "localhost")
+//	TRANSMISSION_PORT       default port (fallback 9091)
+//	TRANSMISSION_SCHEME     "http" or "https" (fallback "http")
+//	TRANSMISSION_USER       default username
+//	TRANSMISSION_PASSWORD   default password
+//	TRANSMISSION_RPC_PATH   default RPC path (fallback "/transmission/rpc")
+func envValue(name string) string {
+	return strings.TrimSpace(os.Getenv(name))
+}
+
+func envPort() int {
+	if v := envValue("TRANSMISSION_PORT"); v != "" {
+		if port, err := strconv.Atoi(v); err == nil && port > 0 && port <= 65535 {
+			return port
+		}
+	}
+	return fallbackPort
+}
+
+func envHost() string {
+	if v := envValue("TRANSMISSION_HOST"); v != "" {
+		return v
+	}
+	return fallbackHost
+}
+
+func envScheme() string {
+	if envValue("TRANSMISSION_SCHEME") == "https" {
+		return "https"
+	}
+	return "http"
+}
 
 func defaultProfile() ServerProfile {
-	return ServerProfile{Name: defaultProfileName, Host: defaultHost, Port: defaultPort, Scheme: "http"}
+	p := ServerProfile{
+		Name:     defaultProfileName,
+		Host:     envHost(),
+		Port:     envPort(),
+		Scheme:   envScheme(),
+		Username: envValue("TRANSMISSION_USER"),
+		Password: envValue("TRANSMISSION_PASSWORD"),
+		RPCPath:  envValue("TRANSMISSION_RPC_PATH"),
+	}
+	if raw := envValue("TRANSMISSION_URL"); raw != "" {
+		p = applyURLToProfile(p, raw)
+	}
+	return p
 }
 
 func normalizeProfile(p ServerProfile) ServerProfile {
@@ -42,7 +95,7 @@ func normalizeProfile(p ServerProfile) ServerProfile {
 		p.Scheme = "http"
 	}
 	if p.Port <= 0 || p.Port > 65535 {
-		p.Port = defaultPort
+		p.Port = envPort()
 	}
 	p.RPCPath = strings.TrimSpace(p.RPCPath)
 	if p.RPCPath == "" {
@@ -147,13 +200,21 @@ func findProfile(profiles []ServerProfile, name string) (ServerProfile, bool) {
 
 // profileFromLegacyURL migrates a legacy rpc.url preference into a profile.
 func profileFromLegacyURL(rawURL string) ServerProfile {
-	p := defaultProfile()
+	return applyURLToProfile(defaultProfile(), rawURL)
+}
+
+// applyURLToProfile overlays the fields of rawURL onto p (scheme,
+// host, port, user/password, path), keeping p's values where the URL
+// does not specify them. An unparsable or hostless URL leaves p alone.
+func applyURLToProfile(p ServerProfile, rawURL string) ServerProfile {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Host == "" {
 		return p
 	}
 	if u.Scheme == "https" {
 		p.Scheme = "https"
+	} else if u.Scheme == "http" {
+		p.Scheme = "http"
 	}
 	host, portStr, err := netSplitHostPort(u.Host)
 	if err == nil {
