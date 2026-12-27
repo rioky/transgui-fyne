@@ -90,19 +90,34 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	c.mobileFilterSelect = widget.NewSelect(filterSelectOptions(), func(s string) {
 		c.store.SetFilter(filterForOption(s))
 		c.clearMultiSelection()
-		if c.mobileList != nil {
-			c.mobileList.Refresh()
-		}
+		c.refreshMobileListTop()
 	})
 	c.mobileFilterSelect.SetSelected(i18n.T(i18n.KeyFilterAll))
 
 	c.mobileLocationSelect = widget.NewSelect([]string{i18n.T(i18n.KeyLabelAllLocations)}, func(s string) {
 		c.store.SetLocation(locationFromOption(s))
-		if c.mobileList != nil {
-			c.mobileList.Refresh()
-		}
+		c.refreshMobileListTop()
 	})
 	c.mobileLocationSelect.SetSelected(i18n.T(i18n.KeyLabelAllLocations))
+
+	// Android cards have no column headers, so sorting lives in the
+	// filter block: a field select plus a Descending toggle. Handlers
+	// are assigned after the initial values so SetSelected/SetChecked
+	// do not fire a spurious re-sort.
+	var applyMobileSort func()
+	applyMobileSort = func() {
+		if c.mobileSortSelect == nil || c.mobileSortSelect.Selected == "" || c.mobileSortDesc == nil {
+			return
+		}
+		c.store.SetSort(sortFieldFor(c.mobileSortSelect.Selected), c.mobileSortDesc.Checked)
+		c.refreshMobileListTop()
+	}
+	// Create the descending check first: SetSelected on the sort
+	// select fires its handler, which reads the check's state.
+	c.mobileSortDesc = widget.NewCheck(i18n.T(i18n.KeyLabelDescending), func(_ bool) { applyMobileSort() })
+	c.mobileSortDesc.SetChecked(c.store.SortDesc())
+	c.mobileSortSelect = widget.NewSelect(mobileSortOptions(), func(_ string) { applyMobileSort() })
+	c.mobileSortSelect.SetSelected(sortFieldLabel(c.store.SortField()))
 
 	search := widget.NewEntry()
 	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
@@ -175,6 +190,8 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	c.filtersPanel = container.NewVBox(
 		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.mobileFilterSelect),
 		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.mobileLocationSelect),
+		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelSort)+":"), c.mobileSortSelect),
+		c.mobileSortDesc,
 		search,
 	)
 	c.filtersHolder = container.NewMax()
@@ -190,6 +207,22 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	c.mobileRoot = content
 	go c.pollLoop()
 	return content
+}
+
+// refreshMobileListTop re-shows the card list from the first item:
+// a filter/location/sort change reorders the view, so a stale scroll
+// offset would otherwise hide the head of the list.
+func (c *controller) refreshMobileListTop() {
+	if c.mobileList == nil {
+		return
+	}
+	// ScrollToTop touches the scroll renderer, which does not exist
+	// until the list has been laid out (e.g. SetSelected during
+	// buildMobile). The offset is still 0 then, so skipping is safe.
+	if c.mobileList.Size().Width > 0 && c.mobileList.Size().Height > 0 {
+		c.mobileList.ScrollToTop()
+	}
+	c.mobileList.Refresh()
 }
 
 // buildMobileDetail builds the pushed detail view for one torrent:

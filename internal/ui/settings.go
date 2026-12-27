@@ -279,7 +279,7 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 	)
 	// Use a scrollable container so the tab is not cut off. The
 	// dialog-level Close button closes the whole Settings dialog.
-	return container.NewVScroll(content)
+	return c.mobileVScroll(content)
 }
 
 func parsePort(s string) int {
@@ -571,7 +571,7 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 		saveServerSettingsBtn,
 	)
 	refresh()
-	return container.NewVScroll(content)
+	return c.mobileVScroll(content)
 }
 
 // settingsDialogSize returns the desktop Settings dialog size for a
@@ -632,6 +632,7 @@ func (c *controller) showPathMappingsDialog() {
 		box    fyne.CanvasObject
 	}
 	var rows []*row
+	var mappingsScroll *container.Scroll // set below; addRow wraps entries once it exists
 	addRow := func(remote, local string) {
 		r := &row{remote: widget.NewEntry(), local: widget.NewEntry()}
 		r.remote.SetText(remote)
@@ -660,6 +661,10 @@ func (c *controller) showPathMappingsDialog() {
 		)
 		rows = append(rows, r)
 		rowsBox.Add(r.box)
+		if c.isMobile && mappingsScroll != nil {
+			installScrollEntryOverlays(r.box, mappingsScroll)
+			mappingsScroll.Refresh()
+		}
 	}
 	for _, m := range c.pathMappings {
 		addRow(m.Remote, m.Local)
@@ -670,10 +675,11 @@ func (c *controller) showPathMappingsDialog() {
 	// needed scrolling. As the centre of a Border, the VScroll
 	// expands to the dialog's full remaining height below the
 	// header/Add row, while still scrolling for many mappings.
+	mappingsScroll = c.mobileVScroll(rowsBox)
 	content := container.NewBorder(
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPathMappingRemote)+" -> "+i18n.T(i18n.KeyLabelPathMappingLocal)), addBtn),
 		nil, nil, nil,
-		container.NewVScroll(rowsBox),
+		mappingsScroll,
 	)
 	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogPathMappings), i18n.T(i18n.KeyLabelSave), i18n.T(i18n.KeyLabelCancel), content, func(ok bool) {
 		if !ok {

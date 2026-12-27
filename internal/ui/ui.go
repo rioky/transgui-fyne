@@ -85,9 +85,31 @@ func init() {
 }
 
 func Run() {
+	// Desktop only: if an instance is already running, raise it and
+	// exit instead of starting a second one (duplicate tray icon).
+	// Mobile has no second-launch concept, so it skips this entirely.
+	var singleLn singleInstanceListener
+	if !isMobileDevice() {
+		if ln := acquireSingleInstance(); ln != nil {
+			singleLn = ln
+		} else if pingSingleInstance() {
+			return
+		}
+		// Race: the first instance was just starting when we probed,
+		// or it exited meanwhile — fall through and start normally.
+	}
 	a := app.NewWithID("transgui-fyne")
 	a.SetIcon(fyne.NewStaticResource("transgui-fyne", appIcon))
 	w := a.NewWindow("Transmission Remote GUI (Fyne)")
+	if singleLn != nil {
+		defer singleLn.Close()
+		go runSingleInstanceServer(singleLn, func() {
+			fyne.Do(func() {
+				w.Show()
+				w.RequestFocus()
+			})
+		})
+	}
 	c := newController(a, w)
 	if !c.isMobile {
 		// Desktop only: tray icon + hide-on-close. Mobile has no tray.
@@ -172,6 +194,8 @@ type controller struct {
 	locationSelect       *widget.Select
 	mobileFilterSelect   *widget.Select
 	mobileLocationSelect *widget.Select
+	mobileSortSelect     *widget.Select // Android only: no column headers to sort by
+	mobileSortDesc       *widget.Check  // Android only: descending toggle for mobileSortSelect
 	pollCount            int
 	wantFullFetch        atomic.Bool
 	locationFetchFailed  bool
@@ -1094,6 +1118,17 @@ func filterSelectOptions() []string {
 		i18n.T(i18n.KeyFilterStopped), i18n.T(i18n.KeyFilterError),
 		i18n.T(i18n.KeyFilterWaiting),
 	}
+}
+
+// mobileSortOptions returns sort labels for every sortable column,
+// regardless of desktop column visibility: Android cards have no
+// headers, so the filter block offers the full set instead.
+func mobileSortOptions() []string {
+	ids := make([]string, 0, len(allColumns))
+	for _, def := range allColumns {
+		ids = append(ids, def.ID)
+	}
+	return sortOptionsForVisible(ids)
 }
 
 // sortOptions returns the localized sort-field labels for the
