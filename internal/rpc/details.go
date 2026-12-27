@@ -249,7 +249,7 @@ var generalInfoFields = []string{
 	"errorString", "announceResponse", "downloadLimit", "downloadLimited",
 	"uploadLimit", "uploadLimited", "seedRatioLimit", "seedRatioMode",
 	"seedIdleLimit", "seedIdleMode", "honorsSessionLimits",
-	"sequentialDownload", "peerLimit", "group",
+	"sequentialDownload", "peerLimit", "peer-limit", "group",
 	"maxConnectedPeers", "nextAnnounceTime", "eta",
 	"peersSendingToUs", "peersGettingFromUs", "seeders", "leechers",
 	"uploadRatio", "addedDate", "doneDate", "activityDate",
@@ -292,6 +292,7 @@ func (c *Client) GetGeneralInfo(id int64) (*model.GeneralInfo, error) {
 		HonorsSessionLimits bool     `json:"honorsSessionLimits"`
 		SequentialDownload  bool     `json:"sequentialDownload"`
 		PeerLimit           int      `json:"peerLimit"`
+		PeerLimitHyphen     int      `json:"peer-limit"`
 		Group               string   `json:"group"`
 		MaxConnectedPeers   int      `json:"maxConnectedPeers"`
 		NextAnnounceTime    int64    `json:"nextAnnounceTime"`
@@ -313,6 +314,15 @@ func (c *Client) GetGeneralInfo(id int64) (*model.GeneralInfo, error) {
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, fmt.Errorf("torrent-get general: %w", err)
+	}
+	// Upstream spells the field "peer-limit" only; lt emits both.
+	// -1 (session default) comes back as 65535 from upstream, so
+	// normalise it to the -1 sentinel the editor uses.
+	if r.PeerLimit == 0 {
+		r.PeerLimit = r.PeerLimitHyphen
+	}
+	if r.PeerLimit == 65535 {
+		r.PeerLimit = -1
 	}
 	return &model.GeneralInfo{
 		ID:                  r.ID,

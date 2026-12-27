@@ -225,6 +225,39 @@ func TestGetGeneralInfoEditableFields(t *testing.T) {
 	}
 }
 
+func TestGetGeneralInfoPeerLimitHyphenAndUnlimited(t *testing.T) {
+	// Upstream spells it "peer-limit" only and reports -1 as 65535.
+	srv, last := detailServer(t, `{"id":4,"name":"bare","status":0,"peer-limit":65535}`)
+	defer srv.Close()
+	g, err := NewClient(srv.URL, "", "").GetGeneralInfo(4)
+	if err != nil {
+		t.Fatalf("GetGeneralInfo: %v", err)
+	}
+	if g.PeerLimit != -1 {
+		t.Fatalf("PeerLimit = %d, want -1 (65535 sentinel)", g.PeerLimit)
+	}
+	fields, _ := last.Arguments["fields"].([]any)
+	found := false
+	for _, f := range fields {
+		if f == "peer-limit" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("general fetch should request peer-limit: %v", fields)
+	}
+	// A concrete hyphenated value passes through.
+	srv2, _ := detailServer(t, `{"id":4,"name":"bare","status":0,"peer-limit":7}`)
+	defer srv2.Close()
+	g2, err := NewClient(srv2.URL, "", "").GetGeneralInfo(4)
+	if err != nil {
+		t.Fatalf("GetGeneralInfo: %v", err)
+	}
+	if g2.PeerLimit != 7 {
+		t.Fatalf("PeerLimit = %d, want 7", g2.PeerLimit)
+	}
+}
+
 func TestGetGeneralInfoMissingEditableFieldsDefaultZero(t *testing.T) {
 	srv, _ := detailServer(t, `{"id":4,"name":"bare","status":0}`)
 	defer srv.Close()
