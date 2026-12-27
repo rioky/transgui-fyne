@@ -17,35 +17,40 @@ type AddOptions struct {
 	Paused bool
 }
 
-// TorrentAdd adds a torrent by filename/path or magnet URI and returns
-// the new torrent's id. A duplicate torrent returns the existing id
-// (from arguments.torrent-duplicate instead of torrent-added).
-func (c *Client) TorrentAdd(filename string, opts *AddOptions) (int64, error) {
+// AddResult is the outcome of a torrent-add: ID is the new torrent's
+// id, or the existing torrent's id when Duplicate is true (the daemon
+// answered torrent-duplicate instead of torrent-added).
+type AddResult struct {
+	ID        int64
+	Duplicate bool
+}
+
+// TorrentAdd adds a torrent by filename/path or magnet URI.
+func (c *Client) TorrentAdd(filename string, opts *AddOptions) (AddResult, error) {
 	if strings.TrimSpace(filename) == "" {
-		return 0, errors.New("torrent-add: empty filename")
+		return AddResult{}, errors.New("torrent-add: empty filename")
 	}
 	args := map[string]any{"filename": filename}
 	applyAddOptions(args, opts)
 	return c.addTorrent(args)
 }
 
-// TorrentAddMagnet adds a torrent by magnet URI and returns the new
-// torrent's id. opts carries the shared download-dir / paused choice
-// (nil = defaults).
-func (c *Client) TorrentAddMagnet(magnetURI string, opts *AddOptions) (int64, error) {
+// TorrentAddMagnet adds a torrent by magnet URI. opts carries the
+// shared download-dir / paused choice (nil = defaults).
+func (c *Client) TorrentAddMagnet(magnetURI string, opts *AddOptions) (AddResult, error) {
 	magnetURI = strings.TrimSpace(magnetURI)
 	if !strings.HasPrefix(magnetURI, "magnet:") {
-		return 0, fmt.Errorf("torrent-add: not a magnet URI: %q", magnetURI)
+		return AddResult{}, fmt.Errorf("torrent-add: not a magnet URI: %q", magnetURI)
 	}
 	return c.TorrentAdd(magnetURI, opts)
 }
 
 // TorrentAddMetainfo adds a torrent from raw .torrent file contents,
 // sent base64-encoded as "metainfo" (works for a remote daemon that
-// cannot see local files). Returns the new torrent's id.
-func (c *Client) TorrentAddMetainfo(data []byte, opts *AddOptions) (int64, error) {
+// cannot see local files).
+func (c *Client) TorrentAddMetainfo(data []byte, opts *AddOptions) (AddResult, error) {
 	if len(data) == 0 {
-		return 0, errors.New("torrent-add: empty metainfo")
+		return AddResult{}, errors.New("torrent-add: empty metainfo")
 	}
 	args := map[string]any{"metainfo": base64.StdEncoding.EncodeToString(data)}
 	applyAddOptions(args, opts)
@@ -64,10 +69,10 @@ func applyAddOptions(args map[string]any, opts *AddOptions) {
 	}
 }
 
-func (c *Client) addTorrent(args map[string]any) (int64, error) {
+func (c *Client) addTorrent(args map[string]any) (AddResult, error) {
 	raw, err := c.doRequest("torrent-add", args)
 	if err != nil {
-		return 0, err
+		return AddResult{}, err
 	}
 	var resp struct {
 		TorrentAdded *struct {
@@ -78,15 +83,56 @@ func (c *Client) addTorrent(args map[string]any) (int64, error) {
 		} `json:"torrent-duplicate"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return 0, fmt.Errorf("torrent-add: decode response: %w", err)
+		return AddResult{}, fmt.Errorf("torrent-add: decode response: %w", err)
 	}
 	if resp.TorrentAdded != nil {
-		return resp.TorrentAdded.ID, nil
+		return AddResult{ID: resp.TorrentAdded.ID}, nil
 	}
 	if resp.TorrentDuplicate != nil {
-		return resp.TorrentDuplicate.ID, nil
+		return AddResult{ID: resp.TorrentDuplicate.ID, Duplicate: true}, nil
 	}
-	return 0, errors.New("torrent-add: response has neither torrent-added nor torrent-duplicate")
+	return AddResult{}, errors.New("torrent-add: response has neither torrent-added nor torrent-duplicate")
+}
+
+// TorrentTrackers returns the announce URLs of torrent id, in the
+// order the daemon reports them.
+func (c *Client) TorrentTrackers(id int64) ([]string, error) {
+	raw, err := c.torrentGetOne(id, []string{"id", "trackers"})
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Trackers []struct {
+			Announce string `json:"announce"`
+		} `json:"trackers"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("torrent-get trackers: %w", err)
+	}
+	out := make([]string, 0, len(resp.Trackers))
+	for _, tr := range resp.Trackers {
+		if tr.Announce != "" {
+			out = append(out, tr.Announce)
+		}
+	}
+	return out, nil
+}
+
+// TorrentAddTrackers appends trackers to torrent id via torrent-set
+// trackerAdd (duplicates are the daemon's concern; callers usually
+// diff against TorrentTrackers first). No-op for an empty list.
+func (c *Client) TorrentAddTrackers(id int64, trackers []string) error {
+	if id <= 0 {
+		return fmt.Errorf("torrent-set trackerAdd: invalid id %d", id)
+	}
+	if len(trackers) == 0 {
+		return nil
+	}
+	_, err := c.doRequest("torrent-set", map[string]any{
+		"ids":        []int64{id},
+		"trackerAdd": trackers,
+	})
+	return err
 }
 
 // TorrentStart starts the given torrents.

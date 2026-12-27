@@ -251,17 +251,22 @@ const (
 	KeyLabelGeneralTransfer = "label.general_transfer"
 	KeyLabelGeneralTorrent  = "label.general_torrent"
 
-	KeyLabelAddMagnetButton  = "label.add_magnet_button"
-	KeyLabelAddPaused        = "label.add_paused"
-	KeyLabelDownloadLocation = "label.download_location"
-	KeyLabelBrowseFolder     = "label.browse_folder"
-	KeyLabelAddHistory       = "label.add_history"
-	KeyLabelDeleteHistory    = "label.delete_history"
-	KeyLabelAddServerDefault = "label.add_server_default"
-	KeyLabelAddPending       = "label.add_pending"
-	KeyLabelAddDragDropHint  = "label.add_dragdrop_hint"
-	KeyLabelAddEmpty         = "label.add_empty"
-	KeyLabelAddSummary       = "label.add_summary"
+	KeyLabelAddMagnetButton      = "label.add_magnet_button"
+	KeyLabelAddPaused            = "label.add_paused"
+	KeyLabelDownloadLocation     = "label.download_location"
+	KeyLabelBrowseFolder         = "label.browse_folder"
+	KeyLabelAddHistory           = "label.add_history"
+	KeyLabelDeleteHistory        = "label.delete_history"
+	KeyLabelAddServerDefault     = "label.add_server_default"
+	KeyLabelAddPending           = "label.add_pending"
+	KeyLabelAddDragDropHint      = "label.add_dragdrop_hint"
+	KeyLabelAddEmpty             = "label.add_empty"
+	KeyLabelAddSummary           = "label.add_summary"
+	KeyLabelAddDeleteTorrentFile = "label.add_delete_torrent_file"
+	KeyLabelYes                  = "label.yes"
+	KeyLabelNo                   = "label.no"
+	KeyDialogAddDuplicate        = "dialog.add_duplicate"
+	KeyLabelAddUpdateTrackers    = "label.add_update_trackers"
 
 	KeyGenStatus             = "gen.status"
 	KeyGenProgress           = "gen.progress"
@@ -533,6 +538,11 @@ var translations = map[string]map[string]string{
 		KeyLabelAddDragDropHint:         "Drag & drop .torrent files into the window, or add them below. All choices apply to every torrent in the list.",
 		KeyLabelAddEmpty:                "No torrents yet — add a .torrent file or a magnet link.",
 		KeyLabelAddSummary:              "Added %d of %d torrents",
+		KeyLabelAddDeleteTorrentFile:    "Delete .torrent file after successful addition",
+		KeyLabelYes:                     "Yes",
+		KeyLabelNo:                      "No",
+		KeyDialogAddDuplicate:           "Already existing torrents",
+		KeyLabelAddUpdateTrackers:       "Update trackers for these torrents?",
 		KeyLabelGeneralTransfer:         "Transfer",
 		KeyLabelGeneralTorrent:          "Torrent",
 		KeyGenStatus:                    "Status",
@@ -803,6 +813,11 @@ var translations = map[string]map[string]string{
 		KeyLabelAddDragDropHint:         "Перетащите файлы .torrent в окно или добавьте их ниже. Все выборы применяются к каждому торренту в списке.",
 		KeyLabelAddEmpty:                "Пока нет торрентов — добавьте файл .torrent или magnet-ссылку.",
 		KeyLabelAddSummary:              "Добавлено %d из %d торрентов",
+		KeyLabelAddDeleteTorrentFile:    "Удалять .torrent файл после успешного добавления",
+		KeyLabelYes:                     "Да",
+		KeyLabelNo:                      "Нет",
+		KeyDialogAddDuplicate:           "Торренты уже существуют",
+		KeyLabelAddUpdateTrackers:       "Обновить трекеры для этих торрентов?",
 		KeyLabelGeneralTransfer:         "Передача",
 		KeyLabelGeneralTorrent:          "Торрент",
 		KeyGenStatus:                    "Статус",

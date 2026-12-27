@@ -41,12 +41,12 @@ func TestTorrentAddReturnsAddedID(t *testing.T) {
 	})
 	defer srv.Close()
 	c := NewClient(srv.URL, "", "")
-	id, err := c.TorrentAdd("magnet:?xt=urn:btih:abc", nil)
+	res, err := c.TorrentAdd("magnet:?xt=urn:btih:abc", nil)
 	if err != nil {
 		t.Fatalf("TorrentAdd: %v", err)
 	}
-	if id != 42 {
-		t.Fatalf("id = %d, want 42", id)
+	if res.ID != 42 || res.Duplicate {
+		t.Fatalf("AddResult = %+v, want ID 42, not duplicate", res)
 	}
 	if last.Method != "torrent-add" || last.Arguments["filename"] != "magnet:?xt=urn:btih:abc" {
 		t.Fatalf("unexpected request: %+v", last)
@@ -59,9 +59,9 @@ func TestTorrentAddDuplicate(t *testing.T) {
 	})
 	defer srv.Close()
 	c := NewClient(srv.URL, "", "")
-	id, err := c.TorrentAddMagnet("magnet:?xt=urn:btih:abc", nil)
-	if err != nil || id != 7 {
-		t.Fatalf("TorrentAddMagnet duplicate: id=%d err=%v, want 7", id, err)
+	res, err := c.TorrentAddMagnet("magnet:?xt=urn:btih:abc", nil)
+	if err != nil || res.ID != 7 || !res.Duplicate {
+		t.Fatalf("TorrentAddMagnet duplicate: res=%+v err=%v, want ID 7, duplicate", res, err)
 	}
 }
 
@@ -78,9 +78,9 @@ func TestTorrentAddMetainfoSendsBase64(t *testing.T) {
 	})
 	defer srv.Close()
 	c := NewClient(srv.URL, "", "")
-	id, err := c.TorrentAddMetainfo([]byte("d8:announce"), &AddOptions{Paused: true})
-	if err != nil || id != 9 {
-		t.Fatalf("TorrentAddMetainfo: id=%d err=%v", id, err)
+	res, err := c.TorrentAddMetainfo([]byte("d8:announce"), &AddOptions{Paused: true})
+	if err != nil || res.ID != 9 || res.Duplicate {
+		t.Fatalf("TorrentAddMetainfo: res=%+v err=%v, want ID 9, not duplicate", res, err)
 	}
 	if last.Arguments["filename"] != nil {
 		t.Fatalf("metainfo add should not set filename: %+v", last.Arguments)
@@ -100,9 +100,9 @@ func TestTorrentAddMagnetAppliesOptions(t *testing.T) {
 	})
 	defer srv.Close()
 	c := NewClient(srv.URL, "", "")
-	id, err := c.TorrentAddMagnet("magnet:?xt=urn:btih:abc", &AddOptions{DownloadDir: "/data/torrents", Paused: true})
-	if err != nil || id != 11 {
-		t.Fatalf("TorrentAddMagnet: id=%d err=%v, want 11", id, err)
+	res, err := c.TorrentAddMagnet("magnet:?xt=urn:btih:abc", &AddOptions{DownloadDir: "/data/torrents", Paused: true})
+	if err != nil || res.ID != 11 {
+		t.Fatalf("TorrentAddMagnet: res=%+v err=%v, want ID 11", res, err)
 	}
 	if last.Arguments["download-dir"] != "/data/torrents" || last.Arguments["paused"] != true {
 		t.Fatalf("magnet opts not sent: %+v", last.Arguments)
@@ -294,6 +294,48 @@ func TestSeedersTopLevelWinsOverTrackerStats(t *testing.T) {
 	}
 	if torrents[0].Seeders != 10 || torrents[0].Leechers != 4 {
 		t.Fatalf("top-level should win: %d/%d", torrents[0].Seeders, torrents[0].Leechers)
+	}
+}
+
+func TestTorrentTrackersAndAddTrackers(t *testing.T) {
+	srv, last := newCaptureServer(t, func(req capturedRequest) string {
+		if req.Method == "torrent-get" {
+			return `{"arguments":{"torrents":[{"id":5,"trackers":[{"announce":"http://t1/ann","tier":0},{"announce":"http://t2/ann","tier":1}]}]},"result":"success"}`
+		}
+		return `{"arguments":{},"result":"success"}`
+	})
+	defer srv.Close()
+	c := NewClient(srv.URL, "", "")
+	got, err := c.TorrentTrackers(5)
+	if err != nil {
+		t.Fatalf("TorrentTrackers: %v", err)
+	}
+	if len(got) != 2 || got[0] != "http://t1/ann" || got[1] != "http://t2/ann" {
+		t.Fatalf("trackers = %v, want [http://t1/ann http://t2/ann]", got)
+	}
+	if err := c.TorrentAddTrackers(5, []string{"http://t3/ann"}); err != nil {
+		t.Fatalf("TorrentAddTrackers: %v", err)
+	}
+	if last.Method != "torrent-set" {
+		t.Fatalf("method = %s, want torrent-set", last.Method)
+	}
+	ids, _ := last.Arguments["ids"].([]any)
+	if len(ids) != 1 || ids[0].(float64) != 5 {
+		t.Fatalf("ids = %v, want [5]", last.Arguments["ids"])
+	}
+	added, _ := last.Arguments["trackerAdd"].([]any)
+	if len(added) != 1 || added[0] != "http://t3/ann" {
+		t.Fatalf("trackerAdd = %v, want [http://t3/ann]", last.Arguments["trackerAdd"])
+	}
+	// Empty list is a no-op (no request needed, but must not error).
+	if err := c.TorrentAddTrackers(5, nil); err != nil {
+		t.Fatalf("TorrentAddTrackers empty: %v", err)
+	}
+	if err := c.TorrentAddTrackers(0, []string{"http://t3/ann"}); err == nil {
+		t.Fatal("expected error for id 0")
+	}
+	if _, err := c.TorrentTrackers(0); err == nil {
+		t.Fatal("expected error for id 0")
 	}
 }
 

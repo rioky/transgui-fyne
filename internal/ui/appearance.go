@@ -239,10 +239,15 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 		fontSize = 14
 	}
 	fontSizeSelect.SetSelected(fontSizeLabel(fontSize))
+	deleteTorrentFileCheck := widget.NewCheck(i18n.T(i18n.KeyLabelAddDeleteTorrentFile), nil)
+	if c.app.Preferences().BoolWithFallback(prefAddDeleteTorrentFile, false) {
+		deleteTorrentFileCheck.SetChecked(true)
+	}
 	form := c.makeForm([]formField{
 		{label: i18n.T(i18n.KeyLabelTheme), widget: themeSelect},
 		{label: i18n.T(i18n.KeyLabelRowHeight), widget: rowHeightSelect},
 		{label: i18n.T(i18n.KeyLabelFontSize), widget: fontSizeSelect},
+		{label: "", widget: deleteTorrentFileCheck},
 	})
 	saveBtn := widget.NewButton(i18n.T(i18n.KeyLabelSave), func() {
 		variant := themeVariantDark
@@ -254,6 +259,7 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 		size := fontSizeForLabel(fontSizeSelect.Selected)
 		c.fontScale = float32(size)
 		c.app.Preferences().SetInt(prefFontScale, size)
+		c.app.Preferences().SetBool(prefAddDeleteTorrentFile, deleteTorrentFileCheck.Checked)
 		applyThemeScaled(c.app, variant, float32(size))
 		if h := rowHeightForLabel(rowHeightSelect.Selected); h != c.rowHeight {
 			c.rowHeight = h

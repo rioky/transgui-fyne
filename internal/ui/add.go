@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -18,10 +19,11 @@ import (
 )
 
 const (
-	prefAddHistory  = "add.downloadDirHistory"
-	prefAddPaused   = "add.paused"
-	prefAddLocation = "add.location"
-	maxAddHistory   = 10
+	prefAddHistory           = "add.downloadDirHistory"
+	prefAddPaused            = "add.paused"
+	prefAddLocation          = "add.location"
+	prefAddDeleteTorrentFile = "add.deleteTorrentFile"
+	maxAddHistory            = 10
 )
 
 // pendingAdd is one torrent waiting in the Add dialog: either a
@@ -30,9 +32,12 @@ const (
 type pendingAdd struct {
 	Name string // display name: torrent name (parsed from the
 	// .torrent info dict, or the magnet dn= param), else file name
-	FileName string // original .torrent file name (files only)
-	Data     []byte // .torrent contents (files only)
-	Magnet   string // magnet URI (magnets only)
+	FileName   string // original .torrent file name (files only)
+	SourcePath string // local filesystem path of the .torrent file,
+	// when it came from a local file (files only; "" for magnets
+	// and non-file sources) — used to delete it after adding
+	Data   []byte // .torrent contents (files only)
+	Magnet string // magnet URI (magnets only)
 }
 
 // pendingListHeight returns the fixed height of the pending-torrent
@@ -95,7 +100,7 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 				dialog.ShowError(readErr, c.window)
 				return
 			}
-			state.items = appendPendingAdd(state.items, newFilePendingAdd(reader.URI().Name(), data))
+			state.items = appendPendingAdd(state.items, newFilePendingAdd(reader.URI().Name(), localPathFromURI(reader.URI()), data))
 			state.refresh()
 		}, c.window)
 		d.SetFilter(storage.NewExtensionFileFilter([]string{".torrent"}))
@@ -243,30 +248,87 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 		}
 		downloadDir := strings.TrimSpace(locationEntry.Text)
 		paused := pausedCheck.Checked
+		deleteAfter := c.app.Preferences().BoolWithFallback(prefAddDeleteTorrentFile, false)
 		opts := &rpc.AddOptions{DownloadDir: downloadDir, Paused: paused}
 		items := append([]pendingAdd(nil), state.items...)
 		go func() {
 			client := c.currentClient()
+			type duplicate struct {
+				item pendingAdd
+				id   int64
+			}
+			var duplicates []duplicate
 			added := 0
 			for _, item := range items {
+				var res rpc.AddResult
 				var err error
 				if item.isMagnet() {
-					_, err = client.TorrentAddMagnet(item.Magnet, opts)
+					res, err = client.TorrentAddMagnet(item.Magnet, opts)
 				} else {
-					_, err = client.TorrentAddMetainfo(item.Data, opts)
+					res, err = client.TorrentAddMetainfo(item.Data, opts)
 				}
-				if err == nil {
-					added++
+				if err != nil {
+					continue
+				}
+				added++
+				if deleteAfter {
+					deleteTorrentFileAfterAdd(item)
+				}
+				if res.Duplicate && res.ID > 0 {
+					duplicates = append(duplicates, duplicate{item: item, id: res.ID})
 				}
 			}
+			finish := func() {
+				fyne.Do(func() {
+					if downloadDir != "" && added > 0 {
+						c.recordDownloadDirHistory(downloadDir)
+					}
+					if c.statusLabel != nil {
+						c.statusLabel.SetText(fmt.Sprintf(i18n.T(i18n.KeyLabelAddSummary), added, len(items)))
+					}
+					c.requestRefresh()
+				})
+			}
+			if len(duplicates) == 0 {
+				finish()
+				return
+			}
+			// One prompt for all duplicates (not one per torrent):
+			// "update trackers?" — Yes merges each file's/magnet's
+			// trackers into the existing torrent, No leaves them.
+			names := make([]string, 0, len(duplicates))
+			for _, d := range duplicates {
+				names = append(names, d.item.Name)
+			}
 			fyne.Do(func() {
-				if downloadDir != "" && added > 0 {
-					c.recordDownloadDirHistory(downloadDir)
-				}
-				if c.statusLabel != nil {
-					c.statusLabel.SetText(fmt.Sprintf(i18n.T(i18n.KeyLabelAddSummary), added, len(items)))
-				}
-				c.requestRefresh()
+				question := widget.NewLabel(i18n.T(i18n.KeyLabelAddUpdateTrackers))
+				question.Wrapping = fyne.TextWrapWord
+				list := widget.NewLabel(strings.Join(names, "\n"))
+				list.Wrapping = fyne.TextWrapWord
+				dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogAddDuplicate),
+					i18n.T(i18n.KeyLabelYes), i18n.T(i18n.KeyLabelNo),
+					container.NewVBox(question, list), func(update bool) {
+						if !update {
+							finish()
+							return
+						}
+						go func() {
+							for _, d := range duplicates {
+								incoming := trackersFromPendingAdd(d.item)
+								if len(incoming) == 0 {
+									continue
+								}
+								existing, err := client.TorrentTrackers(d.id)
+								if err != nil {
+									continue
+								}
+								if extra := diffTrackers(incoming, existing); len(extra) > 0 {
+									_ = client.TorrentAddTrackers(d.id, extra)
+								}
+							}
+							finish()
+						}()
+					}, c.window).Show()
 			})
 		}()
 	}, c.window)
@@ -297,7 +359,7 @@ func (c *controller) onFilesDropped(_ fyne.Position, uris []fyne.URI) {
 		if readErr != nil {
 			continue
 		}
-		items = append(items, newFilePendingAdd(uri.Name(), data))
+		items = append(items, newFilePendingAdd(uri.Name(), localPathFromURI(uri), data))
 	}
 	if len(items) == 0 {
 		return
@@ -347,13 +409,39 @@ func fileKey(p pendingAdd) string {
 // newFilePendingAdd builds a pending file entry, preferring the
 // torrent name parsed from the .torrent info dict over the file
 // name (Deluge-style), falling back to the file name when the
-// metainfo cannot be parsed.
-func newFilePendingAdd(fileName string, data []byte) pendingAdd {
+// metainfo cannot be parsed. sourcePath is the local file path
+// ("" when unknown) kept for the delete-after-add option.
+func newFilePendingAdd(fileName, sourcePath string, data []byte) pendingAdd {
 	name := fileName
 	if parsed := torrentNameFromMetainfo(data); parsed != "" {
 		name = parsed
 	}
-	return pendingAdd{Name: name, FileName: fileName, Data: data}
+	return pendingAdd{Name: name, FileName: fileName, SourcePath: sourcePath, Data: data}
+}
+
+// localPathFromURI converts a file URI to a local filesystem path,
+// or "" for non-file URIs. Fyne's Path() keeps the RFC 3986 leading
+// slash on Windows drives ("/C:/..."), which is stripped here.
+func localPathFromURI(uri fyne.URI) string {
+	if uri == nil || uri.Scheme() != "file" {
+		return ""
+	}
+	p := uri.Path()
+	if len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return p
+}
+
+// deleteTorrentFileAfterAdd removes the local .torrent file behind
+// a successfully added pending file. Magnets (no SourcePath) and
+// files whose local path is unknown are untouched; a removal error
+// is ignored — the torrent is already added.
+func deleteTorrentFileAfterAdd(item pendingAdd) {
+	if item.isMagnet() || item.SourcePath == "" || !isTorrentFileName(item.SourcePath) {
+		return
+	}
+	_ = os.Remove(item.SourcePath)
 }
 
 // magnetDisplayName returns the dn= display name from a magnet URI,
@@ -388,6 +476,99 @@ func torrentNameFromMetainfo(data []byte) string {
 		return ""
 	}
 	return strings.ToValidUTF8(strings.TrimSpace(name), "")
+}
+
+// trackersFromPendingAdd extracts the announce URLs a pending item
+// carries: tr= params for a magnet, announce-list/announce for a
+// .torrent file. De-duplicated, in source order.
+func trackersFromPendingAdd(item pendingAdd) []string {
+	if item.isMagnet() {
+		return magnetTrackers(item.Magnet)
+	}
+	return extractTrackersFromMetainfo(item.Data)
+}
+
+// magnetTrackers returns the decoded tr= announce URLs of a magnet
+// URI, de-duplicated. A bad URI yields nil.
+func magnetTrackers(magnet string) []string {
+	u, err := url.Parse(magnet)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool)
+	for _, tr := range u.Query()["tr"] {
+		tr = strings.TrimSpace(tr)
+		if tr == "" || seen[tr] {
+			continue
+		}
+		seen[tr] = true
+		out = append(out, tr)
+	}
+	return out
+}
+
+// extractTrackersFromMetainfo collects the announce URLs from a
+// .torrent file: every string in announce-list (tiers are lists of
+// strings; a flat list of strings is also accepted), falling back to
+// the single announce string when there is no usable announce-list.
+// De-duplicated, in source order; nil when the metainfo is malformed.
+func extractTrackersFromMetainfo(data []byte) []string {
+	p := &bencodeParser{data: data}
+	v, err := p.parseValue()
+	if err != nil {
+		return nil
+	}
+	root, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool)
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	if tiers, ok := root["announce-list"].([]any); ok {
+		for _, tier := range tiers {
+			switch t := tier.(type) {
+			case []any:
+				for _, entry := range t {
+					if s, ok := entry.(string); ok {
+						add(s)
+					}
+				}
+			case string:
+				add(t)
+			}
+		}
+	}
+	if len(out) == 0 {
+		if s, ok := root["announce"].(string); ok {
+			add(s)
+		}
+	}
+	return out
+}
+
+// diffTrackers returns the incoming announce URLs not already present
+// in existing, preserving incoming order (exact string match).
+func diffTrackers(incoming, existing []string) []string {
+	have := make(map[string]bool, len(existing))
+	for _, s := range existing {
+		have[s] = true
+	}
+	var out []string
+	for _, s := range incoming {
+		if !have[s] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 type bencodeParser struct {
