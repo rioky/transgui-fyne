@@ -7,7 +7,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -122,17 +121,6 @@ func sidebarLocationButtonText(dir string, count int, defaultDir string) string 
 		return fmt.Sprintf("%s (%d)", i18n.T(i18n.KeyLabelUnknownLocation), count)
 	}
 	return fmt.Sprintf("%s (%d)", shortenLocationDisplay(dir, defaultDir), count)
-}
-
-// sidebarLocationTooltip returns the hover hint for a location row:
-// the full downloadDir, unshortened (the row text itself is shortened
-// relative to the server's default directory). "" when there is no
-// path to show (All locations / unknown downloadDir).
-func sidebarLocationTooltip(dir string) string {
-	if strings.TrimSpace(dir) == "" {
-		return ""
-	}
-	return dir
 }
 
 // filterStatusIcon returns the sidebar icon for a status filter. Only
@@ -294,22 +282,16 @@ type sidebarLocationRow struct {
 	ctrl     *controller
 	text     string
 	loc      string
-	tooltip  string // full downloadDir shown on hover; "" = no hint
 	selected bool
 	bg       *canvas.Rectangle
 	icon     *widget.Icon
 	textObj  *canvas.Text
-	tipLabel *widget.Label
-	tipPopup *widget.PopUp
 }
 
-var (
-	_ fyne.Tappable     = (*sidebarLocationRow)(nil)
-	_ desktop.Hoverable = (*sidebarLocationRow)(nil)
-)
+var _ fyne.Tappable = (*sidebarLocationRow)(nil)
 
-func newSidebarLocationRow(ctrl *controller, text, loc string, selected bool, tooltip string) *sidebarLocationRow {
-	r := &sidebarLocationRow{ctrl: ctrl, text: text, loc: loc, selected: selected, tooltip: tooltip}
+func newSidebarLocationRow(ctrl *controller, text, loc string, selected bool) *sidebarLocationRow {
+	r := &sidebarLocationRow{ctrl: ctrl, text: text, loc: loc, selected: selected}
 	r.bg = canvas.NewRectangle(theme.Color(theme.ColorNameBackground))
 	r.icon = widget.NewIcon(theme.FolderIcon())
 	r.textObj = canvas.NewText(text, headerTextColor())
@@ -319,45 +301,7 @@ func newSidebarLocationRow(ctrl *controller, text, loc string, selected bool, to
 	return r
 }
 
-// showTooltip pops up the full path below the row. Fyne 2.8.5 has no
-// Tooltip widget, so a non-modal PopUp over the canvas is used; the
-// label/popup are created once and reused across hovers.
-func (r *sidebarLocationRow) showTooltip(_ *desktop.MouseEvent) {
-	if r.tooltip == "" || fyne.CurrentApp() == nil {
-		return
-	}
-	driver := fyne.CurrentApp().Driver()
-	if driver == nil {
-		return
-	}
-	canvas := driver.CanvasForObject(r)
-	if canvas == nil {
-		return
-	}
-	if r.tipLabel == nil {
-		r.tipLabel = widget.NewLabel("")
-		r.tipPopup = widget.NewPopUp(r.tipLabel, canvas)
-	}
-	r.tipLabel.SetText(r.tooltip)
-	height := r.Size().Height
-	if height <= 0 {
-		height = 32
-	}
-	r.tipPopup.ShowAtPosition(driver.AbsolutePositionForObject(r).Add(fyne.NewPos(0, height)))
-}
-
-func (r *sidebarLocationRow) hideTooltip() {
-	if r.tipPopup != nil {
-		r.tipPopup.Hide()
-	}
-}
-
-func (r *sidebarLocationRow) MouseIn(e *desktop.MouseEvent)  { r.showTooltip(e) }
-func (r *sidebarLocationRow) MouseMoved(*desktop.MouseEvent) {}
-func (r *sidebarLocationRow) MouseOut()                      { r.hideTooltip() }
-
 func (r *sidebarLocationRow) Tapped(*fyne.PointEvent) {
-	r.hideTooltip()
 	if r.ctrl == nil || r.ctrl.store == nil {
 		return
 	}
@@ -513,30 +457,25 @@ func (c *controller) rebuildSidebarLocations() {
 	if c.sidebarLocationBox == nil {
 		return
 	}
-	// Rows are recreated below; their PopUp hints live on the canvas
-	// overlay, not in the box, so hide them before the old rows go.
-	for _, row := range c.sidebarLocationButtons {
-		row.hideTooltip()
-	}
 	c.sidebarLocationBox.RemoveAll()
 	c.sidebarLocationButtons = nil
 	current := ""
 	if c.store != nil {
 		current = c.store.Location()
 	}
-	addRow := func(text, loc, tooltip string) {
-		row := newSidebarLocationRow(c, text, loc, loc == current, tooltip)
+	addRow := func(text, loc string) {
+		row := newSidebarLocationRow(c, text, loc, loc == current)
 		c.sidebarLocationButtons = append(c.sidebarLocationButtons, row)
 		c.sidebarLocationBox.Add(row)
 	}
-	addRow(i18n.T(i18n.KeyLabelAllLocations), "", "")
+	addRow(i18n.T(i18n.KeyLabelAllLocations), "")
 	if c.store != nil && c.store.DownloadDirsKnown() {
 		for _, lc := range c.store.LocationCounts() {
 			loc := lc.Dir
 			if loc == "" {
 				loc = model.LocationUnknown
 			}
-			addRow(sidebarLocationButtonText(lc.Dir, lc.Count, c.serverDownloadDir), loc, sidebarLocationTooltip(lc.Dir))
+			addRow(sidebarLocationButtonText(lc.Dir, lc.Count, c.serverDownloadDir), loc)
 		}
 	}
 	c.sidebarLocationBox.Add(newSidebarSpacer(c.sidebarLocationScroll, c.sidebarLocationBox.MinSize().Height))

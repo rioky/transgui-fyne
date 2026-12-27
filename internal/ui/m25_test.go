@@ -133,17 +133,11 @@ func TestM25OverlayPageKeysOnEmptyStore(t *testing.T) {
 	}
 }
 
-func TestM25SidebarLocationTooltipFullPath(t *testing.T) {
-	if got := sidebarLocationTooltip("/home/user/Downloads"); got != "/home/user/Downloads" {
-		t.Fatalf("tooltip = %q, want full path", got)
-	}
-	if got := sidebarLocationTooltip(""); got != "" {
-		t.Fatalf("tooltip(empty) = %q, want \"\"", got)
-	}
-	if got := sidebarLocationTooltip("   "); got != "" {
-		t.Fatalf("tooltip(blank) = %q, want \"\"", got)
-	}
-
+// The location rows keep their shortened display text and are
+// plain tappable rows again (no hover PopUp: it flickered as the
+// cursor moved between the row and the hint). Full paths live in
+// the Add dialog's recent-locations list instead.
+func TestM25SidebarLocationRowsShortenedNoTooltip(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 	c := &controller{app: app, store: model.NewStore(), serverDownloadDir: "/home/user/Downloads"}
@@ -160,13 +154,13 @@ func TestM25SidebarLocationTooltipFullPath(t *testing.T) {
 	for _, row := range c.sidebarLocationButtons {
 		byLoc[row.loc] = row
 	}
-	if row := byLoc[""]; row == nil || row.tooltip != "" {
-		t.Fatalf("All row = %+v, want present with empty tooltip", row)
+	if row := byLoc[""]; row == nil {
+		t.Fatal("All locations row missing")
 	}
-	if row := byLoc["/home/user/Downloads"]; row == nil || row.text != "Downloads (1)" || row.tooltip != "/home/user/Downloads" {
-		t.Fatalf("default row text=%q tooltip=%q, want shortened text with full-path tooltip", row.text, row.tooltip)
+	if row := byLoc["/home/user/Downloads"]; row == nil || row.text != "Downloads (1)" {
+		t.Fatalf("default row = %+v, want shortened text %q", row, "Downloads (1)")
 	}
-	if row := byLoc["/home/user/Downloads/Torrents"]; row == nil || row.text != "Torrents (1)" || row.tooltip != "/home/user/Downloads/Torrents" {
-		t.Fatalf("subdir row text=%q tooltip=%q, want shortened text with full-path tooltip", row.text, row.tooltip)
+	if row := byLoc["/home/user/Downloads/Torrents"]; row == nil || row.text != "Torrents (1)" {
+		t.Fatalf("subdir row = %+v, want shortened text %q", row, "Torrents (1)")
 	}
 }
