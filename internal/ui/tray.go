@@ -86,21 +86,24 @@ func (c *controller) setupTray() bool {
 }
 
 // quitFromTray handles tray Quit: marks quitting, clears the tray icon
-// and hides the window, then quits after a short delay. systray.Quit()
-// posts WM_CLOSE + NIM_DELETE but the process exited before Explorer
-// processed NIM_DELETE, so the icon lingered until hover. clearTray
-// first swaps the icon for a 16x16 transparent PNG so Explorer
-// registers a change, and the 600ms delay gives Explorer time to
-// process NIM_DELETE before process exit (systray.Quit is sync.Once,
-// so only trayStop's call matters) before app.Quit().
+// and hides the window, then quits after a short delay. Fyne's own
+// systray.Quit() (via trayStop) is unreliable here: driver.Quit only
+// calls trayStop when curWindow != nil, and curWindow is cleared when
+// the window loses focus (hidden in the tray), so the icon was never
+// deleted and a square stayed behind. deleteWindowsTrayIcon therefore
+// posts NIM_DELETE directly to the systray window (class
+// "SystrayClass", uID 100) — independent of Fyne's focus state — and
+// clearTray's transparent icon plus the delay are kept as a fallback
+// for Explorer to register the change before app.Quit().
 func (c *controller) quitFromTray() {
 	c.quitting = true
 	c.clearTray()
+	deleteWindowsTrayIcon()
 	if c.window != nil {
 		c.window.Hide()
 	}
 	go func() {
-		time.Sleep(600 * time.Millisecond)
+		time.Sleep(400 * time.Millisecond)
 		if c.app != nil {
 			// Quit must run on the Fyne UI thread; the goroutine
 			// is not the UI thread, so go through fyne.Do.
