@@ -67,6 +67,25 @@ func TestCardProgressClamped(t *testing.T) {
 	}
 }
 
+func TestMobileStatusLineCompact(t *testing.T) {
+	got := mobileStatusLine(true, 1024*1024, 512*1024, "12.3 GB")
+	for _, want := range []string{"●", "↓ 1.0 MiB/s", "↑ 512.0 KiB/s", "· 12.3 GB"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("mobileStatusLine connected = %q, want substring %q", got, want)
+		}
+	}
+	for _, word := range []string{"Connected", "Down", "Up", "Transmission"} {
+		if strings.Contains(got, word) {
+			t.Fatalf("mobileStatusLine = %q, unexpected word %q (icons only)", got, word)
+		}
+	}
+	// Disconnected, no free space known: dot only, no free segment.
+	got = mobileStatusLine(false, 0, 0, "")
+	if !strings.HasPrefix(got, "○") || strings.Contains(got, "·") {
+		t.Fatalf("mobileStatusLine disconnected = %q, want ○ prefix and no free segment", got)
+	}
+}
+
 func TestDefaultIntervalForDevice(t *testing.T) {
 	// No current Fyne app in tests: isMobileDevice() must not panic and
 	// must fall back to the desktop interval.

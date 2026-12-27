@@ -59,8 +59,26 @@ func cardProgress(t model.Torrent) float64 {
 	return t.Progress()
 }
 
+// mobileStatusLine formats the phone status bar in icons only: a
+// connection dot (● connected / ○ disconnected), download/upload
+// speeds by arrow and, when known, free space — no words, so it
+// fits a ~360px screen. freeSpace is an already formatted value
+// (e.g. "12.3 GB") or "" to omit the segment.
+func mobileStatusLine(connected bool, down, up int64, freeSpace string) string {
+	icon := "○"
+	if connected {
+		icon = "●"
+	}
+	line := fmt.Sprintf("%s ↓ %s ↑ %s", icon, formatSpeed(down), formatSpeed(up))
+	if freeSpace != "" {
+		line += " · " + freeSpace
+	}
+	return line
+}
+
 func (c *controller) buildMobile() fyne.CanvasObject {
 	c.statusLabel = widget.NewLabel(i18n.T(i18n.KeyLabelStarting))
+	c.statusLabel.Truncation = fyne.TextTruncateEllipsis
 
 	// Icon-only: icon+text buttons overflow a ~360px phone toolbar.
 	toolbar := container.NewHBox(
@@ -309,7 +327,13 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 
 	nameLabel := widget.NewLabel(truncate(name, 60))
 	nameLabel.Truncation = fyne.TextTruncateEllipsis
-	header := container.NewHBox(
+	// Header: Back on the left, Refresh details (icon-only) on the
+	// right, torrent name in the centre — one row, no wasted height.
+	// Previously Refresh details was a fifth button in the actions
+	// grid, and the name's truncation ellipsis looked like a dead
+	// three-dot button.
+	header := container.NewBorder(nil, nil,
+		widget.NewButtonWithIcon("", theme.ViewRefreshIcon(), loadDetails),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelBack), theme.NavigateBackIcon(), func() {
 			c.mobileDetailGen.Add(1) // discard in-flight detail fetches
 			if c.mobileRoot != nil {
@@ -319,17 +343,13 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 				c.window.SetContent(c.mobileRoot)
 			}
 		}),
-		nameLabel,
-	)
-	// Two columns: Start/Stop, Verify/Remove, then Refresh details
-	// alone in the third row. One HBox overflowed a phone and
-	// squeezed the Russian "Обновить детали" label.
+		nameLabel)
+	// Two columns: Start/Stop, Verify/Remove — exactly two rows.
 	actions := container.NewGridWithColumns(2,
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), func() { c.startByID(id, name) }),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), func() { c.stopByID(id, name) }),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), func() { c.verifyByID(id, name) }),
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyRemove), theme.DeleteIcon(), func() { c.removeByID(id, name) }),
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelRefreshDetails), theme.ViewRefreshIcon(), loadDetails),
 	)
 	content := container.NewBorder(
 		container.NewVBox(header, actions, detailStatus),

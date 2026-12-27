@@ -152,6 +152,8 @@ type controller struct {
 	mainSplit              *container.Split                   // M13: resizable sidebar/table HSplit
 	freeSpaceLabel         *widget.Label                      // M10: bottom status bar free-space label (desktop)
 	serverDownloadDir      string                             // M19: last known server downloadDir, for shortening sidebar locations
+	mobileConnected        bool                               // mobile status bar: last poll succeeded
+	mobileFreeSpace        string                             // mobile status bar: formatted free space ("" when unknown)
 
 	// M8: server profiles, timeout and path mappings.
 	profiles       []ServerProfile
@@ -866,11 +868,17 @@ func (c *controller) pollOnce() {
 		return // settings changed mid-poll; discard stale response
 	}
 	if err != nil {
+		c.mobileConnected = false
 		fyne.Do(func() {
+			if c.isMobile {
+				c.statusLabel.SetText(mobileStatusLine(false, 0, 0, ""))
+				return
+			}
 			c.statusLabel.SetText(fmt.Sprintf(i18n.T(i18n.KeyStatusDisconnected), err))
 		})
 		return
 	}
+	c.mobileConnected = true
 	c.pollCount++
 	// Capture previous state before ApplySnapshot overwrites it, so
 	// completion transitions (downloading -> seeding) can notify.
@@ -899,6 +907,13 @@ func (c *controller) pollOnce() {
 			c.serverVersion = info.Version
 			c.serverRPCVersion = info.RPCVersion
 			c.serverDownloadDir = info.DownloadDir
+			if c.isMobile && info.DownloadDir != "" {
+				// Mobile has no free-space label: keep only the
+				// formatted value for the compact status bar.
+				if free, ferr := client.FreeSpace(info.DownloadDir); ferr == nil {
+					c.mobileFreeSpace = formatBytes(free)
+				}
+			}
 			if c.freeSpaceLabel != nil && info.DownloadDir != "" {
 				if free, ferr := client.FreeSpace(info.DownloadDir); ferr == nil {
 					freeText := fmt.Sprintf("%s: %s", i18n.T(i18n.KeyLabelFreeSpace), formatBytes(free))
@@ -934,18 +949,24 @@ func (c *controller) pollOnce() {
 			c.notifyCompletion(t)
 		}
 		if c.statusLabel != nil {
-			var msg string
-			if c.serverVersion != "" {
-				msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnectedServer),
-					c.serverVersion, c.serverRPCVersion, formatSpeed(totalDown), formatSpeed(totalUp))
+			if c.isMobile {
+				// Compact bar for a phone: connection dot, speeds
+				// by icon and free space only — no words.
+				c.statusLabel.SetText(mobileStatusLine(true, totalDown, totalUp, c.mobileFreeSpace))
 			} else {
-				msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnected),
-					c.store.Len(), diff.Added, diff.Updated, diff.Removed)
+				var msg string
+				if c.serverVersion != "" {
+					msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnectedServer),
+						c.serverVersion, c.serverRPCVersion, formatSpeed(totalDown), formatSpeed(totalUp))
+				} else {
+					msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnected),
+						c.store.Len(), diff.Added, diff.Updated, diff.Removed)
+				}
+				if c.locationFetchFailed {
+					msg += " (location info unavailable)"
+				}
+				c.statusLabel.SetText(msg)
 			}
-			if c.locationFetchFailed {
-				msg += " (location info unavailable)"
-			}
-			c.statusLabel.SetText(msg)
 		}
 		c.refreshFilterSelects()
 		if c.mobileList != nil {
