@@ -6,7 +6,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/model"
 )
@@ -82,34 +81,34 @@ func TestSidebarStatusButtonsAndLocations(t *testing.T) {
 		t.Fatalf("sidebar filter buttons = %d, want %d", len(c.sidebarFilterButtons), len(sidebarFiltersOrder))
 	}
 	c.refreshFilterSidebar()
-	if got := c.sidebarFilterButtons[model.FilterAll].Text; got != "All (2)" {
+	if got := c.sidebarFilterButtons[model.FilterAll].text; got != "All (2)" {
 		t.Fatalf("FilterAll button = %q, want %q", got, "All (2)")
 	}
-	if got := c.sidebarFilterButtons[model.FilterDownloading].Text; got != "Downloading (1)" {
+	if got := c.sidebarFilterButtons[model.FilterDownloading].text; got != "Downloading (1)" {
 		t.Fatalf("Downloading button = %q, want %q", got, "Downloading (1)")
 	}
-	if got := c.sidebarFilterButtons[model.FilterStopped].Text; got != "Stopped (1)" {
+	if got := c.sidebarFilterButtons[model.FilterStopped].text; got != "Stopped (1)" {
 		t.Fatalf("Stopped button = %q, want %q", got, "Stopped (1)")
 	}
-	if c.sidebarFilterButtons[model.FilterAll].Importance != widget.HighImportance {
-		t.Fatal("selected filter button should be HighImportance")
+	if !c.sidebarFilterButtons[model.FilterAll].selected {
+		t.Fatal("selected filter row should be selected")
 	}
-	if c.sidebarFilterButtons[model.FilterDownloading].Importance != widget.LowImportance {
-		t.Fatal("unselected filter button should be LowImportance")
+	if c.sidebarFilterButtons[model.FilterDownloading].selected {
+		t.Fatal("unselected filter row should not be selected")
 	}
 	// Location buttons: All + one dir. Helper text is "<dir> (count)"
 	// with empty dir as Unknown.
-	if got := sidebarLocationButtonText("/dl", 2); got != "/dl (2)" {
+	if got := sidebarLocationButtonText("/dl", 2, ""); got != "/dl (2)" {
 		t.Fatalf("sidebarLocationButtonText(/dl,2) = %q, want /dl (2)", got)
 	}
-	if got := sidebarLocationButtonText("", 1); got != "Unknown (1)" {
+	if got := sidebarLocationButtonText("", 1, ""); got != "Unknown (1)" {
 		t.Fatalf("sidebarLocationButtonText(empty,1) = %q, want Unknown (1)", got)
 	}
 	if got := c.sidebarLocationButtonTexts(); len(got) != 2 || got[0] != "All locations" || got[1] != "/dl (2)" {
 		t.Fatalf("location buttons = %v, want [All locations /dl (2)]", got)
 	}
-	// Clicking a status button sets the filter.
-	c.sidebarFilterButtons[model.FilterStopped].OnTapped()
+	// Clicking a status row sets the filter.
+	c.sidebarFilterButtons[model.FilterStopped].Tapped(&fyne.PointEvent{})
 	if c.store.Filter() != model.FilterStopped {
 		t.Fatalf("after Stopped tap filter = %v, want Stopped", c.store.Filter())
 	}
@@ -158,7 +157,7 @@ func TestQuitFromTraySetsQuittingAndClearsTray(t *testing.T) {
 	if fake.menuCalls != 1 || fake.iconCalls != 1 {
 		t.Fatalf("menuCalls=%d iconCalls=%d, want 1 each", fake.menuCalls, fake.iconCalls)
 	}
-	// The delayed app.Quit() runs in a goroutine after 80ms; wait
-	// for it to fire without panicking.
+	// The delayed app.Quit() runs in a goroutine after 600ms; wait
+	// briefly without panicking (the goroutine may still be pending).
 	time.Sleep(150 * time.Millisecond)
 }

@@ -39,6 +39,7 @@ const (
 	prefLanguage       = "ui.language"
 	prefRowHeight      = "ui.rowHeight"
 	prefShowFilters    = "ui.showFilters"
+	prefFontScale      = "ui.fontScale"
 	defaultRPCURL      = "http://10.0.0.2:9091/transmission/rpc"
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
@@ -137,19 +138,21 @@ type controller struct {
 	stopBtn                *widget.Button
 	verifyBtn              *widget.Button
 	removeBtn              *widget.Button
-	rowHeight              int                             // M9: ui.rowHeight, default 32
-	showFilters            bool                            // M10: ui.showFilters, desktop default true, mobile false
-	quitting               bool                            // M10: tray Quit set, so CloseIntercept does not re-hide
-	filtersHolder          *fyne.Container                 // Max holder for the collapsible filters panel (mobile)
-	filtersPanel           fyne.CanvasObject               // VBox with filter row + search row (mobile)
-	sidebarHolder          *fyne.Container                 // Max holder for the desktop filter sidebar (M12)
-	sidebarPanel           fyne.CanvasObject               // desktop filter sidebar (~240px)
-	sidebarFilterButtons   map[model.Filter]*widget.Button // desktop sidebar status buttons
-	sidebarLocationBox     *fyne.Container                 // VBox of desktop sidebar location buttons (M13)
-	sidebarLocationButtons []*sidebarLocationRow           // current desktop sidebar location rows
-	sidebarSearch          *widget.Entry                   // desktop sidebar search entry
-	mainSplit              *container.Split                // M13: resizable sidebar/table HSplit
-	freeSpaceLabel         *widget.Label                   // M10: bottom status bar free-space label (desktop)
+	rowHeight              int                                // M9: ui.rowHeight, default 32
+	fontScale              float32                            // M19: ui.fontScale, default 14 (normal)
+	showFilters            bool                               // M10: ui.showFilters, desktop default true, mobile false
+	quitting               bool                               // M10: tray Quit set, so CloseIntercept does not re-hide
+	filtersHolder          *fyne.Container                    // Max holder for the collapsible filters panel (mobile)
+	filtersPanel           fyne.CanvasObject                  // VBox with filter row + search row (mobile)
+	sidebarHolder          *fyne.Container                    // Max holder for the desktop filter sidebar (M12)
+	sidebarPanel           fyne.CanvasObject                  // desktop filter sidebar (~240px)
+	sidebarFilterButtons   map[model.Filter]*sidebarStatusRow // desktop sidebar status rows
+	sidebarLocationBox     *fyne.Container                    // VBox of desktop sidebar location buttons (M13)
+	sidebarLocationButtons []*sidebarLocationRow              // current desktop sidebar location rows
+	sidebarSearch          *widget.Entry                      // desktop sidebar search entry
+	mainSplit              *container.Split                   // M13: resizable sidebar/table HSplit
+	freeSpaceLabel         *widget.Label                      // M10: bottom status bar free-space label (desktop)
+	serverDownloadDir      string                             // M19: last known server downloadDir, for shortening sidebar locations
 
 	// M8: server profiles, timeout and path mappings.
 	profiles       []ServerProfile
@@ -199,6 +202,7 @@ type controller struct {
 	detailGen        atomic.Int64 // generation; stale detail fetches are discarded
 	detailsStatus    *widget.Label
 	generalLabel     *widget.Label
+	generalHolder    *fyne.Container
 	prioritySelect   *widget.Select
 	suppressPriority bool
 	peerTable        *widget.Table
@@ -225,6 +229,7 @@ func newController(a fyne.App, w fyne.Window) *controller {
 		selectedRows: make(map[int]bool),
 		anchorRow:    -1,
 		selectedRow:  -1,
+		fontScale:    14,
 	}
 	c.loadSettings()
 	return c
@@ -274,17 +279,25 @@ func (c *controller) loadSettings() {
 		p.SetString(prefActiveProfile, c.activeProfile)
 	}
 	if prof, ok := findProfile(c.profiles, c.activeProfile); ok {
-		c.client = rpc.NewClientWithTimeout(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second)
+		c.client = rpc.NewClientWithOptions(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second, proxyURLForProfile(prof))
 	} else {
 		c.client = rpc.NewClient(defaultRPCURL, "", "")
 	}
 	c.pathMappings = parsePathMappings(p.String(prefPathMappings))
 	c.language = i18n.Normalize(p.StringWithFallback(prefLanguage, i18n.LangEnglish))
 	i18n.SetLanguage(c.language)
+	// Restore saved font scale before applying the theme, so the
+	// scaled theme is in effect from the first window content.
+	switch fontScale := p.IntWithFallback(prefFontScale, 14); fontScale {
+	case 12, 14, 16, 18:
+		c.fontScale = float32(fontScale)
+	default:
+		c.fontScale = 14
+	}
 	// Restore saved theme before first window content, and saved
 	// desktop column visibility (all columns when none saved).
 	c.themeVariant = normalizeThemeVariant(p.StringWithFallback(prefThemeVariant, themeVariantDark))
-	applyThemeVariant(c.app, c.themeVariant)
+	applyThemeScaled(c.app, c.themeVariant, c.fontScale)
 	c.visibleColumns = parseVisibleColumns(p.String(prefVisibleColumns))
 	c.columnWidths = parseColumnWidths(p.String(prefColumnWidths))
 	c.rowHeight = p.IntWithFallback(prefRowHeight, 32)
@@ -298,7 +311,7 @@ func (c *controller) loadSettings() {
 func (c *controller) applyProfile(prof ServerProfile) {
 	prof = normalizeProfile(prof)
 	c.mu.Lock()
-	c.client = rpc.NewClientWithTimeout(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second)
+	c.client = rpc.NewClientWithOptions(profileURL(prof), prof.Username, prof.Password, time.Duration(c.timeoutSeconds)*time.Second, proxyURLForProfile(prof))
 	c.mu.Unlock()
 	c.gen.Add(1)
 	c.requestRefresh()
@@ -475,12 +488,21 @@ func (c *controller) buildTable() *widget.Table {
 			t, ok := c.store.TorrentAt(id.Row)
 			if !ok {
 				cell.text.Text = ""
+				cell.showProgress = false
+				cell.progress = 0
 				cell.text.Refresh()
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 				cell.bg.Refresh()
 				return
 			}
 			cell.text.Text = truncateToWidth(defs[id.Col].cellText(t), c.columnWidthFor(defs[id.Col])-8)
+			if defs[id.Col].ID == colIDProgress {
+				cell.showProgress = true
+				cell.progress = t.Progress()
+			} else {
+				cell.showProgress = false
+				cell.progress = 0
+			}
 			cell.text.Refresh()
 			if c.selectedRows[id.Row] {
 				cell.bg.FillColor = selectedRowColor()
@@ -947,6 +969,7 @@ func (c *controller) pollOnce() {
 		if info, serr := client.SessionGet(); serr == nil {
 			c.serverVersion = info.Version
 			c.serverRPCVersion = info.RPCVersion
+			c.serverDownloadDir = info.DownloadDir
 			if c.freeSpaceLabel != nil && info.DownloadDir != "" {
 				if free, ferr := client.FreeSpace(info.DownloadDir); ferr == nil {
 					freeText := fmt.Sprintf("%s: %s", i18n.T(i18n.KeyLabelFreeSpace), formatBytes(free))

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -32,24 +33,15 @@ var sidebarFiltersOrder = []model.Filter{
 // dropdown filtersPanel. The sidebar is resizable via the main HSplit
 // (see build), so no fixed-width layout is applied here.
 func (c *controller) buildFilterSidebar() fyne.CanvasObject {
-	c.sidebarFilterButtons = make(map[model.Filter]*widget.Button)
-	statusButtons := make([]fyne.CanvasObject, 0, len(sidebarFiltersOrder)+1)
-	statusButtons = append(statusButtons, widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"))
+	c.sidebarFilterButtons = make(map[model.Filter]*sidebarStatusRow)
+	statusRows := make([]fyne.CanvasObject, 0, len(sidebarFiltersOrder)+1)
+	statusRows = append(statusRows, widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"))
 	for _, f := range sidebarFiltersOrder {
-		f := f
-		btn := widget.NewButton("", func() {
-			c.store.SetFilter(f)
-			c.clearMultiSelection()
-			if c.table != nil {
-				c.table.Refresh()
-			}
-			c.refreshSidebarStatusButtons()
-		})
-		btn.Importance = widget.LowImportance
-		c.sidebarFilterButtons[f] = btn
-		statusButtons = append(statusButtons, btn)
+		row := newSidebarStatusRow(c, f, filterStatusIcon(f))
+		c.sidebarFilterButtons[f] = row
+		statusRows = append(statusRows, row)
 	}
-	statusSection := container.NewVBox(statusButtons...)
+	statusSection := container.NewVBox(statusRows...)
 
 	c.sidebarLocationBox = container.NewVBox()
 	// Single ScrollBoth container: the wheel scrolls vertically
@@ -84,14 +76,187 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 	return sidebar
 }
 
+// shortenLocationDisplay shortens dir for sidebar display relative to
+// the server's default download directory: the default directory itself
+// is shown as its base name, and a directory under it is shown as the
+// remainder after the default prefix. Unrelated directories (and any
+// directory when defaultDir is "") are returned unchanged. Trailing
+// "/" characters are ignored on both sides.
+func shortenLocationDisplay(dir, defaultDir string) string {
+	if dir == "" {
+		return ""
+	}
+	if defaultDir == "" {
+		return dir
+	}
+	trimmedDir := strings.TrimRight(dir, "/")
+	if trimmedDir != "" {
+		dir = trimmedDir
+	}
+	trimmedDefault := strings.TrimRight(defaultDir, "/")
+	if trimmedDefault != "" {
+		defaultDir = trimmedDefault
+	}
+	if dir == defaultDir {
+		if idx := strings.LastIndex(dir, "/"); idx >= 0 {
+			return dir[idx+1:]
+		}
+		return dir
+	}
+	if strings.HasPrefix(dir, defaultDir+"/") {
+		return dir[len(defaultDir)+1:]
+	}
+	return dir
+}
+
 // sidebarLocationButtonText returns the display text for a location
 // entry: "<dir> (<count>)", with the empty dir shown as the localized
-// Unknown label.
-func sidebarLocationButtonText(dir string, count int) string {
+// Unknown label. Non-empty dirs are shortened relative to defaultDir
+// (see shortenLocationDisplay).
+func sidebarLocationButtonText(dir string, count int, defaultDir string) string {
 	if dir == "" {
 		return fmt.Sprintf("%s (%d)", i18n.T(i18n.KeyLabelUnknownLocation), count)
 	}
-	return fmt.Sprintf("%s (%d)", dir, count)
+	return fmt.Sprintf("%s (%d)", shortenLocationDisplay(dir, defaultDir), count)
+}
+
+// filterStatusIcon returns the sidebar icon for a status filter. Only
+// icons present in the Fyne v2.8.5 theme are used; CheckIcon does not
+// exist there, so Completed uses ConfirmIcon (a check mark).
+func filterStatusIcon(f model.Filter) fyne.Resource {
+	switch f {
+	case model.FilterAll:
+		return theme.HomeIcon()
+	case model.FilterDownloading:
+		return theme.DownloadIcon()
+	case model.FilterCompleted:
+		return theme.ConfirmIcon()
+	case model.FilterActive:
+		return theme.MediaPlayIcon()
+	case model.FilterStopped:
+		return theme.MediaPauseIcon()
+	case model.FilterError:
+		return theme.ErrorIcon()
+	case model.FilterWaiting:
+		return theme.WarningIcon()
+	default:
+		return theme.InfoIcon()
+	}
+}
+
+// sidebarStatusRow is a left-aligned, tappable status-filter row (32px
+// high) replacing the centred widget.Button. A 20x20 icon is drawn at
+// x=4 and the text is left-aligned at x=28, vertically centred; the
+// selected row uses the theme selection colour as its background.
+type sidebarStatusRow struct {
+	widget.BaseWidget
+	ctrl     *controller
+	filter   model.Filter
+	text     string
+	selected bool
+	bg       *canvas.Rectangle
+	icon     *widget.Icon
+	textObj  *canvas.Text
+}
+
+var _ fyne.Tappable = (*sidebarStatusRow)(nil)
+
+func newSidebarStatusRow(ctrl *controller, f model.Filter, res fyne.Resource) *sidebarStatusRow {
+	r := &sidebarStatusRow{ctrl: ctrl, filter: f, text: i18n.FilterName(int(f))}
+	r.bg = canvas.NewRectangle(theme.Color(theme.ColorNameBackground))
+	r.icon = widget.NewIcon(res)
+	r.textObj = canvas.NewText(r.text, headerTextColor())
+	r.textObj.TextSize = headerTextSize()
+	r.textObj.Alignment = fyne.TextAlignLeading
+	r.ExtendBaseWidget(r)
+	return r
+}
+
+func (r *sidebarStatusRow) Tapped(*fyne.PointEvent) {
+	if r.ctrl == nil || r.ctrl.store == nil {
+		return
+	}
+	r.ctrl.store.SetFilter(r.filter)
+	r.ctrl.clearMultiSelection()
+	if r.ctrl.table != nil {
+		r.ctrl.table.Refresh()
+	}
+	r.ctrl.refreshSidebarStatusButtons()
+}
+
+func (r *sidebarStatusRow) CreateRenderer() fyne.WidgetRenderer {
+	return &sidebarStatusRowRenderer{row: r}
+}
+
+type sidebarStatusRowRenderer struct {
+	row *sidebarStatusRow
+}
+
+func (r *sidebarStatusRowRenderer) Layout(size fyne.Size) {
+	r.row.bg.Resize(size)
+	r.row.bg.Move(fyne.NewPos(0, 0))
+	if r.row.icon != nil {
+		const iconSize = float32(20)
+		y := (size.Height - iconSize) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.row.icon.Resize(fyne.NewSquareSize(iconSize))
+		r.row.icon.Move(fyne.NewPos(4, y))
+	}
+	if r.row.textObj != nil {
+		const textX = float32(28)
+		textH := headerTextHeight(r.row.textObj)
+		if textH > size.Height {
+			textH = size.Height
+		}
+		if textH < 0 {
+			textH = 0
+		}
+		width := size.Width - textX
+		if width < 0 {
+			width = 0
+		}
+		y := (size.Height - textH) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.row.textObj.Resize(fyne.NewSize(width, textH))
+		r.row.textObj.Move(fyne.NewPos(textX, y))
+	}
+}
+
+func (r *sidebarStatusRowRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(0, 32)
+}
+
+func (r *sidebarStatusRowRenderer) Paint(size fyne.Size) {}
+
+func (r *sidebarStatusRowRenderer) Destroy() {}
+
+func (r *sidebarStatusRowRenderer) Refresh() {
+	if r.row.selected {
+		r.row.bg.FillColor = theme.Color(theme.ColorNameSelection)
+	} else {
+		r.row.bg.FillColor = theme.Color(theme.ColorNameBackground)
+	}
+	if r.row.textObj != nil {
+		r.row.textObj.Text = r.row.text
+		r.row.textObj.TextSize = headerTextSize()
+		r.row.textObj.Color = headerTextColor()
+		r.row.textObj.Refresh()
+	}
+	if r.row.icon != nil {
+		r.row.icon.Refresh()
+	}
+	r.row.bg.Refresh()
+}
+
+func (r *sidebarStatusRowRenderer) Objects() []fyne.CanvasObject {
+	if r.row.icon != nil {
+		return []fyne.CanvasObject{r.row.bg, r.row.icon, r.row.textObj}
+	}
+	return []fyne.CanvasObject{r.row.bg, r.row.textObj}
 }
 
 // sidebarLocationButtonTexts returns the texts of the current location
@@ -105,9 +270,9 @@ func (c *controller) sidebarLocationButtonTexts() []string {
 }
 
 // sidebarLocationRow is a left-aligned, tappable location row (32px
-// high) replacing the centred widget.Button. The text is drawn
-// left-aligned with 4px padding; the selected row uses the theme
-// selection colour as its background.
+// high) replacing the centred widget.Button. A 20x20 folder icon is
+// drawn at x=4 and the text is drawn left-aligned at x=28; the
+// selected row uses the theme selection colour as its background.
 type sidebarLocationRow struct {
 	widget.BaseWidget
 	ctrl     *controller
@@ -115,6 +280,7 @@ type sidebarLocationRow struct {
 	loc      string
 	selected bool
 	bg       *canvas.Rectangle
+	icon     *widget.Icon
 	textObj  *canvas.Text
 }
 
@@ -123,6 +289,7 @@ var _ fyne.Tappable = (*sidebarLocationRow)(nil)
 func newSidebarLocationRow(ctrl *controller, text, loc string, selected bool) *sidebarLocationRow {
 	r := &sidebarLocationRow{ctrl: ctrl, text: text, loc: loc, selected: selected}
 	r.bg = canvas.NewRectangle(theme.Color(theme.ColorNameBackground))
+	r.icon = widget.NewIcon(theme.FolderIcon())
 	r.textObj = canvas.NewText(text, headerTextColor())
 	r.textObj.TextSize = headerTextSize()
 	r.textObj.Alignment = fyne.TextAlignLeading
@@ -153,7 +320,16 @@ type sidebarLocationRowRenderer struct {
 func (r *sidebarLocationRowRenderer) Layout(size fyne.Size) {
 	r.row.bg.Resize(size)
 	r.row.bg.Move(fyne.NewPos(0, 0))
-	const pad = float32(4)
+	if r.row.icon != nil {
+		const iconSize = float32(20)
+		y := (size.Height - iconSize) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.row.icon.Resize(fyne.NewSquareSize(iconSize))
+		r.row.icon.Move(fyne.NewPos(4, y))
+	}
+	const textX = float32(28)
 	textH := headerTextHeight(r.row.textObj)
 	if textH > size.Height {
 		textH = size.Height
@@ -161,7 +337,7 @@ func (r *sidebarLocationRowRenderer) Layout(size fyne.Size) {
 	if textH < 0 {
 		textH = 0
 	}
-	width := size.Width - pad
+	width := size.Width - textX
 	if width < 0 {
 		width = 0
 	}
@@ -170,7 +346,7 @@ func (r *sidebarLocationRowRenderer) Layout(size fyne.Size) {
 		y = 0
 	}
 	r.row.textObj.Resize(fyne.NewSize(width, textH))
-	r.row.textObj.Move(fyne.NewPos(pad, y))
+	r.row.textObj.Move(fyne.NewPos(textX, y))
 }
 
 func (r *sidebarLocationRowRenderer) MinSize() fyne.Size {
@@ -195,10 +371,16 @@ func (r *sidebarLocationRowRenderer) Refresh() {
 		r.row.textObj.Color = headerTextColor()
 		r.row.textObj.Refresh()
 	}
+	if r.row.icon != nil {
+		r.row.icon.Refresh()
+	}
 	r.row.bg.Refresh()
 }
 
 func (r *sidebarLocationRowRenderer) Objects() []fyne.CanvasObject {
+	if r.row.icon != nil {
+		return []fyne.CanvasObject{r.row.bg, r.row.icon, r.row.textObj}
+	}
 	return []fyne.CanvasObject{r.row.bg, r.row.textObj}
 }
 
@@ -259,7 +441,7 @@ func (c *controller) rebuildSidebarLocations() {
 			if loc == "" {
 				loc = model.LocationUnknown
 			}
-			addRow(sidebarLocationButtonText(lc.Dir, lc.Count), loc)
+			addRow(sidebarLocationButtonText(lc.Dir, lc.Count, c.serverDownloadDir), loc)
 		}
 	}
 	c.sidebarLocationBox.Add(newSidebarSpacer())
@@ -270,22 +452,19 @@ func (c *controller) rebuildSidebarLocations() {
 // ("<name> (<count>)" from unfiltered counts) and highlights the
 // currently selected filter. It preserves the selected filter.
 func (c *controller) refreshSidebarStatusButtons() {
-	if len(c.sidebarFilterButtons) == 0 {
+	if len(c.sidebarFilterButtons) == 0 || c.store == nil {
 		return
 	}
 	counts := c.store.FilterCounts()
 	current := c.store.Filter()
 	for _, f := range sidebarFiltersOrder {
-		btn, ok := c.sidebarFilterButtons[f]
-		if !ok || btn == nil {
+		row, ok := c.sidebarFilterButtons[f]
+		if !ok || row == nil {
 			continue
 		}
-		btn.SetText(fmt.Sprintf("%s (%d)", i18n.FilterName(int(f)), counts[f]))
-		if f == current {
-			btn.Importance = widget.HighImportance
-		} else {
-			btn.Importance = widget.LowImportance
-		}
+		row.text = fmt.Sprintf("%s (%d)", i18n.FilterName(int(f)), counts[f])
+		row.selected = f == current
+		row.Refresh()
 	}
 }
 

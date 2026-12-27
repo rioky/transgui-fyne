@@ -18,18 +18,43 @@ import (
 // where a Label's RichText inner padding pushed text down.
 type torrentCell struct {
 	widget.BaseWidget
-	bg   *canvas.Rectangle
-	text *canvas.Text
+	bg           *canvas.Rectangle
+	text         *canvas.Text
+	showProgress bool
+	progress     float64
+	progressFill *canvas.Rectangle
 }
 
 func newTorrentCell() fyne.CanvasObject {
 	c := &torrentCell{}
 	c.bg = canvas.NewRectangle(color.Transparent)
+	c.progressFill = canvas.NewRectangle(color.Transparent)
 	c.text = canvas.NewText("", headerTextColor())
 	c.text.TextSize = headerTextSize()
 	c.text.Alignment = fyne.TextAlignLeading
 	c.ExtendBaseWidget(c)
 	return c
+}
+
+// clamp01 clamps v to [0, 1].
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+// progressFillWidth returns the width of a progress fill for a bar of
+// the given width at the given progress fraction, clamping the
+// fraction to [0, 1] so the fill never overflows or goes negative.
+func progressFillWidth(width float32, progress float64) float32 {
+	if width < 0 {
+		width = 0
+	}
+	return width * float32(clamp01(progress))
 }
 
 func (c *torrentCell) CreateRenderer() fyne.WidgetRenderer {
@@ -43,6 +68,23 @@ type torrentCellRenderer struct {
 func (r *torrentCellRenderer) Layout(size fyne.Size) {
 	r.cell.bg.Resize(size)
 	r.cell.bg.Move(fyne.NewPos(0, 0))
+	if r.cell.progressFill != nil {
+		if r.cell.showProgress {
+			const inset = float32(2)
+			fillWidth := size.Width - 2*inset
+			fillHeight := size.Height - 2*inset
+			if fillWidth < 0 {
+				fillWidth = 0
+			}
+			if fillHeight < 0 {
+				fillHeight = 0
+			}
+			r.cell.progressFill.Resize(fyne.NewSize(progressFillWidth(fillWidth, r.cell.progress), fillHeight))
+			r.cell.progressFill.Move(fyne.NewPos(inset, inset))
+		} else {
+			r.cell.progressFill.Resize(fyne.NewSize(0, 0))
+		}
+	}
 	if r.cell.text != nil {
 		const pad = float32(4)
 		textH := headerTextHeight(r.cell.text)
@@ -79,10 +121,19 @@ func (r *torrentCellRenderer) Refresh() {
 		r.cell.text.Color = headerTextColor()
 		r.cell.text.Refresh()
 	}
+	if r.cell.progressFill != nil {
+		if fyne.CurrentApp() != nil {
+			r.cell.progressFill.FillColor = theme.Color(theme.ColorNamePrimary)
+		}
+		r.cell.progressFill.Refresh()
+	}
 	r.cell.bg.Refresh()
 }
 
 func (r *torrentCellRenderer) Objects() []fyne.CanvasObject {
+	if r.cell.progressFill != nil {
+		return []fyne.CanvasObject{r.cell.bg, r.cell.progressFill, r.cell.text}
+	}
 	return []fyne.CanvasObject{r.cell.bg, r.cell.text}
 }
 

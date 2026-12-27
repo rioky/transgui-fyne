@@ -2,7 +2,8 @@ package ui
 
 import (
 	"bytes"
-	"encoding/base64"
+	"image"
+	_ "image/png"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -42,41 +43,38 @@ func TestClearTrayRecoversNilPanic(t *testing.T) {
 	c := &controller{app: fake}
 	// The menu call panics on nil in the real driver; clearTray must
 	// recover it independently and not propagate. The icon call must
-	// use the 1x1 transparent PNG (M16c), not nil.
+	// use the 16x16 transparent PNG (M16c), not nil.
 	c.clearTray()
 	if fake.menuCalls != 1 || fake.iconCalls != 1 {
 		t.Fatalf("menuCalls=%d iconCalls=%d, want 1 each", fake.menuCalls, fake.iconCalls)
 	}
-	if fake.lastIcon == nil {
-		t.Fatal("lastIcon is nil, want transparent resource")
-	}
-	want, err := base64.StdEncoding.DecodeString(transparentTrayPNG)
-	if err != nil {
-		t.Fatalf("decode transparentTrayPNG: %v", err)
-	}
-	if !bytes.Equal(fake.lastIcon.Content(), want) {
-		t.Fatalf("lastIcon content = %d bytes, want %d bytes of transparent PNG", len(fake.lastIcon.Content()), len(want))
+	if fake.lastIcon == nil || len(fake.lastIcon.Content()) == 0 {
+		t.Fatal("lastIcon is empty, want transparent resource")
 	}
 }
 
-func TestTransparentTrayResourceIs1x1PNG(t *testing.T) {
+func TestTransparentTrayResourceIs16x16PNG(t *testing.T) {
 	r := transparentTrayResource()
 	if r == nil {
 		t.Fatal("transparentTrayResource returned nil")
 	}
 	if got := transparentTrayResource(); got != r {
-		t.Fatal("transparentTrayResource returned a different resource on second call, want decoded once")
+		t.Fatal("transparentTrayResource returned a different resource on second call, want generated once")
 	}
-	content := r.Content()
-	// PNG signature, then IHDR width/height (bytes 16-23, big-endian).
-	if len(content) < 24 || !bytes.Equal(content[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
-		t.Fatalf("content is not a PNG: % x", content[:min(8, len(content))])
+	img, _, err := image.Decode(bytes.NewReader(r.Content()))
+	if err != nil {
+		t.Fatalf("decode transparent tray PNG: %v", err)
 	}
-	if w := uint32(content[16])<<24 | uint32(content[17])<<16 | uint32(content[18])<<8 | uint32(content[19]); w != 1 {
-		t.Fatalf("PNG width = %d, want 1", w)
+	bounds := img.Bounds()
+	if bounds.Dx() != 16 || bounds.Dy() != 16 {
+		t.Fatalf("PNG size = %dx%d, want 16x16", bounds.Dx(), bounds.Dy())
 	}
-	if h := uint32(content[20])<<24 | uint32(content[21])<<16 | uint32(content[22])<<8 | uint32(content[23]); h != 1 {
-		t.Fatalf("PNG height = %d, want 1", h)
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			if _, _, _, a := img.At(x, y).RGBA(); a != 0 {
+				t.Fatalf("pixel (%d,%d) alpha = %d, want 0", x, y, a)
+			}
+		}
 	}
 }
 
