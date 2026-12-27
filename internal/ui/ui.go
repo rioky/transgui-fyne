@@ -352,25 +352,11 @@ func (c *controller) loadSettings() {
 	c.showFilters = p.BoolWithFallback(prefShowFilters, defaultShowFilters(c.isMobile))
 }
 
-// applyProfile switches to prof: disconnect from the old server,
-// clear every piece of old-server state (main grid, details pane,
-// filters, search, status), and only then point the RPC client at
-// the new profile and request a refresh. Bumping gen/detailGen
-// first discards in-flight polls/details from the old server, so
-// they cannot repopulate the cleared grids after the switch.
-func (c *controller) applyProfile(prof ServerProfile) {
-	prof = normalizeProfile(prof)
-	c.activeProfile = prof.Name
-
-	c.gen.Add(1)
-	c.detailGen.Add(1)
-	c.mobileDetailGen.Add(1)
-	if c.store != nil {
-		c.store.Reset()
-	}
-	c.clearMultiSelection()
-	// Details pane: drop the old torrent's peers/files/trackers and
-	// restore the "no torrent selected" placeholder.
+// clearDetailsPane drops the selected torrent's cached detail data
+// (peers/files/trackers/general) and restores the "no torrent
+// selected" placeholder. Callers clear the selection first; a no-op
+// for any pane part not yet built.
+func (c *controller) clearDetailsPane() {
 	c.detailPeers = nil
 	c.detailFiles = nil
 	c.detailTrackers = nil
@@ -382,7 +368,7 @@ func (c *controller) applyProfile(prof ServerProfile) {
 	if c.generalLabel != nil {
 		c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
 	}
-	if c.generalHolder != nil {
+	if c.generalHolder != nil && c.generalLabel != nil {
 		c.generalHolder.RemoveAll()
 		c.generalHolder.Add(c.generalLabel)
 		c.generalHolder.Refresh()
@@ -402,6 +388,26 @@ func (c *controller) applyProfile(prof ServerProfile) {
 	// Rebuilds the file table from (now nil) detailFiles, clearing
 	// the selected file too; a no-op before the details pane exists.
 	c.refreshFileTree()
+}
+
+// applyProfile switches to prof: disconnect from the old server,
+// clear every piece of old-server state (main grid, details pane,
+// filters, search, status), and only then point the RPC client at
+// the new profile and request a refresh. Bumping gen/detailGen
+// first discards in-flight polls/details from the old server, so
+// they cannot repopulate the cleared grids after the switch.
+func (c *controller) applyProfile(prof ServerProfile) {
+	prof = normalizeProfile(prof)
+	c.activeProfile = prof.Name
+
+	c.gen.Add(1)
+	c.detailGen.Add(1)
+	c.mobileDetailGen.Add(1)
+	if c.store != nil {
+		c.store.Reset()
+	}
+	c.clearMultiSelection()
+	c.clearDetailsPane()
 	if c.statusLabel != nil {
 		if c.isMobile {
 			c.statusLabel.SetText(mobileStatusLine(false, 0, 0, ""))
@@ -1101,6 +1107,76 @@ func (c *controller) pollLoop() {
 	}
 }
 
+// onPollError handles a failed poll: the connection dropped, so the
+// cached torrents, selection, details and server metadata belong to a
+// connection that is gone. Drop them instead of leaving stale data
+// on screen; the next successful poll repopulates everything, and
+// resetting pollCount forces a full-info fetch (downloadDirs,
+// session/free space) on that first poll back. Idempotent: once
+// everything is already clear, only the status label is refreshed,
+// so repeated failed polls do no extra work.
+func (c *controller) onPollError(err error) {
+	c.mobileConnected = false
+	fyne.Do(func() {
+		if c.statusLabel != nil {
+			if c.isMobile {
+				c.statusLabel.SetText(mobileStatusLine(false, 0, 0, ""))
+			} else {
+				c.statusLabel.SetText(fmt.Sprintf(i18n.T(i18n.KeyStatusDisconnected), err))
+			}
+		}
+		if c.store != nil && c.store.Len() == 0 && !c.hasSelection && c.selectedFilePath == "" &&
+			c.detailPeers == nil && c.detailFiles == nil && c.detailTrackers == nil && c.detailGeneral == nil &&
+			c.serverVersion == "" && c.serverRPCVersion == 0 && c.serverDownloadDir == "" &&
+			!c.locationFetchFailed && c.mobileFreeSpace == "" && c.pollCount == 0 {
+			return
+		}
+		// Discard in-flight detail fetches from the old connection.
+		c.detailGen.Add(1)
+		c.mobileDetailGen.Add(1)
+		if c.store != nil {
+			c.store.Reset()
+		}
+		c.clearMultiSelection()
+		c.updateSelectionButtons()
+		c.clearDetailsPane()
+		// Store.Reset cleared the query too; keep the search entries
+		// in sync (their OnChanged re-sets the already-cleared query).
+		if c.sidebarSearch != nil && c.sidebarSearch.Text != "" {
+			c.sidebarSearch.SetText("")
+		}
+		if c.mobileSearch != nil && c.mobileSearch.Text != "" {
+			c.mobileSearch.SetText("")
+		}
+		if c.freeSpaceLabel != nil {
+			c.freeSpaceLabel.SetText(i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
+		}
+		c.serverVersion = ""
+		c.serverRPCVersion = 0
+		c.serverDownloadDir = ""
+		c.locationFetchFailed = false
+		c.mobileFreeSpace = ""
+		c.pollCount = 0
+		if c.store != nil {
+			c.refreshFilterSelects()
+		}
+		if c.table != nil {
+			c.resetTableScroll()
+			c.table.Refresh()
+		}
+		if c.mobileList != nil {
+			c.mobileList.UnselectAll()
+			c.mobileList.Refresh()
+			// The mobile detail view is pushed over the list: go
+			// back to the (now empty) list instead of leaving a
+			// stale torrent's detail on screen.
+			if c.isMobile && c.window != nil && c.mobileRoot != nil && c.window.Content() != c.mobileRoot {
+				c.window.SetContent(c.mobileRoot)
+			}
+		}
+	})
+}
+
 func (c *controller) pollOnce() {
 	c.mu.Lock()
 	client := c.client
@@ -1111,14 +1187,7 @@ func (c *controller) pollOnce() {
 		return // settings changed mid-poll; discard stale response
 	}
 	if err != nil {
-		c.mobileConnected = false
-		fyne.Do(func() {
-			if c.isMobile {
-				c.statusLabel.SetText(mobileStatusLine(false, 0, 0, ""))
-				return
-			}
-			c.statusLabel.SetText(fmt.Sprintf(i18n.T(i18n.KeyStatusDisconnected), err))
-		})
+		c.onPollError(err)
 		return
 	}
 	c.mobileConnected = true
