@@ -5,6 +5,7 @@ rem
 rem Usage:
 rem   build.bat            desktop only
 rem   build.bat android    also build the APK (requires fyne CLI, SDK, NDK)
+rem   build.bat installer  also build the Inno Setup installer (requires ISCC)
 rem
 rem Version: internal\ui\version.go (Version = "0.2.0"). Bump it and
 rem tag the repo v0.2.0 before releasing. See README "Releases".
@@ -49,6 +50,11 @@ goto :desktop-done
 echo ==^> go build -ldflags "-H windowsgui" -o transgui-fyne.exe .
 go build -ldflags "-H windowsgui" -o transgui-fyne.exe . || goto :fail
 :desktop-done
+
+if /i "%~1"=="installer" (
+  call setup\windows\make_installer.bat || goto :fail
+  goto :done
+)
 
 if /i "%~1"=="android" (
   where fyne >nul 2>&1 || (

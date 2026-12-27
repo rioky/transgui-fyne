@@ -92,6 +92,24 @@ seeding/seeding-wait, or reach 100%) a desktop notification
 poll does not notify (newly-seen torrents are ignored). Mobile has
 no tray and no completion notifications.
 
+## Windows installer
+
+The app is a single self-contained exe, so the installer is thin:
+Inno Setup 6 script in `setup/windows/setup.iss` (per-user install
+to `%LOCALAPPDATA%\Programs\transgui-fyne`, Start menu/desktop
+shortcuts, optional `.torrent` and `magnet:` associations, Russian +
+English wizard). Requires Inno Setup 6 (`winget install
+JRSoftware.InnoSetup`):
+
+```sh
+build.bat installer              # tests + exe + installer
+# or, if the exe is already built:
+setup\windows\make_installer.bat
+```
+
+Output: `dist\transgui-fyne-<version>-setup_64bit.exe` (gitignored).
+The version is read from `internal/ui/version.go` automatically.
+
 ## Current state (v0.2.0)
 
 Desktop: virtualized torrent table (thousands of torrents, delta
@@ -119,10 +137,11 @@ git push --tags
 git push github --tags   # secondary GitHub mirror (see below)
 ```
 
-On Windows use `build.bat` / `build.bat android` (produces
-`transgui-fyne.exe`). The Android step is skipped gracefully when the
-`fyne` CLI or `ANDROID_HOME`/`ANDROID_NDK_HOME` are not set. The
-`fyne package` app-version is taken from `version.go` automatically.
+On Windows use `build.bat` / `build.bat android` / `build.bat
+installer` (produces `transgui-fyne.exe`, the APK and the Inno Setup
+installer). The Android step is skipped gracefully when the `fyne`
+CLI or `ANDROID_HOME`/`ANDROID_NDK_HOME` are not set. The `fyne
+package` app-version is taken from `version.go` automatically.
 
 ## Remotes
 
