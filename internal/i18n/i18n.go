@@ -307,6 +307,34 @@ const (
 	KeyGenUnlimited          = "gen.unlimited"
 	KeyYes                   = "yes"
 	KeyNo                    = "no"
+
+	KeyStartNow                  = "start_now"
+	KeyReannounce                = "reannounce"
+	KeyMoveToTop                 = "move_to_top"
+	KeyMoveUp                    = "move_up"
+	KeyMoveDown                  = "move_down"
+	KeyMoveToBottom              = "move_to_bottom"
+	KeyMoveTo                    = "move_to"
+	KeyDialogMoveTo              = "dialog.move_to"
+	KeyLabelMove                 = "label.move"
+	KeyLabelMoveToLocation       = "label.move_to_location"
+	KeyLabelMoveToHint           = "label.move_to_hint"
+	KeyLabelGeneralSettings      = "label.general_settings"
+	KeyLabelDownloadLimitKiB     = "label.download_limit_kib"
+	KeyLabelDownloadLimitEnabled = "label.download_limit_enabled"
+	KeyLabelUploadLimitKiB       = "label.upload_limit_kib"
+	KeyLabelUploadLimitEnabled   = "label.upload_limit_enabled"
+	KeyLabelSeedRatioLimitEdit   = "label.seed_ratio_limit_edit"
+	KeyLabelSeedRatioMode        = "label.seed_ratio_mode"
+	KeyLabelSeedIdleMode         = "label.seed_idle_mode"
+	KeyLabelLimitModeSession     = "limit_mode.session"
+	KeyLabelLimitModeGlobal      = "limit_mode.global"
+	KeyLabelLimitModePerTorrent  = "limit_mode.per_torrent"
+	KeyLabelPeerLimitEdit        = "label.peer_limit_edit"
+	KeyLabelHonorsSessionLimits  = "label.honors_session_limits"
+	KeyLabelSequentialDownload   = "label.sequential_download"
+	KeyLabelGroup                = "label.group"
+	KeyLabelLabelsEdit           = "label.labels_edit"
 )
 
 var translations = map[string]map[string]string{
@@ -584,6 +612,33 @@ var translations = map[string]map[string]string{
 		KeyGenUnlimited:                 "Unlimited",
 		KeyYes:                          "yes",
 		KeyNo:                           "no",
+		KeyStartNow:                     "Start now",
+		KeyReannounce:                   "Reannounce",
+		KeyMoveToTop:                    "Move to top",
+		KeyMoveUp:                       "Move up",
+		KeyMoveDown:                     "Move down",
+		KeyMoveToBottom:                 "Move to bottom",
+		KeyMoveTo:                       "Move to…",
+		KeyDialogMoveTo:                 "Move to",
+		KeyLabelMove:                    "Move",
+		KeyLabelMoveToLocation:          "Location (server path)",
+		KeyLabelMoveToHint:              "The daemon usually runs on another PC, so enter the full server-side path.",
+		KeyLabelGeneralSettings:         "Per-torrent settings",
+		KeyLabelDownloadLimitKiB:        "Download limit (KiB/s, 0 = unlimited)",
+		KeyLabelDownloadLimitEnabled:    "Download limit enabled",
+		KeyLabelUploadLimitKiB:          "Upload limit (KiB/s, 0 = unlimited)",
+		KeyLabelUploadLimitEnabled:      "Upload limit enabled",
+		KeyLabelSeedRatioLimitEdit:      "Seed ratio limit (-1 = unlimited)",
+		KeyLabelSeedRatioMode:           "Seed ratio mode",
+		KeyLabelSeedIdleMode:            "Idle seeding mode",
+		KeyLabelLimitModeSession:        "Session",
+		KeyLabelLimitModeGlobal:         "Global",
+		KeyLabelLimitModePerTorrent:     "Per-torrent",
+		KeyLabelPeerLimitEdit:           "Peer limit (-1 = session default)",
+		KeyLabelHonorsSessionLimits:     "Honors session limits",
+		KeyLabelSequentialDownload:      "Sequential download",
+		KeyLabelGroup:                   "Group",
+		KeyLabelLabelsEdit:              "Labels (comma-separated)",
 	},
 	LangRussian: {
 		KeyStart:                        "Старт",
@@ -859,6 +914,33 @@ var translations = map[string]map[string]string{
 		KeyGenUnlimited:                 "Без лимита",
 		KeyYes:                          "да",
 		KeyNo:                           "нет",
+		KeyStartNow:                     "Старт сейчас",
+		KeyReannounce:                   "Объявить заново",
+		KeyMoveToTop:                    "В начало очереди",
+		KeyMoveUp:                       "Выше в очереди",
+		KeyMoveDown:                     "Ниже в очереди",
+		KeyMoveToBottom:                 "В конец очереди",
+		KeyMoveTo:                       "Переместить в…",
+		KeyDialogMoveTo:                 "Переместить в",
+		KeyLabelMove:                    "Переместить",
+		KeyLabelMoveToLocation:          "Расположение (путь на сервере)",
+		KeyLabelMoveToHint:              "Демон обычно работает на другом ПК — укажите полный путь на сервере.",
+		KeyLabelGeneralSettings:         "Настройки торрента",
+		KeyLabelDownloadLimitKiB:        "Лимит загрузки (КиБ/с, 0 = без лимита)",
+		KeyLabelDownloadLimitEnabled:    "Лимит загрузки включён",
+		KeyLabelUploadLimitKiB:          "Лимит отдачи (КиБ/с, 0 = без лимита)",
+		KeyLabelUploadLimitEnabled:      "Лимит отдачи включён",
+		KeyLabelSeedRatioLimitEdit:      "Лимит коэффициента раздачи (-1 = без лимита)",
+		KeyLabelSeedRatioMode:           "Режим лимита раздачи",
+		KeyLabelSeedIdleMode:            "Режим бездействия при раздаче",
+		KeyLabelLimitModeSession:        "Сеанс",
+		KeyLabelLimitModeGlobal:         "Глобальный",
+		KeyLabelLimitModePerTorrent:     "Для торрента",
+		KeyLabelPeerLimitEdit:           "Лимит пиров (-1 = по умолчанию сеанса)",
+		KeyLabelHonorsSessionLimits:     "Соблюдать лимиты сеанса",
+		KeyLabelSequentialDownload:      "Последовательная загрузка",
+		KeyLabelGroup:                   "Группа",
+		KeyLabelLabelsEdit:              "Метки (через запятую)",
 	},
 }
 

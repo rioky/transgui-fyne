@@ -489,6 +489,14 @@ func (o *tableContextOverlay) showContextMenu(pos fyne.Position) {
 		fyne.NewMenuItem(i18n.T(i18n.KeyStop), o.ctrl.stopSelected),
 		fyne.NewMenuItem(i18n.T(i18n.KeyVerify), o.ctrl.verifySelected),
 		fyne.NewMenuItem(i18n.T(i18n.KeyRemove), o.ctrl.removeSelected),
+		fyne.NewMenuItemSeparator(),
+		fyne.NewMenuItem(i18n.T(i18n.KeyStartNow), o.ctrl.startNowSelected),
+		fyne.NewMenuItem(i18n.T(i18n.KeyReannounce), o.ctrl.reannounceSelected),
+		fyne.NewMenuItem(i18n.T(i18n.KeyMoveToTop), func() { o.ctrl.queueMoveSelected(i18n.T(i18n.KeyMoveToTop), "queue-move-top") }),
+		fyne.NewMenuItem(i18n.T(i18n.KeyMoveUp), func() { o.ctrl.queueMoveSelected(i18n.T(i18n.KeyMoveUp), "queue-move-up") }),
+		fyne.NewMenuItem(i18n.T(i18n.KeyMoveDown), func() { o.ctrl.queueMoveSelected(i18n.T(i18n.KeyMoveDown), "queue-move-down") }),
+		fyne.NewMenuItem(i18n.T(i18n.KeyMoveToBottom), func() { o.ctrl.queueMoveSelected(i18n.T(i18n.KeyMoveToBottom), "queue-move-bottom") }),
+		fyne.NewMenuItem(i18n.T(i18n.KeyMoveTo), o.ctrl.showMoveToDialog),
 		fyne.NewMenuItem(i18n.T(i18n.KeyLabelOpenFolder), o.ctrl.openSelectedDownloadDir),
 	)
 	if canvas := o.ctrl.window.Canvas(); canvas != nil {

@@ -232,16 +232,33 @@ type controller struct {
 	generalHolder    *fyne.Container
 	prioritySelect   *widget.Select
 	suppressPriority bool
-	peerTable        *widget.Table
-	fileTable        *widget.Table
-	fileTreeHolder   *fyne.Container // wraps fileTable so it can be rebuilt on file load
-	trackerTable     *widget.Table
-	detailPeers      []model.Peer
-	detailFiles      *model.TorrentFiles
-	detailTrackers   []model.Tracker
-	detailGeneral    *model.GeneralInfo
-	selectedFilePath string    // full daemon-relative path of the selected file in the file tree
-	addState         *addState // pending list of the open Add dialog (nil when closed)
+	// General-tab per-torrent editors (see generaledit.go); built once
+	// in buildDetailsPane and prefilled on every details load.
+	genDownloadLimitEntry   *widget.Entry
+	genDownloadLimitEnabled *widget.Check
+	genUploadLimitEntry     *widget.Entry
+	genUploadLimitEnabled   *widget.Check
+	genSeedRatioEntry       *widget.Entry
+	genSeedRatioMode        *widget.Select
+	genSeedIdleEntry        *widget.Entry
+	genSeedIdleMode         *widget.Select
+	genPeerLimitEntry       *widget.Entry
+	genHonorsSessionLimits  *widget.Check
+	genSequentialDownload   *widget.Check
+	genGroupEntry           *widget.Entry
+	genLabelsEntry          *widget.Entry
+	suppressGeneralEdit     bool
+	generalEditControls     []fyne.CanvasObject
+	peerTable               *widget.Table
+	fileTable               *widget.Table
+	fileTreeHolder          *fyne.Container // wraps fileTable so it can be rebuilt on file load
+	trackerTable            *widget.Table
+	detailPeers             []model.Peer
+	detailFiles             *model.TorrentFiles
+	detailTrackers          []model.Tracker
+	detailGeneral           *model.GeneralInfo
+	selectedFilePath        string    // full daemon-relative path of the selected file in the file tree
+	addState                *addState // pending list of the open Add dialog (nil when closed)
 }
 
 func newController(a fyne.App, w fyne.Window) *controller {
@@ -375,6 +392,7 @@ func (c *controller) applyProfile(prof ServerProfile) {
 		c.prioritySelect.SetSelected(i18n.T(i18n.KeyPriorityNormal))
 		c.suppressPriority = false
 	}
+	c.setGeneralEditorEnabled(false)
 	if c.peerTable != nil {
 		c.peerTable.Refresh()
 	}
@@ -742,6 +760,7 @@ func (c *controller) buildTable() *widget.Table {
 		}
 		c.hasSelection = false
 		c.updateSelectionButtons()
+		c.setGeneralEditorEnabled(false)
 		c.detailGen.Add(1) // discard in-flight detail fetches
 		c.detailPeers = nil
 		c.detailFiles = nil
@@ -986,6 +1005,55 @@ func (c *controller) removeByID(id int64, name string) {
 			})
 		}()
 	}, c.window).Show()
+}
+
+// runIDsAction runs fn once with every selected torrent id (falling
+// back to the primary selection), then reports and refreshes.
+func (c *controller) runIDsAction(action string, fn func(*rpc.Client, []int64) error) {
+	ids := c.selectedTorrentIDs()
+	if len(ids) == 0 {
+		if t, ok := c.selectedTorrent(); ok {
+			ids = []int64{t.ID}
+		}
+	}
+	if len(ids) == 0 {
+		dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelNoTorrentSelectedError)), c.window)
+		return
+	}
+	go func() {
+		err := fn(c.currentClient(), ids)
+		fyne.Do(func() {
+			if c.statusLabel != nil {
+				if err != nil {
+					c.statusLabel.SetText(fmt.Sprintf("%s failed: %v", action, err))
+				} else {
+					c.statusLabel.SetText(fmt.Sprintf("%s: %d torrents", action, len(ids)))
+				}
+			}
+			if err != nil {
+				dialog.ShowError(err, c.window)
+			}
+			c.requestRefresh()
+		})
+	}()
+}
+
+func (c *controller) startNowSelected() {
+	c.runIDsAction(i18n.T(i18n.KeyStartNow), func(client *rpc.Client, ids []int64) error {
+		return client.TorrentStartNow(ids)
+	})
+}
+
+func (c *controller) reannounceSelected() {
+	c.runIDsAction(i18n.T(i18n.KeyReannounce), func(client *rpc.Client, ids []int64) error {
+		return client.TorrentReannounce(ids)
+	})
+}
+
+func (c *controller) queueMoveSelected(label, method string) {
+	c.runIDsAction(label, func(client *rpc.Client, ids []int64) error {
+		return client.QueueMove(method, ids)
+	})
 }
 
 func (c *controller) requestRefresh() {

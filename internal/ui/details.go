@@ -56,13 +56,19 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.prioritySelect = widget.NewSelect(priorityOptions(), c.onPriorityChanged)
 	c.prioritySelect.SetSelected(i18n.T(i18n.KeyPriorityNormal))
 
-	// General tab: scrollable info + priority control.
+	// General tab: the read-only info and the per-torrent editor
+	// (see generaledit.go) share one VScroll, so the fixed 340px
+	// pane scrolls through both instead of reserving a second,
+	// always-visible control area; the priority/Open-folder HBox
+	// stays pinned at the bottom.
+	generalEditor := c.buildGeneralEditor()
+	c.setGeneralEditorEnabled(false)
 	generalContent := container.NewBorder(
 		nil,
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPriority)+":"), c.prioritySelect,
 			widget.NewButton(i18n.T(i18n.KeyLabelOpenFolder), c.openSelectedDownloadDir)),
 		nil, nil,
-		container.NewVScroll(c.generalHolder),
+		container.NewVScroll(container.NewVBox(c.generalHolder, generalEditor)),
 	)
 
 	// Peers tab.
@@ -186,6 +192,8 @@ func (c *controller) loadDetails(id int64) {
 					c.prioritySelect.SetSelected(priorityName(general.BandwidthPriority))
 					c.suppressPriority = false
 				}
+				c.populateGeneralEditor(general)
+				c.setGeneralEditorEnabled(true)
 			}
 			if errPeers == nil {
 				c.detailPeers = peers

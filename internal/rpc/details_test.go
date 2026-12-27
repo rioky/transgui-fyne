@@ -193,6 +193,52 @@ func TestGetGeneralInfo(t *testing.T) {
 	}
 }
 
+func TestGetGeneralInfoEditableFields(t *testing.T) {
+	srv, last := detailServer(t, `{"id":63,"name":"x","status":4,"downloadLimit":7000,"downloadLimited":true,"uploadLimit":10000,"uploadLimited":false,"seedRatioLimit":2.5,"seedRatioMode":2,"seedIdleLimit":120,"seedIdleMode":1,"honorsSessionLimits":true,"sequentialDownload":true,"peerLimit":-1,"group":"movies","labels":["tv"]}`)
+	defer srv.Close()
+	g, err := NewClient(srv.URL, "", "").GetGeneralInfo(63)
+	if err != nil {
+		t.Fatalf("GetGeneralInfo: %v", err)
+	}
+	if !g.DownloadLimited || g.UploadLimited {
+		t.Fatalf("limited flags = %v/%v, want true/false", g.DownloadLimited, g.UploadLimited)
+	}
+	if g.SeedRatioLimit != 2.5 || g.SeedRatioMode != 2 || g.SeedIdleLimit != 120 || g.SeedIdleMode != 1 {
+		t.Fatalf("seed limits wrong: %+v", g)
+	}
+	if !g.HonorsSessionLimits || !g.SequentialDownload || g.PeerLimit != -1 || g.Group != "movies" {
+		t.Fatalf("session/sequential/peer/group wrong: %+v", g)
+	}
+	fields, _ := last.Arguments["fields"].([]any)
+	want := map[string]bool{"downloadLimited": false, "uploadLimited": false, "seedRatioLimit": false, "seedRatioMode": false, "seedIdleLimit": false, "seedIdleMode": false, "honorsSessionLimits": false, "sequentialDownload": false, "peerLimit": false, "group": false}
+	for _, f := range fields {
+		if s, ok := f.(string); ok {
+			if _, present := want[s]; present {
+				want[s] = true
+			}
+		}
+	}
+	for k, found := range want {
+		if !found {
+			t.Fatalf("general fetch should request %q: %v", k, fields)
+		}
+	}
+}
+
+func TestGetGeneralInfoMissingEditableFieldsDefaultZero(t *testing.T) {
+	srv, _ := detailServer(t, `{"id":4,"name":"bare","status":0}`)
+	defer srv.Close()
+	g, err := NewClient(srv.URL, "", "").GetGeneralInfo(4)
+	if err != nil {
+		t.Fatalf("GetGeneralInfo: %v", err)
+	}
+	if g.DownloadLimited || g.UploadLimited || g.SeedRatioLimit != 0 || g.SeedRatioMode != 0 ||
+		g.SeedIdleLimit != 0 || g.SeedIdleMode != 0 || g.HonorsSessionLimits || g.SequentialDownload ||
+		g.PeerLimit != 0 || g.Group != "" {
+		t.Fatalf("missing editable fields should be zero: %+v", g)
+	}
+}
+
 func TestTorrentSetWanted(t *testing.T) {
 	srv, last := newCaptureServer(t, func(req capturedRequest) string {
 		return `{"arguments":{},"result":"success"}`

@@ -54,42 +54,54 @@ type Tracker struct {
 // GeneralInfo is the detail information for one torrent (subset of
 // torrent-get fields useful for the General tab).
 type GeneralInfo struct {
-	ID                 int64
-	Name               string
-	Status             Status
-	RateDownload       int64
-	RateUpload         int64
-	TotalSize          int64
-	SizeWhenDone       int64
-	LeftUntilDone      int64
-	PieceCount         int
-	PieceSize          int64
-	HaveValid          int64
-	Comment            string
-	DownloadedEver     int64
-	UploadedEver       int64
-	CorruptEver        int64
-	ErrorString        string
-	AnnounceResponse   string
-	DownloadLimit      int64
-	UploadLimit        int64
-	MaxConnectedPeers  int
-	NextAnnounceTime   int64
-	ETA                int64
-	PeersSendingToUs   int
-	PeersGettingFromUs int
-	Seeders            int
-	Leechers           int
-	UploadRatio        float64
-	AddedDate          int64
-	DoneDate           int64
-	ActivityDate       int64
-	DownloadDir        string
-	BandwidthPriority  int
-	IsPrivate          bool
-	Labels             []string
-	SecondsDownloading int64
-	SecondsSeeding     int64
+	ID                int64
+	Name              string
+	Status            Status
+	RateDownload      int64
+	RateUpload        int64
+	TotalSize         int64
+	SizeWhenDone      int64
+	LeftUntilDone     int64
+	PieceCount        int
+	PieceSize         int64
+	HaveValid         int64
+	Comment           string
+	DownloadedEver    int64
+	UploadedEver      int64
+	CorruptEver       int64
+	ErrorString       string
+	AnnounceResponse  string
+	DownloadLimit     int64
+	DownloadLimited   bool
+	UploadLimit       int64
+	UploadLimited     bool
+	MaxConnectedPeers int
+	// Per-torrent limits/modes editable from the General tab. Missing
+	// daemon fields leave the zero values (mode 0 = session).
+	SeedRatioLimit      float64
+	SeedRatioMode       int
+	SeedIdleLimit       int64 // minutes
+	SeedIdleMode        int
+	HonorsSessionLimits bool
+	SequentialDownload  bool
+	PeerLimit           int // -1 = session default
+	Group               string
+	NextAnnounceTime    int64
+	ETA                 int64
+	PeersSendingToUs    int
+	PeersGettingFromUs  int
+	Seeders             int
+	Leechers            int
+	UploadRatio         float64
+	AddedDate           int64
+	DoneDate            int64
+	ActivityDate        int64
+	DownloadDir         string
+	BandwidthPriority   int
+	IsPrivate           bool
+	Labels              []string
+	SecondsDownloading  int64
+	SecondsSeeding      int64
 }
 
 // Progress returns completion as a fraction in [0,1] derived from

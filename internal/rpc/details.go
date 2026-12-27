@@ -246,7 +246,10 @@ var generalInfoFields = []string{
 	"totalSize", "sizeWhenDone", "leftUntilDone",
 	"pieceCount", "pieceSize", "haveValid", "comment",
 	"downloadedEver", "uploadedEver", "corruptEver",
-	"errorString", "announceResponse", "downloadLimit", "uploadLimit",
+	"errorString", "announceResponse", "downloadLimit", "downloadLimited",
+	"uploadLimit", "uploadLimited", "seedRatioLimit", "seedRatioMode",
+	"seedIdleLimit", "seedIdleMode", "honorsSessionLimits",
+	"sequentialDownload", "peerLimit", "group",
 	"maxConnectedPeers", "nextAnnounceTime", "eta",
 	"peersSendingToUs", "peersGettingFromUs", "seeders", "leechers",
 	"uploadRatio", "addedDate", "doneDate", "activityDate",
@@ -261,83 +264,103 @@ func (c *Client) GetGeneralInfo(id int64) (*model.GeneralInfo, error) {
 		return nil, err
 	}
 	var r struct {
-		ID                 int64    `json:"id"`
-		Name               string   `json:"name"`
-		Status             int      `json:"status"`
-		RateDownload       int64    `json:"rateDownload"`
-		RateUpload         int64    `json:"rateUpload"`
-		TotalSize          int64    `json:"totalSize"`
-		SizeWhenDone       int64    `json:"sizeWhenDone"`
-		LeftUntilDone      int64    `json:"leftUntilDone"`
-		PieceCount         int      `json:"pieceCount"`
-		PieceSize          int64    `json:"pieceSize"`
-		HaveValid          int64    `json:"haveValid"`
-		Comment            string   `json:"comment"`
-		DownloadedEver     int64    `json:"downloadedEver"`
-		UploadedEver       int64    `json:"uploadedEver"`
-		CorruptEver        int64    `json:"corruptEver"`
-		ErrorString        string   `json:"errorString"`
-		AnnounceResponse   string   `json:"announceResponse"`
-		DownloadLimit      int64    `json:"downloadLimit"`
-		UploadLimit        int64    `json:"uploadLimit"`
-		MaxConnectedPeers  int      `json:"maxConnectedPeers"`
-		NextAnnounceTime   int64    `json:"nextAnnounceTime"`
-		ETA                int64    `json:"eta"`
-		PeersSendingToUs   int      `json:"peersSendingToUs"`
-		PeersGettingFromUs int      `json:"peersGettingFromUs"`
-		Seeders            int      `json:"seeders"`
-		Leechers           int      `json:"leechers"`
-		UploadRatio        float64  `json:"uploadRatio"`
-		AddedDate          int64    `json:"addedDate"`
-		DoneDate           int64    `json:"doneDate"`
-		ActivityDate       int64    `json:"activityDate"`
-		DownloadDir        string   `json:"downloadDir"`
-		BandwidthPriority  int      `json:"bandwidthPriority"`
-		IsPrivate          bool     `json:"isPrivate"`
-		Labels             []string `json:"labels"`
-		SecondsDownloading int64    `json:"secondsDownloading"`
-		SecondsSeeding     int64    `json:"secondsSeeding"`
+		ID                  int64    `json:"id"`
+		Name                string   `json:"name"`
+		Status              int      `json:"status"`
+		RateDownload        int64    `json:"rateDownload"`
+		RateUpload          int64    `json:"rateUpload"`
+		TotalSize           int64    `json:"totalSize"`
+		SizeWhenDone        int64    `json:"sizeWhenDone"`
+		LeftUntilDone       int64    `json:"leftUntilDone"`
+		PieceCount          int      `json:"pieceCount"`
+		PieceSize           int64    `json:"pieceSize"`
+		HaveValid           int64    `json:"haveValid"`
+		Comment             string   `json:"comment"`
+		DownloadedEver      int64    `json:"downloadedEver"`
+		UploadedEver        int64    `json:"uploadedEver"`
+		CorruptEver         int64    `json:"corruptEver"`
+		ErrorString         string   `json:"errorString"`
+		AnnounceResponse    string   `json:"announceResponse"`
+		DownloadLimit       int64    `json:"downloadLimit"`
+		DownloadLimited     bool     `json:"downloadLimited"`
+		UploadLimit         int64    `json:"uploadLimit"`
+		UploadLimited       bool     `json:"uploadLimited"`
+		SeedRatioLimit      float64  `json:"seedRatioLimit"`
+		SeedRatioMode       int      `json:"seedRatioMode"`
+		SeedIdleLimit       int64    `json:"seedIdleLimit"`
+		SeedIdleMode        int      `json:"seedIdleMode"`
+		HonorsSessionLimits bool     `json:"honorsSessionLimits"`
+		SequentialDownload  bool     `json:"sequentialDownload"`
+		PeerLimit           int      `json:"peerLimit"`
+		Group               string   `json:"group"`
+		MaxConnectedPeers   int      `json:"maxConnectedPeers"`
+		NextAnnounceTime    int64    `json:"nextAnnounceTime"`
+		ETA                 int64    `json:"eta"`
+		PeersSendingToUs    int      `json:"peersSendingToUs"`
+		PeersGettingFromUs  int      `json:"peersGettingFromUs"`
+		Seeders             int      `json:"seeders"`
+		Leechers            int      `json:"leechers"`
+		UploadRatio         float64  `json:"uploadRatio"`
+		AddedDate           int64    `json:"addedDate"`
+		DoneDate            int64    `json:"doneDate"`
+		ActivityDate        int64    `json:"activityDate"`
+		DownloadDir         string   `json:"downloadDir"`
+		BandwidthPriority   int      `json:"bandwidthPriority"`
+		IsPrivate           bool     `json:"isPrivate"`
+		Labels              []string `json:"labels"`
+		SecondsDownloading  int64    `json:"secondsDownloading"`
+		SecondsSeeding      int64    `json:"secondsSeeding"`
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, fmt.Errorf("torrent-get general: %w", err)
 	}
 	return &model.GeneralInfo{
-		ID:                 r.ID,
-		Name:               r.Name,
-		Status:             model.Status(r.Status),
-		RateDownload:       r.RateDownload,
-		RateUpload:         r.RateUpload,
-		TotalSize:          r.TotalSize,
-		SizeWhenDone:       r.SizeWhenDone,
-		LeftUntilDone:      r.LeftUntilDone,
-		PieceCount:         r.PieceCount,
-		PieceSize:          r.PieceSize,
-		HaveValid:          r.HaveValid,
-		Comment:            r.Comment,
-		DownloadedEver:     r.DownloadedEver,
-		UploadedEver:       r.UploadedEver,
-		CorruptEver:        r.CorruptEver,
-		ErrorString:        r.ErrorString,
-		AnnounceResponse:   r.AnnounceResponse,
-		DownloadLimit:      r.DownloadLimit,
-		UploadLimit:        r.UploadLimit,
-		MaxConnectedPeers:  r.MaxConnectedPeers,
-		NextAnnounceTime:   r.NextAnnounceTime,
-		ETA:                r.ETA,
-		PeersSendingToUs:   r.PeersSendingToUs,
-		PeersGettingFromUs: r.PeersGettingFromUs,
-		Seeders:            r.Seeders,
-		Leechers:           r.Leechers,
-		UploadRatio:        r.UploadRatio,
-		AddedDate:          r.AddedDate,
-		DoneDate:           r.DoneDate,
-		ActivityDate:       r.ActivityDate,
-		DownloadDir:        r.DownloadDir,
-		BandwidthPriority:  r.BandwidthPriority,
-		IsPrivate:          r.IsPrivate,
-		Labels:             r.Labels,
-		SecondsDownloading: r.SecondsDownloading,
-		SecondsSeeding:     r.SecondsSeeding,
+		ID:                  r.ID,
+		Name:                r.Name,
+		Status:              model.Status(r.Status),
+		RateDownload:        r.RateDownload,
+		RateUpload:          r.RateUpload,
+		TotalSize:           r.TotalSize,
+		SizeWhenDone:        r.SizeWhenDone,
+		LeftUntilDone:       r.LeftUntilDone,
+		PieceCount:          r.PieceCount,
+		PieceSize:           r.PieceSize,
+		HaveValid:           r.HaveValid,
+		Comment:             r.Comment,
+		DownloadedEver:      r.DownloadedEver,
+		UploadedEver:        r.UploadedEver,
+		CorruptEver:         r.CorruptEver,
+		ErrorString:         r.ErrorString,
+		AnnounceResponse:    r.AnnounceResponse,
+		DownloadLimit:       r.DownloadLimit,
+		DownloadLimited:     r.DownloadLimited,
+		UploadLimit:         r.UploadLimit,
+		UploadLimited:       r.UploadLimited,
+		SeedRatioLimit:      r.SeedRatioLimit,
+		SeedRatioMode:       r.SeedRatioMode,
+		SeedIdleLimit:       r.SeedIdleLimit,
+		SeedIdleMode:        r.SeedIdleMode,
+		HonorsSessionLimits: r.HonorsSessionLimits,
+		SequentialDownload:  r.SequentialDownload,
+		PeerLimit:           r.PeerLimit,
+		Group:               r.Group,
+		MaxConnectedPeers:   r.MaxConnectedPeers,
+		NextAnnounceTime:    r.NextAnnounceTime,
+		ETA:                 r.ETA,
+		PeersSendingToUs:    r.PeersSendingToUs,
+		PeersGettingFromUs:  r.PeersGettingFromUs,
+		Seeders:             r.Seeders,
+		Leechers:            r.Leechers,
+		UploadRatio:         r.UploadRatio,
+		AddedDate:           r.AddedDate,
+		DoneDate:            r.DoneDate,
+		ActivityDate:        r.ActivityDate,
+		DownloadDir:         r.DownloadDir,
+		BandwidthPriority:   r.BandwidthPriority,
+		IsPrivate:           r.IsPrivate,
+		Labels:              r.Labels,
+		SecondsDownloading:  r.SecondsDownloading,
+		SecondsSeeding:      r.SecondsSeeding,
 	}, nil
 }
 
