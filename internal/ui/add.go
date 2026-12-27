@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -17,18 +18,31 @@ import (
 )
 
 const (
-	prefAddHistory = "add.downloadDirHistory"
-	prefAddPaused  = "add.paused"
-	maxAddHistory  = 10
+	prefAddHistory  = "add.downloadDirHistory"
+	prefAddPaused   = "add.paused"
+	prefAddLocation = "add.location"
+	maxAddHistory   = 10
 )
 
 // pendingAdd is one torrent waiting in the Add dialog: either a
 // .torrent file's bytes or a magnet URI. All pending torrents share
 // the dialog's download-location / paused choices (Deluge-style).
 type pendingAdd struct {
-	Name   string // display name: file name or magnet URI
-	Data   []byte // .torrent contents (files only)
-	Magnet string // magnet URI (magnets only)
+	Name     string // display name: torrent name (parsed from the
+	// .torrent info dict, or the magnet dn= param), else file name
+	FileName string // original .torrent file name (files only)
+	Data     []byte // .torrent contents (files only)
+	Magnet   string // magnet URI (magnets only)
+}
+
+// pendingListHeight returns the fixed height of the pending-torrent
+// scroll area: room for ~8 rows on desktop (5-10 as requested) and
+// ~3 rows on a phone, so the dialog never grows without bound.
+func pendingListHeight(isMobile bool) float32 {
+	if isMobile {
+		return 120
+	}
+	return 288
 }
 
 func (p pendingAdd) isMagnet() bool { return p.Magnet != "" }
@@ -62,7 +76,7 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 			dialog.ShowError(fmt.Errorf("%s", i18n.T(i18n.KeyLabelAddMagnetPlaceholder)), c.window)
 			return
 		}
-		state.items = appendPendingAdd(state.items, pendingAdd{Name: magnet, Magnet: magnet})
+		state.items = appendPendingAdd(state.items, pendingAdd{Name: magnetDisplayName(magnet), Magnet: magnet})
 		magnetEntry.SetText("")
 		state.refresh()
 	})
@@ -81,7 +95,7 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 				dialog.ShowError(readErr, c.window)
 				return
 			}
-			state.items = appendPendingAdd(state.items, pendingAdd{Name: reader.URI().Name(), Data: data})
+			state.items = appendPendingAdd(state.items, newFilePendingAdd(reader.URI().Name(), data))
 			state.refresh()
 		}, c.window)
 		d.SetFilter(storage.NewExtensionFileFilter([]string{".torrent"}))
@@ -89,9 +103,12 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 	})
 
 	// Pending list: fixed-height scroll area so a dozen files do not
-	// stretch the dialog; each row has its own remove button.
+	// stretch the dialog; each row has its own remove button. The
+	// header shows the total count.
+	pendingHeader := widget.NewLabel(i18n.T(i18n.KeyLabelAddPending) + ":")
 	listBox := container.NewVBox()
 	rebuildList := func() {
+		pendingHeader.SetText(fmt.Sprintf("%s (%d)", i18n.T(i18n.KeyLabelAddPending), len(state.items)))
 		listBox.RemoveAll()
 		if len(state.items) == 0 {
 			empty := widget.NewLabel(i18n.T(i18n.KeyLabelAddEmpty))
@@ -117,26 +134,25 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 	}
 	state.refresh = rebuildList
 	rebuildList()
-	pendingArea := fyne.NewContainerWithLayout(fixedHeightLayout{height: 180},
+	pendingArea := fyne.NewContainerWithLayout(fixedHeightLayout{height: pendingListHeight(c.isMobile)},
 		container.NewVScroll(listBox))
 
-	// Download location: free entry + folder browse + recent history
-	// select (choosing fills the entry; Delete drops that entry).
-	// Empty = the server's default download-dir.
+	// Download location: a free text field (the daemon is usually on
+	// another PC, so no local folder dialog) prefilled with the last
+	// chosen location or, failing that, the server's default
+	// download-dir; the user edits the full path by hand. A recent
+	// history select (choosing fills the entry; Delete drops it)
+	// backs it up.
 	locationEntry := widget.NewEntry()
 	locationEntry.SetPlaceHolder(i18n.T(i18n.KeyLabelAddServerDefault))
-	browseFolderBtn := widget.NewButton(i18n.T(i18n.KeyLabelBrowseFolder), func() {
-		d := dialog.NewFolderOpen(func(uri fyne.ListableURI, err error) {
-			if err != nil || uri == nil {
-				if err != nil {
-					dialog.ShowError(err, c.window)
-				}
-				return
-			}
-			locationEntry.SetText(uri.Path())
-		}, c.window)
-		d.Show()
-	})
+	switch {
+	case c.app.Preferences().String(prefAddLocation) != "":
+		locationEntry.SetText(c.app.Preferences().String(prefAddLocation))
+	case len(c.loadDownloadDirHistory()) > 0:
+		locationEntry.SetText(c.loadDownloadDirHistory()[0])
+	case c.serverDownloadDir != "":
+		locationEntry.SetText(c.serverDownloadDir)
+	}
 	historySelect := widget.NewSelect(nil, func(selected string) {
 		if selected != "" {
 			locationEntry.SetText(selected)
@@ -163,12 +179,6 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 		c.removeDownloadDirHistory(dir)
 		refreshHistory()
 	})
-	// Prefill the location with the most recent history entry only
-	// when the user has used one before; otherwise leave it empty
-	// (server default). Remembered paused state is restored too.
-	if history := c.loadDownloadDirHistory(); len(history) > 0 {
-		locationEntry.SetText(history[0])
-	}
 	pausedCheck := widget.NewCheck(i18n.T(i18n.KeyLabelAddPaused), nil)
 	if c.app.Preferences().BoolWithFallback(prefAddPaused, false) {
 		pausedCheck.SetChecked(true)
@@ -176,19 +186,20 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 
 	hint := widget.NewLabel(i18n.T(i18n.KeyLabelAddDragDropHint))
 	hint.Wrapping = fyne.TextWrapWord
-	pendingHeader := widget.NewLabel(i18n.T(i18n.KeyLabelAddPending) + ":")
 	locationHeader := widget.NewLabel(i18n.T(i18n.KeyLabelDownloadLocation) + ":")
 
 	var magnetRow fyne.CanvasObject
 	if c.isMobile {
 		magnetRow = container.NewVBox(magnetEntry, addMagnetBtn)
 	} else {
-		magnetRow = container.NewHBox(magnetEntry, addMagnetBtn)
+		// Border, not HBox: the entry is the centre and expands to
+		// the full remaining width instead of collapsing to its
+		// minimum beside the button.
+		magnetRow = container.NewBorder(nil, nil, nil, addMagnetBtn, magnetEntry)
 	}
-	locationRow := container.NewBorder(nil, nil, nil, browseFolderBtn, locationEntry)
+	locationRow := fyne.CanvasObject(locationEntry)
 	historyRow := container.NewBorder(nil, nil, nil, deleteHistoryBtn, historySelect)
 	if c.isMobile {
-		locationRow = container.NewVBox(locationEntry, browseFolderBtn)
 		historyRow = container.NewVBox(historySelect, deleteHistoryBtn)
 	}
 
@@ -205,12 +216,15 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 	)
 	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogAddTorrent), i18n.T(i18n.KeyLabelOK), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
 		c.addState = nil
+		// Remember the last chosen location and paused state on
+		// every close (OK or Cancel) so future adds restore them.
+		c.app.Preferences().SetString(prefAddLocation, strings.TrimSpace(locationEntry.Text))
+		c.app.Preferences().SetBool(prefAddPaused, pausedCheck.Checked)
 		if !confirmed || len(state.items) == 0 {
 			return
 		}
 		downloadDir := strings.TrimSpace(locationEntry.Text)
 		paused := pausedCheck.Checked
-		c.app.Preferences().SetBool(prefAddPaused, paused)
 		opts := &rpc.AddOptions{DownloadDir: downloadDir, Paused: paused}
 		items := append([]pendingAdd(nil), state.items...)
 		go func() {
@@ -265,7 +279,7 @@ func (c *controller) onFilesDropped(_ fyne.Position, uris []fyne.URI) {
 		if readErr != nil {
 			continue
 		}
-		items = append(items, pendingAdd{Name: uri.Name(), Data: data})
+		items = append(items, newFilePendingAdd(uri.Name(), data))
 	}
 	if len(items) == 0 {
 		return
@@ -281,7 +295,9 @@ func (c *controller) onFilesDropped(_ fyne.Position, uris []fyne.URI) {
 }
 
 // appendPendingAdd appends items, dropping exact duplicates (same
-// magnet URI, or same file name already pending).
+// magnet URI, or same .torrent file already pending). Files dedup
+// by FileName, not display Name: two different files can carry the
+// same torrent name.
 func appendPendingAdd(existing []pendingAdd, newItems ...pendingAdd) []pendingAdd {
 	out := append([]pendingAdd(nil), existing...)
 	for _, item := range newItems {
@@ -291,7 +307,7 @@ func appendPendingAdd(existing []pendingAdd, newItems ...pendingAdd) []pendingAd
 				duplicate = true
 				break
 			}
-			if !item.isMagnet() && !e.isMagnet() && e.Name == item.Name {
+			if !item.isMagnet() && !e.isMagnet() && fileKey(item) == fileKey(e) {
 				duplicate = true
 				break
 			}
@@ -301,6 +317,149 @@ func appendPendingAdd(existing []pendingAdd, newItems ...pendingAdd) []pendingAd
 		}
 	}
 	return out
+}
+
+func fileKey(p pendingAdd) string {
+	if p.FileName != "" {
+		return p.FileName
+	}
+	return p.Name
+}
+
+// newFilePendingAdd builds a pending file entry, preferring the
+// torrent name parsed from the .torrent info dict over the file
+// name (Deluge-style), falling back to the file name when the
+// metainfo cannot be parsed.
+func newFilePendingAdd(fileName string, data []byte) pendingAdd {
+	name := fileName
+	if parsed := torrentNameFromMetainfo(data); parsed != "" {
+		name = parsed
+	}
+	return pendingAdd{Name: name, FileName: fileName, Data: data}
+}
+
+// magnetDisplayName returns the dn= display name from a magnet URI,
+// or the URI itself when there is no usable dn= parameter.
+func magnetDisplayName(magnet string) string {
+	u, err := url.Parse(magnet)
+	if err != nil {
+		return magnet
+	}
+	if dn := u.Query().Get("dn"); strings.TrimSpace(dn) != "" {
+		return strings.TrimSpace(dn)
+	}
+	return magnet
+}
+
+// torrentNameFromMetainfo extracts info.name from raw bencode
+// .torrent bytes, or "" when the metainfo is malformed or has no
+// name. A minimal bencode parser: dictionaries are scanned for
+// "info", then that dict for "name".
+func torrentNameFromMetainfo(data []byte) string {
+	p := &bencodeParser{data: data}
+	v, err := p.parseValue()
+	if err != nil {
+		return ""
+	}
+	info, ok := v.(map[string]any)["info"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	name, ok := info["name"].(string)
+	if !ok {
+		return ""
+	}
+	return strings.ToValidUTF8(strings.TrimSpace(name), "")
+}
+
+type bencodeParser struct {
+	data []byte
+	pos  int
+}
+
+func (p *bencodeParser) parseValue() (any, error) {
+	if p.pos >= len(p.data) {
+		return nil, fmt.Errorf("unexpected end of bencode")
+	}
+	switch c := p.data[p.pos]; {
+	case c == 'i':
+		p.pos++
+		end := bytesIndexByte(p.data[p.pos:], 'e')
+		if end < 0 {
+			return nil, fmt.Errorf("unterminated integer")
+		}
+		var n int64
+		if _, err := fmt.Sscanf(string(p.data[p.pos:p.pos+end]), "%d", &n); err != nil {
+			return nil, err
+		}
+		p.pos += end + 1
+		return n, nil
+	case c == 'l':
+		p.pos++
+		var out []any
+		for p.pos < len(p.data) && p.data[p.pos] != 'e' {
+			v, err := p.parseValue()
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+		if p.pos >= len(p.data) {
+			return nil, fmt.Errorf("unterminated list")
+		}
+		p.pos++
+		return out, nil
+	case c == 'd':
+		p.pos++
+		out := make(map[string]any)
+		for p.pos < len(p.data) && p.data[p.pos] != 'e' {
+			k, err := p.parseString()
+			if err != nil {
+				return nil, err
+			}
+			v, err := p.parseValue()
+			if err != nil {
+				return nil, err
+			}
+			out[k] = v
+		}
+		if p.pos >= len(p.data) {
+			return nil, fmt.Errorf("unterminated dict")
+		}
+		p.pos++
+		return out, nil
+	case c >= '0' && c <= '9':
+		return p.parseString()
+	default:
+		return nil, fmt.Errorf("unexpected bencode byte %q", c)
+	}
+}
+
+func (p *bencodeParser) parseString() (string, error) {
+	colon := bytesIndexByte(p.data[p.pos:], ':')
+	if colon < 0 {
+		return "", fmt.Errorf("missing ':' in bencode string")
+	}
+	var length int
+	if _, err := fmt.Sscanf(string(p.data[p.pos:p.pos+colon]), "%d", &length); err != nil || length < 0 {
+		return "", fmt.Errorf("bad bencode string length")
+	}
+	start := p.pos + colon + 1
+	if start+length > len(p.data) {
+		return "", fmt.Errorf("bencode string overruns input")
+	}
+	s := string(p.data[start : start+length])
+	p.pos = start + length
+	return s, nil
+}
+
+func bytesIndexByte(b []byte, c byte) int {
+	for i, v := range b {
+		if v == c {
+			return i
+		}
+	}
+	return -1
 }
 
 func isTorrentFileName(name string) bool {

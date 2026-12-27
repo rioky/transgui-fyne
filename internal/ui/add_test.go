@@ -64,6 +64,53 @@ func TestAppendPendingAddDedup(t *testing.T) {
 	}
 }
 
+func TestTorrentNameFromMetainfo(t *testing.T) {
+	// d4:infod4:name10:My Torrent...e e  (valid minimal metainfo)
+	good := []byte("d4:infod4:name10:My Torrent5:piece20:xxxxxxxxxxxxxxxxxxxxee")
+	if got := torrentNameFromMetainfo(good); got != "My Torrent" {
+		t.Fatalf("torrentNameFromMetainfo = %q, want %q", got, "My Torrent")
+	}
+	if got := torrentNameFromMetainfo([]byte("d4:name3:foo e")); got != "" {
+		t.Fatalf("no info dict: got %q, want empty", got)
+	}
+	if got := torrentNameFromMetainfo([]byte("not bencode")); got != "" {
+		t.Fatalf("garbage: got %q, want empty", got)
+	}
+	if got := torrentNameFromMetainfo(nil); got != "" {
+		t.Fatalf("nil: got %q, want empty", got)
+	}
+}
+
+func TestNewFilePendingAddUsesTorrentName(t *testing.T) {
+	data := []byte("d4:infod4:name10:My Torrent5:piece20:xxxxxxxxxxxxxxxxxxxxee")
+	p := newFilePendingAdd("download.torrent", data)
+	if p.Name != "My Torrent" || p.FileName != "download.torrent" {
+		t.Fatalf("pendingAdd = %+v, want Name My Torrent / FileName download.torrent", p)
+	}
+	fallback := newFilePendingAdd("x.torrent", []byte("junk"))
+	if fallback.Name != "x.torrent" {
+		t.Fatalf("fallback Name = %q, want x.torrent", fallback.Name)
+	}
+}
+
+func TestMagnetDisplayName(t *testing.T) {
+	if got := magnetDisplayName("magnet:?xt=urn:btih:abc&dn=Cool%20Movie"); got != "Cool Movie" {
+		t.Fatalf("dn magnet = %q, want Cool Movie", got)
+	}
+	if got := magnetDisplayName("magnet:?xt=urn:btih:abc"); got != "magnet:?xt=urn:btih:abc" {
+		t.Fatalf("plain magnet = %q, want URI unchanged", got)
+	}
+}
+
+func TestPendingListHeight(t *testing.T) {
+	if h := pendingListHeight(false); h < 5*36 || h > 10*36 {
+		t.Fatalf("desktop pending height = %v, want 5-10 rows (~180-360px)", h)
+	}
+	if h := pendingListHeight(true); h > pendingListHeight(false) || h > 4*36 {
+		t.Fatalf("mobile pending height = %v, want <= desktop and <= 4 rows", h)
+	}
+}
+
 func TestIsTorrentFileName(t *testing.T) {
 	for name, want := range map[string]bool{
 		"a.torrent": true, "A.TORRENT": true, "x.Torrent": true,
