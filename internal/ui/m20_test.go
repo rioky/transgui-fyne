@@ -14,15 +14,62 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-func TestM20ProgressTextOnFillThreshold(t *testing.T) {
-	if progressTextOnFill(0.59) {
-		t.Fatal("0.59 should use foreground text")
+func TestM20ProgressTextBgWidthCoversLabel(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	if got := progressTextBgWidth("50.0%"); got <= 0 {
+		t.Fatalf("progressTextBgWidth = %v, want > 0", got)
 	}
-	if !progressTextOnFill(0.6) {
-		t.Fatal("0.6 should use on-primary text")
+	if got := progressTextBgWidth(""); got != 0 {
+		t.Fatalf("progressTextBgWidth empty = %v, want 0", got)
 	}
-	if !progressTextOnFill(1.0) || progressTextOnFill(-0.2) {
-		t.Fatal("clamped progress should decide text colour")
+	// A longer label needs a wider chip.
+	if progressTextBgWidth("100.0%") <= progressTextBgWidth("0.0%") {
+		t.Fatal("chip width should grow with label length")
+	}
+}
+
+func TestM20ProgressTextChipBehindLabel(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	cell, ok := newTorrentCell().(*torrentCell)
+	if !ok {
+		t.Fatal("newTorrentCell should return *torrentCell")
+	}
+	cell.showProgress = true
+	cell.progress = 0.5
+	cell.text.Text = "50.0%"
+	cell.text.TextStyle = fyne.TextStyle{Bold: true}
+	renderer := cell.CreateRenderer()
+	renderer.Refresh()
+	renderer.Layout(fyne.NewSize(90, 32))
+	chip := cell.progressTextBg
+	if chip.Size().Width <= 0 || chip.Size().Height <= 0 {
+		t.Fatalf("chip size = %v, want positive (covers text at 50%%)", chip.Size())
+	}
+	if chip.Position() != (fyne.NewPos(2, 2)) {
+		t.Fatalf("chip position = %v, want (2,2) (bar inset)", chip.Position())
+	}
+	if cell.text.Position().X != 4 {
+		t.Fatalf("text X = %v, want 4 (inside the chip)", cell.text.Position().X)
+	}
+	// Chip must extend past the rendered label so no glyph straddles
+	// the fill edge (the text object itself spans the whole cell).
+	textSz, _ := fyne.CurrentApp().Driver().RenderedTextSize(
+		cell.text.Text, headerTextSize(), fyne.TextStyle{Bold: true}, nil)
+	textW := textSz.Width
+	if textW <= 0 {
+		t.Fatalf("rendered text width = %v, want > 0", textW)
+	}
+	if chip.Position().X+chip.Size().Width <= cell.text.Position().X+textW {
+		t.Fatalf("chip right edge %v should pass label right edge %v",
+			chip.Position().X+chip.Size().Width, cell.text.Position().X+textW)
+	}
+	// Non-progress cells hide the chip.
+	cell.showProgress = false
+	renderer.Layout(fyne.NewSize(90, 32))
+	if chip.Size() != (fyne.NewSize(0, 0)) {
+		t.Fatalf("chip size for plain cell = %v, want 0x0", chip.Size())
 	}
 }
 

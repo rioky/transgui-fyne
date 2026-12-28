@@ -28,6 +28,11 @@ type torrentCell struct {
 	progress      float64
 	progressFill  *canvas.Rectangle
 	progressTrack *canvas.Rectangle
+	// progressTextBg is a chip behind the percent text, covering
+	// the bar area under the text so the text never straddles the
+	// fill edge (where half the glyphs sat on the fill and half on
+	// the track, merging into the bar).
+	progressTextBg *canvas.Rectangle
 }
 
 func newTorrentCell() fyne.CanvasObject {
@@ -35,6 +40,7 @@ func newTorrentCell() fyne.CanvasObject {
 	c.bg = canvas.NewRectangle(color.Transparent)
 	c.progressFill = canvas.NewRectangle(color.Transparent)
 	c.progressTrack = canvas.NewRectangle(color.Transparent)
+	c.progressTextBg = canvas.NewRectangle(color.Transparent)
 	c.text = canvas.NewText("", headerTextColor())
 	c.text.TextSize = headerTextSize()
 	c.text.Alignment = fyne.TextAlignLeading
@@ -141,6 +147,24 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 			r.cell.text.Resize(fyne.NewSize(width, textH))
 			r.cell.text.Move(fyne.NewPos(pad, y))
 		}
+		// Chip behind the percent text, spanning the bar area under
+		// the text (same inset/height as the bar). The text stays
+		// in the foreground colour at any progress, since the chip
+		// — not the fill edge — defines its background.
+		if r.cell.progressTextBg != nil {
+			if r.cell.showProgress {
+				const inset = float32(2)
+				barHeight := size.Height - 2*inset
+				if barHeight < 0 {
+					barHeight = 0
+				}
+				w := progressTextBgWidth(r.cell.text.Text)
+				r.cell.progressTextBg.Resize(fyne.NewSize(w, barHeight))
+				r.cell.progressTextBg.Move(fyne.NewPos(inset, inset))
+			} else {
+				r.cell.progressTextBg.Resize(fyne.NewSize(0, 0))
+			}
+		}
 	}
 }
 
@@ -152,26 +176,30 @@ func (r *torrentCellRenderer) Paint(size fyne.Size) {}
 
 func (r *torrentCellRenderer) Destroy() {}
 
-// progressTextOnFill reports whether the percent text should be
-// drawn in the on-primary colour (white on the blue primary) rather
-// than the foreground colour. The text is left-aligned and starts
-// at x=4, so it sits over the fill once the fill covers most of
-// the column; at the default 90px column width that is roughly
-// 60% progress. Below that the text mostly lies over the track /
-// row background, where the foreground colour contrasts best.
-func progressTextOnFill(progress float64) bool {
-	return clamp01(progress) >= 0.6
+// progressTextBgWidth returns the chip width for a percent label:
+// the measured text width plus padding (2px before the text, which
+// sits at x=4 while the chip starts at the bar inset of 2, plus 4px
+// after it). Without a driver the width falls back to 0 and the
+// chip is hidden, leaving plain text over the bar.
+func progressTextBgWidth(text string) float32 {
+	if text == "" || fyne.CurrentApp() == nil {
+		return 0
+	}
+	sz, _ := fyne.CurrentApp().Driver().RenderedTextSize(text, headerTextSize(), fyne.TextStyle{Bold: true}, nil)
+	if sz.Width <= 0 {
+		return 0
+	}
+	return sz.Width + 6
 }
 
-// progressCellTextColor returns the percent text colour for a
-// progress cell at the given fraction.
-func progressCellTextColor(progress float64) color.Color {
-	if progressTextOnFill(progress) {
-		if fyne.CurrentApp() != nil {
-			return theme.Color(theme.ColorNameForegroundOnPrimary)
-		}
-	}
-	return headerTextColor()
+// progressTextBgColor returns the chip colour: the theme background
+// at near-full opacity, so the percent text always sits on a
+// background contrasting with the foreground text colour, whatever
+// the fill does behind it.
+func progressTextBgColor() color.Color {
+	base := theme.BackgroundColor()
+	r, g, b, _ := base.RGBA()
+	return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: 240}
 }
 
 // progressFillColor returns the fill colour: the primary colour,
@@ -208,11 +236,12 @@ func (r *torrentCellRenderer) Refresh() {
 	}
 	if r.cell.text != nil {
 		r.cell.text.TextSize = headerTextSize()
+		// Progress text keeps the foreground colour at any fraction:
+		// the chip behind it, not the fill, defines its background.
+		r.cell.text.Color = headerTextColor()
 		if r.cell.showProgress {
-			r.cell.text.Color = progressCellTextColor(r.cell.progress)
 			r.cell.text.TextStyle = fyne.TextStyle{Bold: true}
 		} else {
-			r.cell.text.Color = headerTextColor()
 			r.cell.text.TextStyle = fyne.TextStyle{}
 		}
 		r.cell.text.Refresh()
@@ -225,6 +254,10 @@ func (r *torrentCellRenderer) Refresh() {
 		r.cell.progressTrack.FillColor = progressTrackColor()
 		r.cell.progressTrack.Refresh()
 	}
+	if r.cell.progressTextBg != nil {
+		r.cell.progressTextBg.FillColor = progressTextBgColor()
+		r.cell.progressTextBg.Refresh()
+	}
 	r.cell.bg.Refresh()
 }
 
@@ -232,6 +265,9 @@ func (r *torrentCellRenderer) Objects() []fyne.CanvasObject {
 	objs := []fyne.CanvasObject{r.cell.bg}
 	if r.cell.progressFill != nil {
 		objs = append(objs, r.cell.progressTrack, r.cell.progressFill)
+		if r.cell.progressTextBg != nil {
+			objs = append(objs, r.cell.progressTextBg)
+		}
 	}
 	if r.cell.icon != nil {
 		objs = append(objs, r.cell.icon)

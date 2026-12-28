@@ -729,7 +729,7 @@ func (c *controller) buildTable() *widget.Table {
 			if defs[id.Col].ID == colIDProgress {
 				cell.showProgress = true
 				cell.progress = t.Progress()
-				cell.text.Color = progressCellTextColor(t.Progress())
+				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{Bold: true}
 			} else {
 				cell.showProgress = false
