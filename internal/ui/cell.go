@@ -87,36 +87,48 @@ type torrentCellRenderer struct {
 	cell *torrentCell
 }
 
+// layoutProgressBar sizes the track/fill rects for the cell's
+// current size and progress. Layout calls it on resize, and
+// applyProgressText calls it from UpdateCell: Fyne reuses pooled
+// cells by row index and only re-lays them out when the size
+// changes, so without the UpdateCell call a filter change left
+// the fill from the previous torrent at that row index while the
+// percent text was already new.
+func (c *torrentCell) layoutProgressBar(size fyne.Size) {
+	if c.progressFill == nil {
+		return
+	}
+	if c.showProgress {
+		const inset = float32(2)
+		barWidth := size.Width - 2*inset
+		barHeight := size.Height - 2*inset
+		if barWidth < 0 {
+			barWidth = 0
+		}
+		if barHeight < 0 {
+			barHeight = 0
+		}
+		// Track behind the fill (full bar width) so the
+		// empty part reads as a bar, not as bare row zebra,
+		// and the fill edge is always visible.
+		if c.progressTrack != nil {
+			c.progressTrack.Resize(fyne.NewSize(barWidth, barHeight))
+			c.progressTrack.Move(fyne.NewPos(inset, inset))
+		}
+		c.progressFill.Resize(fyne.NewSize(progressFillWidth(barWidth, c.progress), barHeight))
+		c.progressFill.Move(fyne.NewPos(inset, inset))
+	} else {
+		if c.progressTrack != nil {
+			c.progressTrack.Resize(fyne.NewSize(0, 0))
+		}
+		c.progressFill.Resize(fyne.NewSize(0, 0))
+	}
+}
+
 func (r *torrentCellRenderer) Layout(size fyne.Size) {
 	r.cell.bg.Resize(size)
 	r.cell.bg.Move(fyne.NewPos(0, 0))
-	if r.cell.progressFill != nil {
-		if r.cell.showProgress {
-			const inset = float32(2)
-			barWidth := size.Width - 2*inset
-			barHeight := size.Height - 2*inset
-			if barWidth < 0 {
-				barWidth = 0
-			}
-			if barHeight < 0 {
-				barHeight = 0
-			}
-			// Track behind the fill (full bar width) so the
-			// empty part reads as a bar, not as bare row zebra,
-			// and the fill edge is always visible.
-			if r.cell.progressTrack != nil {
-				r.cell.progressTrack.Resize(fyne.NewSize(barWidth, barHeight))
-				r.cell.progressTrack.Move(fyne.NewPos(inset, inset))
-			}
-			r.cell.progressFill.Resize(fyne.NewSize(progressFillWidth(barWidth, r.cell.progress), barHeight))
-			r.cell.progressFill.Move(fyne.NewPos(inset, inset))
-		} else {
-			if r.cell.progressTrack != nil {
-				r.cell.progressTrack.Resize(fyne.NewSize(0, 0))
-			}
-			r.cell.progressFill.Resize(fyne.NewSize(0, 0))
-		}
-	}
+	r.cell.layoutProgressBar(size)
 	if r.cell.text != nil {
 		const pad = float32(4)
 		const iconWidth = float32(20)
@@ -306,6 +318,10 @@ func (c *torrentCell) applyProgressText() {
 	if c.Size().Width <= 0 {
 		return
 	}
+	// Resize only runs Layout when the size changes, so re-size
+	// the fill/track here too, or a reused cell keeps the bar
+	// from the previous torrent at this row index.
+	c.layoutProgressBar(c.Size())
 	textH := headerTextHeight(c.text)
 	if textH > c.Size().Height {
 		textH = c.Size().Height
@@ -480,14 +496,42 @@ func uint64ToUint8(v float64) uint8 {
 
 // truncateToWidth truncates text to fit maxWidth (px) using the theme
 // text size, appending "…" when truncated. Returns text unchanged if
-// it already fits or when no app/driver is available (tests).
+// it already fits or when no app/driver is available (tests). Results
+// are cached: UpdateCell re-truncates every visible cell on every
+// full refresh (poll, click, filter change), and the same names and
+// values recur, so a poll over a busy grid should not re-measure the
+// same strings hundreds of times.
+var truncateCache struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
 func truncateToWidth(text string, maxWidth float32) string {
-	if text == "" || maxWidth <= 0 {
+	if text == "" || maxWidth <= 0 || fyne.CurrentApp() == nil {
 		return text
 	}
-	if fyne.CurrentApp() == nil {
-		return text
+	key := fmt.Sprintf("%q|%v|%v", text, maxWidth, headerTextSize())
+	truncateCache.mu.Lock()
+	if cached, ok := truncateCache.m[key]; ok {
+		truncateCache.mu.Unlock()
+		return cached
 	}
+	truncateCache.mu.Unlock()
+	result := truncateToWidthUncached(text, maxWidth)
+	truncateCache.mu.Lock()
+	if truncateCache.m == nil {
+		truncateCache.m = make(map[string]string)
+	} else if len(truncateCache.m) >= 4096 {
+		// Bound growth across many distinct torrents: a reset is
+		// cheap and the next refresh repopulates the hot entries.
+		truncateCache.m = make(map[string]string)
+	}
+	truncateCache.m[key] = result
+	truncateCache.mu.Unlock()
+	return result
+}
+
+func truncateToWidthUncached(text string, maxWidth float32) string {
 	size, _ := fyne.CurrentApp().Driver().RenderedTextSize(text, headerTextSize(), fyne.TextStyle{}, nil)
 	if size.Width <= maxWidth {
 		return text

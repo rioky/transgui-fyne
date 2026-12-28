@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
 	"testing"
 	"time"
@@ -245,6 +246,55 @@ func TestM20ProgressCellSurvivesTableRefresh(t *testing.T) {
 			t.Fatalf("%s: text centre = %v, want 45", phase, got)
 		}
 		table.Refresh()
+	}
+}
+
+// TestM20ProgressFillFollowsUpdateCell checks the fill rect tracks
+// a progress change on a pooled cell whose size does not change:
+// Resize early-returns, so Layout never runs, and only
+// applyProgressText in UpdateCell can re-size the fill. Before the
+// fix, a filter change left the fill from the previous torrent at
+// the same row index while the percent text was already new.
+func TestM20ProgressFillFollowsUpdateCell(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	w := app.NewWindow("test")
+	defer w.Close()
+	progress := 0.25
+	var lastCell *torrentCell
+	table := widget.NewTable(
+		func() (int, int) { return 1, 1 },
+		func() fyne.CanvasObject { return newTorrentCell() },
+		func(id widget.TableCellID, obj fyne.CanvasObject) {
+			cell, ok := obj.(*torrentCell)
+			if !ok {
+				return
+			}
+			lastCell = cell
+			cell.showProgress = true
+			cell.progress = progress
+			cell.progressFull = fmt.Sprintf("%.1f%%", progress*100)
+			cell.text.Text = cell.progressFull
+			cell.text.TextStyle = fyne.TextStyle{Bold: true}
+			cell.applyProgressText()
+			cell.text.Refresh()
+		},
+	)
+	table.ShowHeaderRow = false
+	table.SetColumnWidth(0, 90)
+	table.SetRowHeight(-1, 32)
+	w.SetContent(table)
+	w.Resize(fyne.NewSize(300, 200))
+	for _, want := range []float64{0.25, 0.9, 0.0} {
+		progress = want
+		table.Refresh()
+		if lastCell == nil {
+			t.Fatalf("progress %.2f: no cell laid out", want)
+		}
+		wantW := progressFillWidth(lastCell.Size().Width-4, want)
+		if got := lastCell.progressFill.Size().Width; got != wantW {
+			t.Fatalf("progress %.2f: fill width = %v, want %v (cell width %v)", want, got, wantW, lastCell.Size().Width)
+		}
 	}
 }
 

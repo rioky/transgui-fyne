@@ -708,6 +708,9 @@ func (c *controller) buildTable() *widget.Table {
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{}
 				hideProgressText2(cell.text2)
+				if cell.Size().Width > 0 {
+					cell.layoutProgressBar(cell.Size())
+				}
 				cell.text.Refresh()
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 				cell.bg.Refresh()
@@ -790,6 +793,17 @@ func (c *controller) buildTable() *widget.Table {
 		c.rowHeight = 32
 	}
 	table.SetRowHeight(-1, float32(c.rowHeight))
+	// refreshRowCells repaints one row's cells in place: selection
+	// only changes the background, so a full table.Refresh (every
+	// visible cell re-truncated) is wasteful on every click and
+	// arrow move. RefreshItem still sweeps the visible cells
+	// (cheap Move/Resize early-returns) but only re-runs UpdateCell
+	// for the one cell asked for.
+	refreshRowCells := func(row int) {
+		for col := 0; col < len(defs); col++ {
+			table.RefreshItem(widget.TableCellID{Row: row, Col: col})
+		}
+	}
 	table.OnSelected = func(id widget.TableCellID) {
 		if c.selectedRows == nil {
 			c.selectedRows = make(map[int]bool)
@@ -802,7 +816,7 @@ func (c *controller) buildTable() *widget.Table {
 		if t, ok := c.store.TorrentAt(id.Row); ok {
 			c.selectedID = t.ID
 			c.updateSelectionButtons()
-			table.Refresh()
+			refreshRowCells(id.Row)
 			c.loadDetails(t.ID)
 		}
 	}
@@ -847,7 +861,7 @@ func (c *controller) buildTable() *widget.Table {
 		c.peerTable.Refresh()
 		c.refreshFileTree()
 		c.trackerTable.Refresh()
-		table.Refresh()
+		refreshRowCells(id.Row)
 	}
 	return table
 }
