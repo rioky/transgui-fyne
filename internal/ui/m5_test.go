@@ -77,12 +77,17 @@ func TestColumnDefsForVisible(t *testing.T) {
 
 func TestFilterOptionsAndParsing(t *testing.T) {
 	counts := map[model.Filter]int{
-		model.FilterAll: 1745, model.FilterActive: 4, model.FilterDownloading: 1,
-		model.FilterCompleted: 3, model.FilterStopped: 1738, model.FilterError: 0, model.FilterWaiting: 0,
+		model.FilterAll: 1745, model.FilterActive: 4, model.FilterChecking: 2,
+		model.FilterDownloading: 1, model.FilterCompleted: 3,
+		model.FilterStopped: 1738, model.FilterError: 0, model.FilterWaiting: 0,
 	}
 	opts := filterOptions(counts)
-	if opts[0] != "All (1745)" || opts[1] != "Active (4)" || opts[4] != "Stopped (1738)" {
+	if opts[0] != "All (1745)" || opts[1] != "Active (4)" ||
+		opts[2] != "Checking (2)" || opts[5] != "Stopped (1738)" {
 		t.Fatalf("filterOptions = %v", opts)
+	}
+	if got := filterForOption("Checking (2)"); got != model.FilterChecking {
+		t.Fatalf("filterForOption checking = %v", got)
 	}
 	if got := filterForOption("Downloading (1)"); got != model.FilterDownloading {
 		t.Fatalf("filterForOption counted = %v", got)

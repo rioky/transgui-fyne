@@ -35,9 +35,17 @@ func (s Status) String() string {
 	}
 }
 
-// IsActive reports whether the torrent is actively transferring.
+// IsActive reports whether the torrent is actively transferring or
+// checking its local data. Queued states (CheckWait and the *_Wait
+// statuses) are not active: the torrent is waiting for a slot.
 func (s Status) IsActive() bool {
-	return s == StatusDownloading || s == StatusSeeding
+	return s == StatusDownloading || s == StatusSeeding || s == StatusChecking
+}
+
+// IsChecking reports whether the torrent is checking its local data,
+// either queued for a check (CheckWait) or checking now (Checking).
+func (s Status) IsChecking() bool {
+	return s == StatusCheckWait || s == StatusChecking
 }
 
 // IsWaiting reports whether the torrent is queued waiting to start.
@@ -67,8 +75,6 @@ type Torrent struct {
 	LeftUntilDone            int64
 	DownSpeed                int64 // instant rateDownload, bytes/sec
 	UpSpeed                  int64 // instant rateUpload, bytes/sec
-	SmoothedDownSpeed        int64 // average over recent samples (Store-maintained)
-	SmoothedUpSpeed          int64
 	TrackerStats             []TrackerStat
 	MetadataPercentComplete  float64
 	TotalSize                int64

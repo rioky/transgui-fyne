@@ -43,8 +43,8 @@ func TestCardInfoText(t *testing.T) {
 		LeftUntilDone:     1024 * 1024 * 50,
 		TotalSize:         1024 * 1024 * 100,
 		ETA:               120,
-		SmoothedDownSpeed: 1024 * 1024,
-		SmoothedUpSpeed:   0,
+		DownSpeed: 1024 * 1024,
+		UpSpeed:   0,
 	}
 	info := cardInfoText(tr)
 	for _, want := range []string{"↓", "↑", "ETA 2m 0s", "100.0 MiB"} {

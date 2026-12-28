@@ -16,12 +16,13 @@ import (
 )
 
 // sidebarFiltersOrder is the desktop sidebar status-filter order:
-// All, Downloading, Completed, Active, Stopped, Error, Waiting.
+// All, Downloading, Completed, Active, Checking, Stopped, Error, Waiting.
 var sidebarFiltersOrder = []model.Filter{
 	model.FilterAll,
 	model.FilterDownloading,
 	model.FilterCompleted,
 	model.FilterActive,
+	model.FilterChecking,
 	model.FilterStopped,
 	model.FilterError,
 	model.FilterWaiting,
@@ -260,6 +261,8 @@ func filterStatusIcon(f model.Filter) fyne.Resource {
 		return theme.ConfirmIcon()
 	case model.FilterActive:
 		return theme.MediaPlayIcon()
+	case model.FilterChecking:
+		return theme.ViewRefreshIcon()
 	case model.FilterStopped:
 		return theme.MediaPauseIcon()
 	case model.FilterError:

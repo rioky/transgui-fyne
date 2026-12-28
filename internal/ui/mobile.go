@@ -50,8 +50,8 @@ func cardStatusLine(t model.Torrent) string {
 // to an ellipsis.
 func cardInfoText(t model.Torrent) string {
 	return fmt.Sprintf("↓ %s ↑ %s · ETA %s · %s",
-		formatSpeed(t.SmoothedDownSpeed),
-		formatSpeed(t.SmoothedUpSpeed),
+		formatSpeed(t.DownSpeed),
+		formatSpeed(t.UpSpeed),
 		formatETA(t.ETA),
 		formatBytes(t.TotalSize))
 }

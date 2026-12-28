@@ -40,6 +40,7 @@ const (
 	KeyFilterStopped     = "filter.stopped"
 	KeyFilterError       = "filter.error"
 	KeyFilterWaiting     = "filter.waiting"
+	KeyFilterChecking    = "filter.checking"
 
 	KeyStatusStopped      = "status.stopped"
 	KeyStatusCheckWait    = "status.check_wait"
@@ -365,6 +366,7 @@ var translations = map[string]map[string]string{
 		KeyFilterStopped:                "Stopped",
 		KeyFilterError:                  "Error",
 		KeyFilterWaiting:                "Waiting",
+		KeyFilterChecking:               "Checking",
 		KeyStatusStopped:                "stopped",
 		KeyStatusCheckWait:              "check_wait",
 		KeyStatusChecking:               "checking",
@@ -673,6 +675,7 @@ var translations = map[string]map[string]string{
 		KeyFilterStopped:                "Остановленные",
 		KeyFilterError:                  "Ошибки",
 		KeyFilterWaiting:                "Ожидают",
+		KeyFilterChecking:               "Проверка",
 		KeyStatusStopped:                "остановлен",
 		KeyStatusCheckWait:              "ожидание проверки",
 		KeyStatusChecking:               "проверка",
@@ -1037,7 +1040,7 @@ func T(key string) string {
 // FilterName returns the localized name for a model.Filter value.
 // The numeric mapping matches model.FilterAll=0, FilterActive=1,
 // FilterDownloading=2, FilterCompleted=3, FilterStopped=4,
-// FilterError=5, FilterWaiting=6.
+// FilterError=5, FilterWaiting=6, FilterChecking=7.
 func FilterName(filter int) string {
 	switch filter {
 	case 1:
@@ -1052,6 +1055,8 @@ func FilterName(filter int) string {
 		return T(KeyFilterError)
 	case 6:
 		return T(KeyFilterWaiting)
+	case 7:
+		return T(KeyFilterChecking)
 	default:
 		return T(KeyFilterAll)
 	}

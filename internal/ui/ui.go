@@ -1343,13 +1343,12 @@ func (c *controller) pollOnce() {
 			})
 		}
 	}
-	// Total speeds from smoothed values updated by ApplySnapshot.
+	// Total speeds from the latest poll's instant rates, matching
+	// the grid columns and the details pane.
 	var totalDown, totalUp int64
 	for _, t := range torrents {
-		if cur, ok := c.store.GetByID(t.ID); ok {
-			totalDown += cur.SmoothedDownSpeed
-			totalUp += cur.SmoothedUpSpeed
-		}
+		totalDown += t.DownSpeed
+		totalUp += t.UpSpeed
 	}
 	fyne.Do(func() {
 		for _, t := range completed {
@@ -1434,9 +1433,9 @@ func (c *controller) refreshLocationSelect(sel *widget.Select, opts []string) {
 func filterSelectOptions() []string {
 	return []string{
 		i18n.T(i18n.KeyFilterAll), i18n.T(i18n.KeyFilterActive),
-		i18n.T(i18n.KeyFilterDownloading), i18n.T(i18n.KeyFilterCompleted),
-		i18n.T(i18n.KeyFilterStopped), i18n.T(i18n.KeyFilterError),
-		i18n.T(i18n.KeyFilterWaiting),
+		i18n.T(i18n.KeyFilterChecking), i18n.T(i18n.KeyFilterDownloading),
+		i18n.T(i18n.KeyFilterCompleted), i18n.T(i18n.KeyFilterStopped),
+		i18n.T(i18n.KeyFilterError), i18n.T(i18n.KeyFilterWaiting),
 	}
 }
 
@@ -1523,11 +1522,12 @@ func sortFieldLabel(field model.SortField) string {
 func (c *controller) refreshSortOptions() {}
 
 // filterOptions returns the status filter options with counts, in the
-// fixed order All/Active/Downloading/Completed/Stopped/Error/Waiting.
+// fixed order All/Active/Checking/Downloading/Completed/Stopped/Error/Waiting.
 func filterOptions(counts map[model.Filter]int) []string {
 	order := []model.Filter{
-		model.FilterAll, model.FilterActive, model.FilterDownloading,
-		model.FilterCompleted, model.FilterStopped, model.FilterError, model.FilterWaiting,
+		model.FilterAll, model.FilterActive, model.FilterChecking,
+		model.FilterDownloading, model.FilterCompleted, model.FilterStopped,
+		model.FilterError, model.FilterWaiting,
 	}
 	opts := make([]string, 0, len(order))
 	for _, f := range order {
@@ -1652,6 +1652,8 @@ func filterFor(s string) model.Filter {
 	switch s {
 	case i18n.T(i18n.KeyFilterActive), "Active":
 		return model.FilterActive
+	case i18n.T(i18n.KeyFilterChecking), "Checking":
+		return model.FilterChecking
 	case i18n.T(i18n.KeyFilterDownloading), "Downloading":
 		return model.FilterDownloading
 	case i18n.T(i18n.KeyFilterCompleted), "Completed":

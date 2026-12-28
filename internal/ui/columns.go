@@ -76,11 +76,15 @@ var allColumns = []columnDef{
 	{ID: colIDProgress, TitleKey: i18n.KeyColProgress, Width: 90, cellText: func(t model.Torrent) string {
 		return fmt.Sprintf("%.1f%%", t.Progress()*100)
 	}},
+	// Speeds are the daemon's instant rates for the latest poll: the
+	// daemon already averages them, and an extra client-side average
+	// over past polls only lagged behind (a burst seen in the details
+	// pane showed 0 here and in the status bar).
 	{ID: colIDDown, TitleKey: i18n.KeyColDown, Width: 100, cellText: func(t model.Torrent) string {
-		return formatSpeed(t.SmoothedDownSpeed)
+		return formatSpeed(t.DownSpeed)
 	}},
 	{ID: colIDUp, TitleKey: i18n.KeyColUp, Width: 100, cellText: func(t model.Torrent) string {
-		return formatSpeed(t.SmoothedUpSpeed)
+		return formatSpeed(t.UpSpeed)
 	}},
 	{ID: colIDETA, TitleKey: i18n.KeyColETA, Width: 80, cellText: func(t model.Torrent) string {
 		return formatETA(t.ETA)

@@ -10,14 +10,20 @@ func TestFilterCounts(t *testing.T) {
 	errT := mk(4, "err", StatusStopped)
 	errT.ErrorString = "boom"
 	wt := mk(5, "wt", StatusDownloadWait)
-	s.ApplySnapshot([]Torrent{dl, st, se, errT, wt})
+	ckWait := mk(6, "ckwait", StatusCheckWait)
+	ck := mk(7, "ck", StatusChecking)
+	s.ApplySnapshot([]Torrent{dl, st, se, errT, wt, ckWait, ck})
 
 	counts := s.FilterCounts()
-	if counts[FilterAll] != 5 {
-		t.Fatalf("FilterAll = %d, want 5", counts[FilterAll])
+	if counts[FilterAll] != 7 {
+		t.Fatalf("FilterAll = %d, want 7", counts[FilterAll])
 	}
-	if counts[FilterActive] != 2 {
-		t.Fatalf("FilterActive = %d, want 2", counts[FilterActive])
+	// Active includes checking (status 2) but not check_wait (status 1).
+	if counts[FilterActive] != 3 {
+		t.Fatalf("FilterActive = %d, want 3", counts[FilterActive])
+	}
+	if counts[FilterChecking] != 2 {
+		t.Fatalf("FilterChecking = %d, want 2", counts[FilterChecking])
 	}
 	if counts[FilterDownloading] != 1 {
 		t.Fatalf("FilterDownloading = %d, want 1", counts[FilterDownloading])
@@ -31,14 +37,36 @@ func TestFilterCounts(t *testing.T) {
 	if counts[FilterError] != 1 {
 		t.Fatalf("FilterError = %d, want 1", counts[FilterError])
 	}
-	if counts[FilterWaiting] != 1 {
-		t.Fatalf("FilterWaiting = %d, want 1", counts[FilterWaiting])
+	if counts[FilterWaiting] != 2 {
+		t.Fatalf("FilterWaiting = %d, want 2", counts[FilterWaiting])
 	}
 	// Every specific filter is a subset of All.
 	for f, n := range counts {
 		if f != FilterAll && n > counts[FilterAll] {
 			t.Fatalf("filter %v count %d exceeds total %d", f, n, counts[FilterAll])
 		}
+	}
+}
+
+func TestCheckingFilterAndActiveIncludesChecking(t *testing.T) {
+	s := NewStore()
+	s.ApplySnapshot([]Torrent{
+		mk(1, "ckwait", StatusCheckWait),
+		mk(2, "ck", StatusChecking),
+		mk(3, "dl", StatusDownloading),
+		mk(4, "st", StatusStopped),
+	})
+	s.SetFilter(FilterActive)
+	if got := s.ViewLen(); got != 2 {
+		t.Fatalf("Active view len = %d, want 2 (downloading + checking)", got)
+	}
+	s.SetFilter(FilterChecking)
+	if got := s.ViewLen(); got != 2 {
+		t.Fatalf("Checking view len = %d, want 2 (check_wait + checking)", got)
+	}
+	s.SetFilter(FilterWaiting)
+	if got := s.ViewLen(); got != 1 {
+		t.Fatalf("Waiting view len = %d, want 1 (check_wait only)", got)
 	}
 }
 

@@ -65,7 +65,9 @@ func headerHeightForRowHeight(rowHeight int) int {
 // It is a container of two sub-widgets: a sort button (Tappable,
 // default cursor) occupying the cell except for the right edge,
 // and a 16px grip (Draggable, HResize cursor)
-// on the right edge. Only the grip drags; only the button sorts. The cell is pooled by
+// on the right edge. The grip's visible line sits flush with the
+// cell's right edge, i.e. on the column junction. Only the grip drags;
+// only the button sorts. The cell is pooled by
 // widget.Table: UpdateHeader calls setHeader before each display, so
 // the stored colID/colIndex/text always match the column currently
 // shown by this instance.
@@ -166,7 +168,8 @@ type headerCellRenderer struct {
 
 func (r *headerCellRenderer) Layout(size fyne.Size) {
 	// Grip is exactly 16px: the HResize cursor zone and the drag zone
-	// are the same 16px, with the 4px visible line centred in it.
+	// are the same 16px, and the 4px visible line is flush with the
+	// cell's right edge (the column junction).
 	gripW := float32(16)
 	if size.Width < gripW {
 		gripW = size.Width
@@ -373,8 +376,8 @@ func (r *headerSortButtonRenderer) Objects() []fyne.CanvasObject {
 
 // headerGrip is the 16px right-edge handle of a header cell. It is
 // Draggable only (plus an HResize cursor) and reports an HResize
-// cursor. The visible 4px line is centred in the 16px grip, so
-// cursor zone == drag zone.
+// cursor. The visible 4px line is flush with the grip's right edge
+// (the column junction), so cursor zone == drag zone.
 //
 // Deliberately no Mouseable/MouseMoved resizing: the driver starts
 // a drag from the object under the *press* position, and a live
@@ -478,7 +481,10 @@ func (r *headerGripRenderer) Layout(size fyne.Size) {
 		gripW = size.Width
 	}
 	r.grip.Resize(fyne.NewSize(gripW, size.Height))
-	r.grip.Move(fyne.NewPos((size.Width-gripW)/2, 0))
+	// Flush with the grip's right edge, which is the column junction;
+	// centring the line in the 16px zone left it visibly detached
+	// from the junction.
+	r.grip.Move(fyne.NewPos(size.Width-gripW, 0))
 }
 
 func (r *headerGripRenderer) MinSize() fyne.Size {

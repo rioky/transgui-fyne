@@ -37,18 +37,24 @@ func TestApplySnapshotInsertUpdateDelete(t *testing.T) {
 	}
 }
 
-func TestSpeedHistorySmoothing(t *testing.T) {
+func TestSpeedsAreLatestPoll(t *testing.T) {
 	s := NewStore()
 	a := mk(1, "a", StatusDownloading)
 	a.DownSpeed, a.UpSpeed = 100, 10
 	s.ApplySnapshot([]Torrent{a})
+	if got := s.View()[0].DownSpeed; got != 100 {
+		t.Fatalf("down = %d, want 100", got)
+	}
+	// A fresh poll replaces the rates outright (no averaging over
+	// past polls, which lagged behind a burst the details pane
+	// caught instantly).
 	a.DownSpeed, a.UpSpeed = 200, 20
 	s.ApplySnapshot([]Torrent{a})
-	if got := s.View()[0].SmoothedDownSpeed; got != 150 {
-		t.Fatalf("smoothed down = %d, want 150", got)
+	if got := s.View()[0].DownSpeed; got != 200 {
+		t.Fatalf("down = %d, want 200", got)
 	}
-	if got := s.View()[0].SmoothedUpSpeed; got != 15 {
-		t.Fatalf("smoothed up = %d, want 15", got)
+	if got := s.View()[0].UpSpeed; got != 20 {
+		t.Fatalf("up = %d, want 20", got)
 	}
 }
 

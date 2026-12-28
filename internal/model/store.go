@@ -17,6 +17,7 @@ const (
 	FilterStopped
 	FilterError
 	FilterWaiting
+	FilterChecking
 )
 
 // String returns a human-readable name for the filter.
@@ -36,6 +37,8 @@ func (f Filter) String() string {
 		return "Error"
 	case FilterWaiting:
 		return "Waiting"
+	case FilterChecking:
+		return "Checking"
 	default:
 		return "All"
 	}
@@ -72,46 +75,6 @@ type Diff struct {
 	RemovedIDs []int64
 }
 
-// speedHistory is a small ring buffer of recent down/up rates used to
-// compute smoothed speeds (the StoreSpeed analogue from the old code).
-type speedHistory struct {
-	down  [10]int64
-	up    [10]int64
-	idx   int
-	count int
-}
-
-func (h *speedHistory) add(down, up int64) {
-	h.down[h.idx] = down
-	h.up[h.idx] = up
-	h.idx = (h.idx + 1) % len(h.down)
-	if h.count < len(h.down) {
-		h.count++
-	}
-}
-
-func (h *speedHistory) avgDown() int64 {
-	if h.count == 0 {
-		return 0
-	}
-	var sum int64
-	for i := 0; i < h.count; i++ {
-		sum += h.down[i]
-	}
-	return sum / int64(h.count)
-}
-
-func (h *speedHistory) avgUp() int64 {
-	if h.count == 0 {
-		return 0
-	}
-	var sum int64
-	for i := 0; i < h.count; i++ {
-		sum += h.up[i]
-	}
-	return sum / int64(h.count)
-}
-
 // LocationUnknown is the special location filter value matching torrents
 // whose downloadDir is not known (empty). It is distinct from "" which
 // means "all locations".
@@ -130,7 +93,6 @@ type Store struct {
 	mu                sync.RWMutex
 	byID              map[int64]*Torrent
 	order             []int64 // ids in last snapshot order
-	history           map[int64]*speedHistory
 	filter            Filter
 	location          string // "" = all locations, LocationUnknown, or a downloadDir
 	downloadDirsKnown bool
@@ -143,8 +105,7 @@ type Store struct {
 // NewStore returns an empty store.
 func NewStore() *Store {
 	return &Store{
-		byID:    make(map[int64]*Torrent),
-		history: make(map[int64]*speedHistory),
+		byID: make(map[int64]*Torrent),
 	}
 }
 
@@ -159,7 +120,6 @@ func (s *Store) Reset() {
 	defer s.mu.Unlock()
 	s.byID = make(map[int64]*Torrent)
 	s.order = nil
-	s.history = make(map[int64]*speedHistory)
 	s.filter = FilterAll
 	s.location = ""
 	s.downloadDirsKnown = false
@@ -252,6 +212,7 @@ func (s *Store) FilterCounts() map[Filter]int {
 	counts := map[Filter]int{
 		FilterAll: 0, FilterActive: 0, FilterDownloading: 0,
 		FilterCompleted: 0, FilterStopped: 0, FilterError: 0, FilterWaiting: 0,
+		FilterChecking: 0,
 	}
 	for _, id := range s.order {
 		t, ok := s.byID[id]
@@ -340,8 +301,7 @@ func (s *Store) SortDesc() bool {
 
 // ApplySnapshot reconciles the store with a fresh torrent list: new
 // ids are inserted, missing ids are deleted, and existing torrents are
-// updated in place. Speed history is preserved across updates, and
-// the smoothed speeds are refreshed from the history. It returns a Diff.
+// updated in place. It returns a Diff.
 func (s *Store) ApplySnapshot(torrents []Torrent) Diff {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -355,10 +315,10 @@ func (s *Store) ApplySnapshot(torrents []Torrent) Diff {
 		seen[t.ID] = struct{}{}
 		newOrder = append(newOrder, t.ID)
 		if old, ok := s.byID[t.ID]; ok {
-			// Update in place, preserving history and a cached
-			// downloadDir (polling uses format:"table", which does
-			// not include downloadDir, so an empty incoming value
-			// must not erase a value learned from a full-info fetch).
+			// Update in place, preserving a cached downloadDir
+			// (polling uses format:"table", which does not include
+			// downloadDir, so an empty incoming value must not
+			// erase a value learned from a full-info fetch).
 			preservedDir := old.DownloadDir
 			*old = t
 			if old.DownloadDir == "" && preservedDir != "" {
@@ -371,20 +331,11 @@ func (s *Store) ApplySnapshot(torrents []Torrent) Diff {
 			d.Added++
 			d.AddedIDs = append(d.AddedIDs, t.ID)
 		}
-		h, ok := s.history[t.ID]
-		if !ok {
-			h = &speedHistory{}
-			s.history[t.ID] = h
-		}
-		h.add(t.DownSpeed, t.UpSpeed)
-		s.byID[t.ID].SmoothedDownSpeed = h.avgDown()
-		s.byID[t.ID].SmoothedUpSpeed = h.avgUp()
 	}
 
 	for id := range s.byID {
 		if _, ok := seen[id]; !ok {
 			delete(s.byID, id)
-			delete(s.history, id)
 			d.Removed++
 			d.RemovedIDs = append(d.RemovedIDs, id)
 		}
@@ -475,6 +426,8 @@ func matchesFilter(t *Torrent, f Filter) bool {
 		return t.IsError()
 	case FilterWaiting:
 		return t.Status.IsWaiting()
+	case FilterChecking:
+		return t.Status.IsChecking()
 	default:
 		return true
 	}
