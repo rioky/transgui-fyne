@@ -941,9 +941,12 @@ func peerCellText(p model.Peer, col int) string {
 	case 3:
 		return fmt.Sprintf("%.1f%%", p.Progress*100)
 	case 4:
-		return formatSpeed(p.RateToClient)
-	case 5:
+		// rateToPeer tracks the peer→us flow (it sums to the torrent's
+		// rateDownload) and rateToClient the us→peer flow (sums to
+		// rateUpload), so Down/Up follow the grid, not the field names.
 		return formatSpeed(p.RateToPeer)
+	case 5:
+		return formatSpeed(p.RateToClient)
 	case 6:
 		return p.Flags
 	case 7:
