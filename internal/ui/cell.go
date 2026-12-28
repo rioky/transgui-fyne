@@ -10,7 +10,9 @@ import (
 )
 
 // torrentCell is the main-table cell template: a background rectangle
-// plus a canvas.Text. The background gives the whole row a highlight when
+// plus a canvas.Text (and, for the name column, a fixed-width icon
+// slot in front of it, so names start at the same x for every
+// status glyph). The background gives the whole row a highlight when
 // selected and an alternating even/odd shade otherwise, so selection
 // is visible across the entire row (Fyne Table selection is cell-only).
 // The text is a canvas.Text (not widget.Label) so it can be vertically
@@ -20,6 +22,8 @@ type torrentCell struct {
 	widget.BaseWidget
 	bg            *canvas.Rectangle
 	text          *canvas.Text
+	icon          *canvas.Text
+	showIcon      bool
 	showProgress  bool
 	progress      float64
 	progressFill  *canvas.Rectangle
@@ -34,6 +38,9 @@ func newTorrentCell() fyne.CanvasObject {
 	c.text = canvas.NewText("", headerTextColor())
 	c.text.TextSize = headerTextSize()
 	c.text.Alignment = fyne.TextAlignLeading
+	c.icon = canvas.NewText("", headerTextColor())
+	c.icon.TextSize = headerTextSize()
+	c.icon.Alignment = fyne.TextAlignLeading
 	c.ExtendBaseWidget(c)
 	return c
 }
@@ -99,6 +106,10 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 	}
 	if r.cell.text != nil {
 		const pad = float32(4)
+		const iconWidth = float32(20)
+		// Icon slot: pad + fixed icon width + gap = 28px before text,
+		// so the name starts at the same x regardless of glyph width.
+		const iconTextX = pad + iconWidth + pad
 		textH := headerTextHeight(r.cell.text)
 		if textH > size.Height {
 			textH = size.Height
@@ -106,16 +117,30 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 		if textH < 0 {
 			textH = 0
 		}
-		width := size.Width - pad
-		if width < 0 {
-			width = 0
-		}
 		y := (size.Height - textH) / 2
 		if y < 0 {
 			y = 0
 		}
-		r.cell.text.Resize(fyne.NewSize(width, textH))
-		r.cell.text.Move(fyne.NewPos(pad, y))
+		if r.cell.showIcon && r.cell.icon != nil {
+			r.cell.icon.Resize(fyne.NewSize(iconWidth, textH))
+			r.cell.icon.Move(fyne.NewPos(pad, y))
+			width := size.Width - iconTextX
+			if width < 0 {
+				width = 0
+			}
+			r.cell.text.Resize(fyne.NewSize(width, textH))
+			r.cell.text.Move(fyne.NewPos(iconTextX, y))
+		} else {
+			if r.cell.icon != nil {
+				r.cell.icon.Resize(fyne.NewSize(0, 0))
+			}
+			width := size.Width - pad
+			if width < 0 {
+				width = 0
+			}
+			r.cell.text.Resize(fyne.NewSize(width, textH))
+			r.cell.text.Move(fyne.NewPos(pad, y))
+		}
 	}
 }
 
@@ -175,6 +200,12 @@ func progressTrackColor() color.Color {
 }
 
 func (r *torrentCellRenderer) Refresh() {
+	if r.cell.icon != nil {
+		r.cell.icon.TextSize = headerTextSize()
+		r.cell.icon.Color = headerTextColor()
+		r.cell.icon.TextStyle = fyne.TextStyle{}
+		r.cell.icon.Refresh()
+	}
 	if r.cell.text != nil {
 		r.cell.text.TextSize = headerTextSize()
 		if r.cell.showProgress {
@@ -198,10 +229,17 @@ func (r *torrentCellRenderer) Refresh() {
 }
 
 func (r *torrentCellRenderer) Objects() []fyne.CanvasObject {
+	objs := []fyne.CanvasObject{r.cell.bg}
 	if r.cell.progressFill != nil {
-		return []fyne.CanvasObject{r.cell.bg, r.cell.progressTrack, r.cell.progressFill, r.cell.text}
+		objs = append(objs, r.cell.progressTrack, r.cell.progressFill)
 	}
-	return []fyne.CanvasObject{r.cell.bg, r.cell.text}
+	if r.cell.icon != nil {
+		objs = append(objs, r.cell.icon)
+	}
+	if r.cell.text != nil {
+		objs = append(objs, r.cell.text)
+	}
+	return objs
 }
 
 // darkenColor multiplies RGB by factor (0..1), preserving alpha.

@@ -65,7 +65,7 @@ func (d columnDef) Title() string { return i18n.T(d.TitleKey) }
 
 var allColumns = []columnDef{
 	{ID: colIDName, TitleKey: i18n.KeyColName, Width: 320, cellText: func(t model.Torrent) string {
-		return statusIcon(t) + " " + truncate(t.Name, 80)
+		return truncate(t.Name, 80)
 	}},
 	{ID: colIDStatus, TitleKey: i18n.KeyColStatus, Width: 110, cellText: func(t model.Torrent) string {
 		if t.IsError() {
@@ -222,8 +222,9 @@ func columnDefsForVisible(ids []string) []columnDef {
 	return out
 }
 
-// statusIcon returns the status symbol prefixed to a torrent's name
-// in the name column.
+// statusIcon returns the status symbol drawn in the fixed-width
+// icon slot in front of a torrent's name in the name column
+// (see torrentCell.showIcon).
 func statusIcon(t model.Torrent) string {
 	if t.IsError() {
 		return "✗"

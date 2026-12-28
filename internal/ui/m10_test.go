@@ -124,14 +124,16 @@ func TestNameColumnFirstAndDefaultVisible(t *testing.T) {
 	if len(defs) != 1 || defs[0].ID != colIDName {
 		t.Fatalf("defs for name only = %v, want [name]", defs)
 	}
-	// The status icon is drawn inside the name column, before the name.
+	// The status icon is drawn in the cell's fixed-width icon slot
+	// (see torrentCell.showIcon / buildTable UpdateCell), not inline,
+	// so cellText is the bare name with no icon prefix.
 	byID := make(map[string]columnDef, len(allColumns))
 	for _, def := range allColumns {
 		byID[def.ID] = def
 	}
 	tr := model.Torrent{Name: "ubuntu.iso", Status: model.StatusDownloading, SizeWhenDone: 100, LeftUntilDone: 50}
-	if got := byID[colIDName].cellText(tr); got != "↓ ubuntu.iso" {
-		t.Fatalf("name cell = %q, want %q", got, "↓ ubuntu.iso")
+	if got := byID[colIDName].cellText(tr); got != "ubuntu.iso" {
+		t.Fatalf("name cell = %q, want %q", got, "ubuntu.iso")
 	}
 }
 

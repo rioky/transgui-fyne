@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
@@ -46,6 +48,108 @@ func TestTorrentCellTextCentred(t *testing.T) {
 	}
 	if got := cell.text.Position().X; got != 4 {
 		t.Fatalf("text X at 16 = %v, want 4", got)
+	}
+}
+
+// With showIcon the icon gets a fixed 20px slot at x=4 and the
+// text starts at x=28, whatever glyph is shown; without it the
+// text keeps the old x=4 behaviour.
+func TestTorrentCellIconFixedSlot(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	cellObj := newTorrentCell()
+	cell, ok := cellObj.(*torrentCell)
+	if !ok {
+		t.Fatalf("newTorrentCell = %T, want *torrentCell", cellObj)
+	}
+	if cell.icon == nil {
+		t.Fatal("newTorrentCell should create an icon")
+	}
+	cell.showIcon = true
+	cell.icon.Text = "⏸"
+	cell.text.Text = "ubuntu.iso"
+	cell.icon.Refresh()
+	cell.text.Refresh()
+	r := cell.CreateRenderer().(*torrentCellRenderer)
+	r.Refresh()
+	if cell.icon.TextSize != headerTextSize() {
+		t.Fatalf("icon TextSize = %v, want %v", cell.icon.TextSize, headerTextSize())
+	}
+	if cell.icon.TextStyle.Bold {
+		t.Fatal("icon should not be bold")
+	}
+	r.Layout(fyne.NewSize(200, 32))
+	if cell.icon.Position().X != 4 || cell.icon.Size().Width != 20 {
+		t.Fatalf("icon at %v x %v, want x=4 width 20", cell.icon.Position(), cell.icon.Size())
+	}
+	if cell.text.Position().X != 28 || cell.text.Size().Width != 200-28 {
+		t.Fatalf("text at %v x %v, want x=28 width %v", cell.text.Position(), cell.text.Size(), 200-28)
+	}
+	textH := headerTextHeight(cell.text)
+	if got := cell.text.Position().Y; got != (32-textH)/2 {
+		t.Fatalf("text Y at 32 = %v, want %v (centred)", got, (32-textH)/2)
+	}
+	if cell.icon.Position().Y != cell.text.Position().Y {
+		t.Fatalf("icon Y = %v, want centred like text (%v)", cell.icon.Position().Y, cell.text.Position().Y)
+	}
+	// Objects must include the icon before the text.
+	objs := r.Objects()
+	if len(objs) < 3 || objs[len(objs)-2] != fyne.CanvasObject(cell.icon) || objs[len(objs)-1] != fyne.CanvasObject(cell.text) {
+		t.Fatalf("Objects() = %v, want icon immediately before text", objs)
+	}
+	// Switching the same template to a non-name column restores x=4.
+	cell.showIcon = false
+	r.Layout(fyne.NewSize(200, 32))
+	if cell.text.Position().X != 4 || cell.text.Size().Width != 200-4 {
+		t.Fatalf("text without icon at %v x %v, want x=4 width %v", cell.text.Position(), cell.text.Size(), 200-4)
+	}
+	if cell.icon.Size().Width != 0 {
+		t.Fatalf("hidden icon width = %v, want 0", cell.icon.Size().Width)
+	}
+}
+
+func TestBuildTableUpdateCellNameSetsIconSlot(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	c := &controller{
+		app:             app,
+		store:           model.NewStore(),
+		visibleColumns:  slices.Clone(defaultVisibleColumns),
+		selectedRows:    make(map[int]bool),
+		anchorRow:       -1,
+		selectedRow:     -1,
+		rowHeight:       32,
+		detailsStatus:   widget.NewLabel(""),
+		generalLabel:    widget.NewLabel(""),
+		peerTable:       widget.NewTable(func() (int, int) { return 0, 0 }, func() fyne.CanvasObject { return widget.NewLabel("") }, func(widget.TableCellID, fyne.CanvasObject) {}),
+		trackerTable:    widget.NewTable(func() (int, int) { return 0, 0 }, func() fyne.CanvasObject { return widget.NewLabel("") }, func(widget.TableCellID, fyne.CanvasObject) {}),
+	}
+	c.store.ApplySnapshot([]model.Torrent{
+		{ID: 1, Name: "ubuntu.iso", Status: model.StatusDownloading, SizeWhenDone: 100, LeftUntilDone: 50},
+	})
+	table := c.buildTable()
+	cellObj := newTorrentCell()
+	cell, ok := cellObj.(*torrentCell)
+	if !ok {
+		t.Fatalf("newTorrentCell = %T, want *torrentCell", cellObj)
+	}
+	table.UpdateCell(widget.TableCellID{Row: 0, Col: 0}, cellObj)
+	if !cell.showIcon {
+		t.Fatal("name cell should set showIcon")
+	}
+	if cell.icon.Text != "↓" {
+		t.Fatalf("name icon = %q, want %q", cell.icon.Text, "↓")
+	}
+	if cell.text.Text != "ubuntu.iso" {
+		t.Fatalf("name text = %q, want bare %q (no icon prefix)", cell.text.Text, "ubuntu.iso")
+	}
+	// Reusing the template for the next (status) column must clear it.
+	table.UpdateCell(widget.TableCellID{Row: 0, Col: 1}, cellObj)
+	if cell.showIcon {
+		t.Fatal("status cell should clear showIcon")
+	}
+	if cell.icon.Text != "" {
+		t.Fatalf("status icon = %q, want empty", cell.icon.Text)
 	}
 }
 

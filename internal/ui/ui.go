@@ -679,6 +679,11 @@ func (c *controller) buildTable() *widget.Table {
 				cell.text.Text = ""
 				cell.showProgress = false
 				cell.progress = 0
+				cell.showIcon = false
+				if cell.icon != nil {
+					cell.icon.Text = ""
+					cell.icon.Refresh()
+				}
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{}
 				cell.text.Refresh()
@@ -686,7 +691,24 @@ func (c *controller) buildTable() *widget.Table {
 				cell.bg.Refresh()
 				return
 			}
-			cell.text.Text = truncateToWidth(defs[id.Col].cellText(t), c.columnWidthFor(defs[id.Col])-8)
+			if defs[id.Col].ID == colIDName {
+				// Icon goes in the cell's fixed-width slot (x=4,
+				// 20px) and the name starts at x=28, so reserve
+				// 28px of the column width for truncation.
+				cell.showIcon = true
+				if cell.icon != nil {
+					cell.icon.Text = statusIcon(t)
+					cell.icon.Refresh()
+				}
+				cell.text.Text = truncateToWidth(truncate(t.Name, 80), c.columnWidthFor(defs[id.Col])-28)
+			} else {
+				cell.showIcon = false
+				if cell.icon != nil {
+					cell.icon.Text = ""
+					cell.icon.Refresh()
+				}
+				cell.text.Text = truncateToWidth(defs[id.Col].cellText(t), c.columnWidthFor(defs[id.Col])-8)
+			}
 			if defs[id.Col].ID == colIDProgress {
 				cell.showProgress = true
 				cell.progress = t.Progress()

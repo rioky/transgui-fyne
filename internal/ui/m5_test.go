@@ -159,9 +159,10 @@ func TestColumnCellText(t *testing.T) {
 		SizeWhenDone: 1000, LeftUntilDone: 500, TotalSize: 1000,
 		Seeders: 3, Leechers: 2, ETA: 60,
 	}
-	// Name cell is prefixed with the status icon, like the original app.
-	if got := byID[colIDName].cellText(tr); got != "↓ ubuntu.iso" {
-		t.Fatalf("name cell = %q, want %q", got, "↓ ubuntu.iso")
+	// Name cell is the bare name; the status icon is drawn in the
+	// cell's fixed-width icon slot instead of inline.
+	if got := byID[colIDName].cellText(tr); got != "ubuntu.iso" {
+		t.Fatalf("name cell = %q, want %q", got, "ubuntu.iso")
 	}
 	if got := byID[colIDStatus].cellText(tr); got != "downloading" {
 		t.Fatalf("status cell = %q", got)
