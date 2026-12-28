@@ -36,7 +36,7 @@ func TestM24IsLocalHost(t *testing.T) {
 		}
 	}
 	for _, host := range []string{
-		"", "example.com", "192.168.1.3", "10.0.0.2", "localhost.example",
+		"", "example.com", "10.0.0.3", "10.0.0.2", "localhost.example",
 		"128.0.0.1", "::2",
 	} {
 		if isLocalHost(host) {
@@ -60,7 +60,7 @@ func TestM24ResolveLocalPath(t *testing.T) {
 		t.Fatal("127.0.0.2 should be local")
 	}
 	// Remote server without a mapping: no local path.
-	c.profiles[0].Host = "192.168.1.3"
+	c.profiles[0].Host = "10.0.0.3"
 	if got, ok := c.resolveLocalPath("/home/user/Downloads/file.iso"); ok || got != "" {
 		t.Fatalf("remote no mapping = %q,%v, want \"\",false", got, ok)
 	}
