@@ -124,7 +124,7 @@ func TestM21ScrollEntryOverlayWrapsAndScrolls(t *testing.T) {
 	entry := widget.NewEntry()
 	content := container.NewVBox(widget.NewLabel("Host"), entry)
 	scroll := container.NewVScroll(content)
-	installScrollEntryOverlays(content, scroll)
+	installScrollEntryOverlays(content, scroll, true)
 
 	stack, ok := content.Objects[1].(*fyne.Container)
 	if !ok || len(stack.Objects) != 2 || stack.Objects[0] != entry {
@@ -135,7 +135,7 @@ func TestM21ScrollEntryOverlayWrapsAndScrolls(t *testing.T) {
 		t.Fatalf("stack second object = %T, want *scrollEntryOverlay", stack.Objects[1])
 	}
 	// Idempotent: a second install must not wrap the stack again.
-	installScrollEntryOverlays(content, scroll)
+	installScrollEntryOverlays(content, scroll, true)
 	if got := content.Objects[1]; got != stack {
 		t.Fatalf("second install rewrapped the entry: %T", got)
 	}
@@ -171,7 +171,7 @@ func TestM21ScrollEntryDraggedMovesScrollOffset(t *testing.T) {
 	objects = append(objects, entry)
 	content := container.NewVBox(objects...)
 	scroll := container.NewVScroll(content)
-	installScrollEntryOverlays(content, scroll)
+	installScrollEntryOverlays(content, scroll, true)
 	scroll.Resize(fyne.NewSize(200, 80))
 	if scroll.Offset.Y != 0 {
 		t.Fatalf("initial offset Y = %v, want 0", scroll.Offset.Y)
@@ -207,7 +207,7 @@ func TestM21ScrollEntryScrolledMovesScrollOffset(t *testing.T) {
 	objects = append(objects, entry)
 	content := container.NewVBox(objects...)
 	scroll := container.NewVScroll(content)
-	installScrollEntryOverlays(content, scroll)
+	installScrollEntryOverlays(content, scroll, true)
 	scroll.Resize(fyne.NewSize(200, 80))
 	if scroll.Offset.Y != 0 {
 		t.Fatalf("initial offset Y = %v, want 0", scroll.Offset.Y)
@@ -267,8 +267,56 @@ func TestM21ScrollableVScrollWrapsFormEntriesOnAllPlatforms(t *testing.T) {
 	entry2 := widget.NewEntry()
 	form2 := widget.NewForm(widget.NewFormItem("Host", entry2))
 	(&controller{isMobile: false}).scrollableVScroll(form2)
-	if _, ok := form2.Items[0].Widget.(*fyne.Container); !ok {
+	stack2, ok := form2.Items[0].Widget.(*fyne.Container)
+	if !ok {
 		t.Fatalf("desktop form entry = %T, want wrapped Max stack", form2.Items[0].Widget)
+	}
+	// Desktop overlay: Scrollable only, so the Entry keeps
+	// MouseDown/Dragged (selection, double-click, context menu).
+	// A Draggable/Tappable overlay wins those hit tests and the
+	// text could only be focused, never selected by the mouse.
+	dOverlay, ok := stack2.Objects[1].(*desktopScrollEntryOverlay)
+	if !ok {
+		t.Fatalf("desktop overlay = %T, want *desktopScrollEntryOverlay", stack2.Objects[1])
+	}
+	if _, ok := interface{}(dOverlay).(fyne.Scrollable); !ok {
+		t.Fatal("desktop overlay should implement fyne.Scrollable")
+	}
+	if _, ok := interface{}(dOverlay).(fyne.Draggable); ok {
+		t.Fatal("desktop overlay must not be Draggable (steals text selection)")
+	}
+	if _, ok := interface{}(dOverlay).(fyne.Tappable); ok {
+		t.Fatal("desktop overlay must not be Tappable (steals MouseDown)")
+	}
+}
+
+func TestM21DesktopScrollEntryScrolledMovesScrollOffset(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	objects := make([]fyne.CanvasObject, 0, 30)
+	for i := 0; i < 30; i++ {
+		objects = append(objects, widget.NewLabel("a very tall settings line that must scroll"))
+	}
+	entry := widget.NewEntry()
+	objects = append(objects, entry)
+	content := container.NewVBox(objects...)
+	scroll := container.NewVScroll(content)
+	installScrollEntryOverlays(content, scroll, false)
+	scroll.Resize(fyne.NewSize(200, 80))
+	var overlay *desktopScrollEntryOverlay
+	for _, obj := range content.Objects {
+		if stack, ok := obj.(*fyne.Container); ok && len(stack.Objects) == 2 {
+			if ov, ok := stack.Objects[1].(*desktopScrollEntryOverlay); ok && stack.Objects[0] == entry {
+				overlay = ov
+			}
+		}
+	}
+	if overlay == nil {
+		t.Fatal("desktop entry overlay not found in tall content")
+	}
+	overlay.Scrolled(&fyne.ScrollEvent{Scrolled: fyne.NewDelta(0, -30)})
+	if scroll.Offset.Y != 30 {
+		t.Fatalf("after wheel up 30px, offset Y = %v, want 30", scroll.Offset.Y)
 	}
 }
 

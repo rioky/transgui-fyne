@@ -682,7 +682,7 @@ func (c *controller) showPathMappingsDialog() {
 		rows = append(rows, r)
 		rowsBox.Add(r.box)
 		if mappingsScroll != nil {
-			installScrollEntryOverlays(r.box, mappingsScroll)
+			installScrollEntryOverlays(r.box, mappingsScroll, c.isMobile)
 			mappingsScroll.Refresh()
 		}
 	}

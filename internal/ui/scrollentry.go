@@ -16,9 +16,10 @@ import (
 // stacked last, wins both hit tests: a drag forwards its delta to the
 // Scroll, while a stationary tap focuses the Entry on TouchUp.
 //
-// On desktop the overlay is Tappable and Scrollable instead: a click
-// focuses the Entry and a wheel scroll over the field forwards to the
-// enclosing Scroll, so the dialog scrolls instead of the Entry text.
+// Mobile only: on desktop this overlay would also win MouseDown and
+// Dragged, so the Entry never saw them and its text could not be
+// placed or selected by the mouse (only focused via Tapped). Desktop
+// uses desktopScrollEntryOverlay instead, which is Scrollable-only.
 type scrollEntryOverlay struct {
 	widget.BaseWidget
 
@@ -54,17 +55,7 @@ func (o *scrollEntryOverlay) Tapped(*fyne.PointEvent) {
 }
 
 func (o *scrollEntryOverlay) Scrolled(e *fyne.ScrollEvent) {
-	if o.scroll == nil || e == nil {
-		return
-	}
-	if s, ok := interface{}(o.scroll).(fyne.Scrollable); ok {
-		s.Scrolled(e)
-		return
-	}
-	if d, ok := interface{}(o.scroll).(fyne.Draggable); ok {
-		// Vertical wheel only: ignore horizontal drift, like Dragged.
-		d.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, e.Scrolled.DY)})
-	}
+	forwardScroll(o.scroll, e)
 }
 
 func (o *scrollEntryOverlay) Dragged(e *fyne.DragEvent) {
@@ -94,6 +85,47 @@ func (o *scrollEntryOverlay) CreateRenderer() fyne.WidgetRenderer {
 	return &scrollEntryOverlayRenderer{}
 }
 
+// desktopScrollEntryOverlay is a transparent Scrollable-only layer
+// stacked on top of a *widget.Entry inside a vertical Scroll. It is
+// deliberately NOT Draggable/Tappable/Mouseable: the desktop driver
+// picks the deepest such object under the press, so any of those
+// interfaces here would swallow MouseDown/Dragged/MouseUp (text
+// selection, double-click word select, right-click menu) and leave
+// only Tapped -> focus. With Scrollable alone, the Entry gets every
+// mouse event and the wheel over a field still forwards to the
+// enclosing Scroll instead of being lost.
+type desktopScrollEntryOverlay struct {
+	widget.BaseWidget
+
+	scroll *container.Scroll
+}
+
+var _ fyne.Scrollable = (*desktopScrollEntryOverlay)(nil)
+
+func (o *desktopScrollEntryOverlay) Scrolled(e *fyne.ScrollEvent) {
+	forwardScroll(o.scroll, e)
+}
+
+func (o *desktopScrollEntryOverlay) CreateRenderer() fyne.WidgetRenderer {
+	return &scrollEntryOverlayRenderer{}
+}
+
+// forwardScroll passes a wheel event on over a field to the enclosing
+// Scroll, so a dialog scrolls instead of the Entry absorbing it.
+func forwardScroll(scroll *container.Scroll, e *fyne.ScrollEvent) {
+	if scroll == nil || e == nil {
+		return
+	}
+	if s, ok := interface{}(scroll).(fyne.Scrollable); ok {
+		s.Scrolled(e)
+		return
+	}
+	if d, ok := interface{}(scroll).(fyne.Draggable); ok {
+		// Vertical wheel only: ignore horizontal drift, like Dragged.
+		d.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, e.Scrolled.DY)})
+	}
+}
+
 type scrollEntryOverlayRenderer struct{}
 
 func (r *scrollEntryOverlayRenderer) Layout(fyne.Size) {}
@@ -119,10 +151,18 @@ func focusEntry(e *widget.Entry) {
 // scrollableEntry wraps entry in a Max stack with a transparent
 // scroll overlay on top. The stack's MinSize is driven by the Entry
 // (the overlay reports 0x0), and the overlay is last so it wins the
-// driver's deepest-object hit tests.
-func scrollableEntry(entry *widget.Entry, scroll *container.Scroll) fyne.CanvasObject {
-	overlay := &scrollEntryOverlay{entry: entry, scroll: scroll}
-	overlay.ExtendBaseWidget(overlay)
+// driver's deepest-object hit tests (mobile drag/tap, desktop wheel).
+func scrollableEntry(entry *widget.Entry, scroll *container.Scroll, isMobile bool) fyne.CanvasObject {
+	var overlay fyne.CanvasObject
+	if isMobile {
+		o := &scrollEntryOverlay{entry: entry, scroll: scroll}
+		o.ExtendBaseWidget(o)
+		overlay = o
+	} else {
+		o := &desktopScrollEntryOverlay{scroll: scroll}
+		o.ExtendBaseWidget(o)
+		overlay = o
+	}
 	return container.NewMax(entry, overlay)
 }
 
@@ -130,7 +170,7 @@ func scrollableEntry(entry *widget.Entry, scroll *container.Scroll) fyne.CanvasO
 // content tree with a scrollableEntry stack bound to scroll. It
 // recurses into containers and widget.Form items; other widgets are
 // left alone. Call it after creating the Scroll, then Refresh it.
-func installScrollEntryOverlays(content fyne.CanvasObject, scroll *container.Scroll) {
+func installScrollEntryOverlays(content fyne.CanvasObject, scroll *container.Scroll, isMobile bool) {
 	if content == nil || scroll == nil {
 		return
 	}
@@ -139,21 +179,22 @@ func installScrollEntryOverlays(content fyne.CanvasObject, scroll *container.Scr
 		// A stack already wrapped by scrollableEntry (entry + overlay)
 		// must not be re-wrapped, so install is idempotent.
 		if len(obj.Objects) == 2 {
-			if _, isOverlay := obj.Objects[1].(*scrollEntryOverlay); isOverlay {
+			switch obj.Objects[1].(type) {
+			case *scrollEntryOverlay, *desktopScrollEntryOverlay:
 				return
 			}
 		}
 		for i, child := range obj.Objects {
 			if entry, ok := child.(*widget.Entry); ok {
-				obj.Objects[i] = scrollableEntry(entry, scroll)
+				obj.Objects[i] = scrollableEntry(entry, scroll, isMobile)
 				continue
 			}
-			installScrollEntryOverlays(child, scroll)
+			installScrollEntryOverlays(child, scroll, isMobile)
 		}
 	case *widget.Form:
 		for _, item := range obj.Items {
 			if entry, ok := item.Widget.(*widget.Entry); ok {
-				item.Widget = scrollableEntry(entry, scroll)
+				item.Widget = scrollableEntry(entry, scroll, isMobile)
 			}
 		}
 	}
@@ -165,7 +206,7 @@ func installScrollEntryOverlays(content fyne.CanvasObject, scroll *container.Scr
 // over a field scrolls the dialog instead of the Entry text.
 func (c *controller) scrollableVScroll(content fyne.CanvasObject) *container.Scroll {
 	scroll := container.NewVScroll(content)
-	installScrollEntryOverlays(content, scroll)
+	installScrollEntryOverlays(content, scroll, c != nil && c.isMobile)
 	scroll.Refresh()
 	return scroll
 }

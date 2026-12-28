@@ -53,9 +53,16 @@ const (
 
 // isMobileDevice reports whether the app is running on a phone/tablet.
 // Uses fyne.CurrentDevice().IsMobile() (present in Fyne v2.8). Guarded
-// against a missing current app (e.g. in tests) via recover.
+// against a missing current app (e.g. before app.NewWithID in Run, or
+// in tests): CurrentDevice() dereferences CurrentApp(), so calling it
+// first printed "Attempt to access current Fyne app when none is
+// started" and recovered from a nil Driver. No app yet means desktop
+// defaults.
 func isMobileDevice() (mobile bool) {
 	defer func() { _ = recover() }()
+	if fyne.CurrentApp() == nil {
+		return false
+	}
 	if fyne.CurrentDevice() == nil {
 		return false
 	}
@@ -89,6 +96,14 @@ func init() {
 }
 
 func Run() {
+	// Create the app first: isMobileDevice() reads
+	// fyne.CurrentDevice(), which needs the current app, and the
+	// single-instance probe below is desktop-only. Creating the
+	// app also makes CurrentApp().Icon() available when the window
+	// is created (GLFW takes the window icon from the app).
+	a := app.NewWithID("transgui-fyne")
+	icon := fyne.NewStaticResource("transgui-fyne", appIcon)
+	a.SetIcon(icon)
 	// Desktop only: if an instance is already running, raise it and
 	// exit instead of starting a second one (duplicate tray icon).
 	// Mobile has no second-launch concept, so it skips this entirely.
@@ -102,9 +117,11 @@ func Run() {
 		// Race: the first instance was just starting when we probed,
 		// or it exited meanwhile — fall through and start normally.
 	}
-	a := app.NewWithID("transgui-fyne")
-	a.SetIcon(fyne.NewStaticResource("transgui-fyne", appIcon))
 	w := a.NewWindow("Transmission Remote GUI (Fyne)")
+	// Explicit window icon (X11/Windows; on Wayland GLFW ignores it
+	// and the compositor takes the icon from the .desktop entry
+	// matching the app id above).
+	w.SetIcon(icon)
 	if singleLn != nil {
 		defer singleLn.Close()
 		go runSingleInstanceServer(singleLn, func() {

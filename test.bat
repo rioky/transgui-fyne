@@ -29,9 +29,11 @@ call :run_pkg %~1
 exit /b !errorlevel!
 
 :run_pkg
-echo ==^> go test -c -o bin\%~1.test.exe ./internal/%~1
-go test -c -o bin\%~1.test.exe ./internal/%~1
+rem Absolute output path (%~dp0), so a different cwd still lands on the
+rem same bin\<pkg>.test.exe that PortMaster already remembers.
+echo ==^> go test -c -o "%~dp0bin\%~1.test.exe" ./internal/%~1
+go test -c -o "%~dp0bin\%~1.test.exe" ./internal/%~1
 if errorlevel 1 exit /b 1
-echo ==^> bin\%~1.test.exe
-bin\%~1.test.exe
+echo ==^> "%~dp0bin\%~1.test.exe"
+"%~dp0bin\%~1.test.exe"
 exit /b !errorlevel!
