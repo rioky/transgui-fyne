@@ -49,6 +49,9 @@ thousands of torrents, server profiles and path mappings.
 # CGO is required (Fyne/GLFW). Build from the module root.
 export CGO_ENABLED=1
 export GOTOOLCHAIN=auto
+# Fedora's rpm macros set GOSUMDB=off, which makes the toolchain
+# switch fail to verify the downloaded go1.25.5 toolchain.
+export GOSUMDB=sum.golang.org
 go build -trimpath -ldflags "-s -w" -o transgui-fyne .
 
 %install
