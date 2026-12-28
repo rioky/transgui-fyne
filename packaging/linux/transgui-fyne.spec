@@ -3,7 +3,7 @@
 # Requires Go >= 1.25.5 and the Fyne/GLFW C dependencies below.
 # Bump Version (and Release) on each release; see packaging/linux/README.md.
 Name:           transgui-fyne
-Version:        0.2.0
+Version:        0.2.1
 Release:        1%{?dist}
 Summary:        Go + Fyne rewrite of Transmission Remote GUI
 
@@ -58,5 +58,10 @@ install -Dm644 icon.png \
 %doc README.md
 
 %changelog
+* Mon Dec 28 2026 Reki <reki@nekolayer.net> - 0.2.1-1
+- Fix desktop entry text selection by the mouse in scrollable
+  dialogs, and the startup "current Fyne app when none is started"
+  log line.
+
 * Sun Dec 27 2026 Reki <reki@nekolayer.net> - 0.2.0-1
 - Initial RPM packaging.

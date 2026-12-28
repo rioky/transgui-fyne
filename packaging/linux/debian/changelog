@@ -1,3 +1,11 @@
+transgui-fyne (0.2.1-1) unstable; urgency=medium
+
+  * Fix desktop entry text selection by the mouse in scrollable
+    dialogs, and the startup "current Fyne app when none is started"
+    log line.
+
+ -- Reki <reki@nekolayer.net>  Mon, 28 Dec 2026 00:00:00 +0300
+
 transgui-fyne (0.2.0-1) unstable; urgency=medium
 
   * Initial Debian packaging.
