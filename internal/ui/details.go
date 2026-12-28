@@ -272,8 +272,30 @@ func (c *controller) refreshPeersTrackers() {
 	gen := c.detailGen.Load()
 	go func() {
 		client := c.currentClient()
-		peers, errPeers := client.GetPeers(id)
-		trackers, errTrackers := client.GetTrackers(id)
+		// Fetch peers and trackers concurrently: a loaded torrent
+		// has both lists long, and the visible tab's Refresh
+		// waited for the slower of the two sequentially.
+		type peerResult struct {
+			peers []model.Peer
+			err   error
+		}
+		type trackerResult struct {
+			trackers []model.Tracker
+			err      error
+		}
+		peerCh := make(chan peerResult, 1)
+		trackerCh := make(chan trackerResult, 1)
+		go func() {
+			peers, err := client.GetPeers(id)
+			peerCh <- peerResult{peers: peers, err: err}
+		}()
+		go func() {
+			trackers, err := client.GetTrackers(id)
+			trackerCh <- trackerResult{trackers: trackers, err: err}
+		}()
+		peerRes, trackerRes := <-peerCh, <-trackerCh
+		peers, errPeers := peerRes.peers, peerRes.err
+		trackers, errTrackers := trackerRes.trackers, trackerRes.err
 		fyne.Do(func() {
 			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
 				return

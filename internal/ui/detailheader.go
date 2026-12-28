@@ -125,11 +125,18 @@ func newDetailCell(rowHeight func() int) *detailCell {
 }
 
 func (c *detailCell) setText(text string) {
+	// Most peer/tracker fields (address, port, client, flags) do
+	// not change between polls; skip the renderer refresh when
+	// the text and mode are unchanged (layoutPlain still guards
+	// its own text Refresh on change).
+	changed := text != c.text || c.showProgress
 	c.text = text
 	c.showProgress = false
 	c.progress = 0
 	c.progressFull = ""
-	c.Refresh()
+	if changed {
+		c.Refresh()
+	}
 	// Fyne lays cells out before updating them and only re-lays
 	// them out on resize, so reposition immediately.
 	if c.Size().Width > 0 {
@@ -140,10 +147,13 @@ func (c *detailCell) setText(text string) {
 // setProgress shows the peer progress as a bar, like the main
 // grid: centred percent split at the fill edge.
 func (c *detailCell) setProgress(progress float64) {
+	changed := !c.showProgress || c.progress != progress
 	c.showProgress = true
 	c.progress = progress
 	c.progressFull = fmt.Sprintf("%.1f%%", clamp01(progress)*100)
-	c.Refresh()
+	if changed {
+		c.Refresh()
+	}
 	if c.Size().Width > 0 {
 		c.layoutProgress(c.Size())
 	}

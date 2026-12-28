@@ -244,6 +244,16 @@ func computeProgressSplit(barWidth float32, progress float64, source string) pro
 	}
 }
 
+// colorEq reports whether two colors have the same RGBA values.
+func colorEq(a, b color.Color) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	ar, ag, ab, aa := a.RGBA()
+	br, bg, bb, ba := b.RGBA()
+	return ar == br && ag == bg && ab == bb && aa == ba
+}
+
 // hideProgressText2 clears the split-progress second text. Resize
 // alone does not hide a Leading canvas.Text (it draws at its
 // MinSize), so clear the string and hide it, or the previous
@@ -275,30 +285,42 @@ func positionProgressText(text, text2 *canvas.Text, cellWidth, textH, y float32,
 	}
 	sp := computeProgressSplit(barWidth, progress, source)
 	if !sp.split {
-		text.Text = source
+		wantAlign := fyne.TextAlignLeading
 		if sp.centered {
-			text.Alignment = fyne.TextAlignCenter
+			wantAlign = fyne.TextAlignCenter
+		}
+		// Resize/Move early-return when unchanged, so only a
+		// Text/Color/Alignment change needs a texture regen:
+		// most polls leave the percent unchanged.
+		changed := text.Text != source || !colorEq(text.Color, sp.singleColor) || text.Alignment != wantAlign
+		text.Text = source
+		text.Alignment = wantAlign
+		text.Color = sp.singleColor
+		if sp.centered {
 			text.Resize(fyne.NewSize(barWidth, textH))
 			text.Move(fyne.NewPos(inset, y))
 		} else {
-			text.Alignment = fyne.TextAlignLeading
 			text.Resize(fyne.NewSize(sp.leftW, textH))
 			text.Move(fyne.NewPos(sp.startX, y))
 		}
-		text.Color = sp.singleColor
 		hideProgressText2(text2)
-		// Resize/Move early-return when unchanged, so a Text/Color
-		// change alone would not regenerate the texture.
-		text.Refresh()
+		if changed {
+			text.Refresh()
+		}
 		return
 	}
+	changed := text.Text != sp.leftText || !colorEq(text.Color, sp.leftColor) || text.Alignment != fyne.TextAlignLeading
 	text.Text = sp.leftText
 	text.Alignment = fyne.TextAlignLeading
 	text.Color = sp.leftColor
 	text.Resize(fyne.NewSize(sp.leftW, textH))
 	text.Move(fyne.NewPos(sp.startX, y))
-	text.Refresh()
+	if changed {
+		text.Refresh()
+	}
 	if text2 != nil {
+		changed2 := text2.Text != sp.rightText || !colorEq(text2.Color, sp.rightColor) ||
+			text2.Alignment != fyne.TextAlignLeading || !text2.Visible()
 		text2.Show()
 		text2.Text = sp.rightText
 		text2.Alignment = fyne.TextAlignLeading
@@ -307,7 +329,9 @@ func positionProgressText(text, text2 *canvas.Text, cellWidth, textH, y float32,
 		text2.TextStyle = fyne.TextStyle{Bold: true}
 		text2.Resize(fyne.NewSize(sp.rightW, textH))
 		text2.Move(fyne.NewPos(sp.startX+sp.leftW, y))
-		text2.Refresh()
+		if changed2 {
+			text2.Refresh()
+		}
 	}
 }
 

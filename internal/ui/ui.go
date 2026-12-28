@@ -694,6 +694,18 @@ func (c *controller) buildTable() *widget.Table {
 			if !ok || id.Col < 0 || id.Col >= len(defs) {
 				return
 			}
+			// Remember the previous state so Refresh is only
+			// called for objects that actually changed: most
+			// columns (name, status, progress) are static
+			// between polls, and re-marking every text dirty
+			// made the GL painter regenerate hundreds of
+			// textures per poll, starving input.
+			prevText, prevColor, prevStyle := cell.text.Text, cell.text.Color, cell.text.TextStyle
+			prevIcon := ""
+			if cell.icon != nil {
+				prevIcon = cell.icon.Text
+			}
+			prevBG := cell.bg.FillColor
 			t, ok := c.store.TorrentAt(id.Row)
 			if !ok {
 				cell.text.Text = ""
@@ -703,7 +715,6 @@ func (c *controller) buildTable() *widget.Table {
 				cell.showIcon = false
 				if cell.icon != nil {
 					cell.icon.Text = ""
-					cell.icon.Refresh()
 				}
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{}
@@ -711,9 +722,16 @@ func (c *controller) buildTable() *widget.Table {
 				if cell.Size().Width > 0 {
 					cell.layoutProgressBar(cell.Size())
 				}
-				cell.text.Refresh()
+				if cell.text.Text != prevText || !colorEq(cell.text.Color, prevColor) || cell.text.TextStyle != prevStyle {
+					cell.text.Refresh()
+				}
+				if cell.icon != nil && cell.icon.Text != prevIcon {
+					cell.icon.Refresh()
+				}
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
-				cell.bg.Refresh()
+				if !colorEq(cell.bg.FillColor, prevBG) {
+					cell.bg.Refresh()
+				}
 				return
 			}
 			if defs[id.Col].ID == colIDName {
@@ -723,14 +741,12 @@ func (c *controller) buildTable() *widget.Table {
 				cell.showIcon = true
 				if cell.icon != nil {
 					cell.icon.Text = statusIcon(t)
-					cell.icon.Refresh()
 				}
 				cell.text.Text = truncateToWidth(truncate(t.Name, 80), c.columnWidthFor(defs[id.Col])-28)
 			} else {
 				cell.showIcon = false
 				if cell.icon != nil {
 					cell.icon.Text = ""
-					cell.icon.Refresh()
 				}
 				cell.text.Text = truncateToWidth(defs[id.Col].cellText(t), c.columnWidthFor(defs[id.Col])-8)
 			}
@@ -752,13 +768,21 @@ func (c *controller) buildTable() *widget.Table {
 				cell.text.TextStyle = fyne.TextStyle{}
 				hideProgressText2(cell.text2)
 			}
-			cell.text.Refresh()
+			if defs[id.Col].ID != colIDProgress &&
+				(cell.text.Text != prevText || !colorEq(cell.text.Color, prevColor) || cell.text.TextStyle != prevStyle) {
+				cell.text.Refresh()
+			}
+			if cell.icon != nil && cell.icon.Text != prevIcon {
+				cell.icon.Refresh()
+			}
 			if c.selectedRows[id.Row] {
 				cell.bg.FillColor = selectedRowColor()
 			} else {
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 			}
-			cell.bg.Refresh()
+			if !colorEq(cell.bg.FillColor, prevBG) {
+				cell.bg.Refresh()
+			}
 		},
 	)
 	// M9/M10: built-in sticky header row. Header cells are headerCell
