@@ -173,9 +173,7 @@ func (c *detailCell) layoutPlain(size fyne.Size) {
 	if c.progressFill != nil {
 		c.progressFill.Resize(fyne.NewSize(0, 0))
 	}
-	if c.text2 != nil {
-		c.text2.Resize(fyne.NewSize(0, 0))
-	}
+	hideProgressText2(c.text2)
 	if c.textObj == nil {
 		return
 	}

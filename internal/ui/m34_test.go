@@ -46,11 +46,15 @@ func TestPeerProgressBarMatchesGrid(t *testing.T) {
 	if !sameColor(cell.textObj.Color, progressFillTextColor()) || !sameColor(cell.text2.Color, headerTextColor()) {
 		t.Fatalf("split colours = %v/%v, want fill/foreground", cell.textObj.Color, cell.text2.Color)
 	}
-	// At 100% the percent is one fill-coloured centred text.
+	// At 100% the percent is one fill-coloured centred text, and
+	// the second text is really gone (not just resized to 0x0).
 	cell.setProgress(1)
 	if cell.textObj.Text != "100.0%" || cell.text2.Size().Width != 0 || !sameColor(cell.textObj.Color, progressFillTextColor()) {
 		t.Fatalf("100%%: text=%q second width=%v colour=%v, want full fill-coloured text",
 			cell.textObj.Text, cell.text2.Size().Width, cell.textObj.Color)
+	}
+	if cell.text2.Visible() || cell.text2.Text != "" {
+		t.Fatalf("100%%: second visible=%v text=%q, want hidden/empty", cell.text2.Visible(), cell.text2.Text)
 	}
 	if got := cell.textObj.Position().X + cell.textObj.Size().Width/2; got < 49.99 || got > 50.01 {
 		t.Fatalf("100%% centre = %v, want 50", got)

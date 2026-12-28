@@ -704,9 +704,7 @@ func (c *controller) buildTable() *widget.Table {
 				}
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{}
-				if cell.text2 != nil {
-					cell.text2.Resize(fyne.NewSize(0, 0))
-				}
+				hideProgressText2(cell.text2)
 				cell.text.Refresh()
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 				cell.bg.Refresh()
@@ -746,9 +744,7 @@ func (c *controller) buildTable() *widget.Table {
 				cell.progressFull = ""
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{}
-				if cell.text2 != nil {
-					cell.text2.Resize(fyne.NewSize(0, 0))
-				}
+				hideProgressText2(cell.text2)
 			}
 			cell.text.Refresh()
 			if c.selectedRows[id.Row] {

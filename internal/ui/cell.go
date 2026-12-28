@@ -150,9 +150,7 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 			if r.cell.icon != nil {
 				r.cell.icon.Resize(fyne.NewSize(0, 0))
 			}
-			if r.cell.text2 != nil {
-				r.cell.text2.Resize(fyne.NewSize(0, 0))
-			}
+			hideProgressText2(r.cell.text2)
 			width := size.Width - pad
 			if width < 0 {
 				width = 0
@@ -232,6 +230,21 @@ func computeProgressSplit(barWidth float32, progress float64, source string) pro
 	}
 }
 
+// hideProgressText2 clears the split-progress second text. Resize
+// alone does not hide a Leading canvas.Text (it draws at its
+// MinSize), so clear the string and hide it, or the previous
+// right part lingers at its old position over the full text.
+func hideProgressText2(text2 *canvas.Text) {
+	if text2 == nil {
+		return
+	}
+	text2.Text = ""
+	text2.Resize(fyne.NewSize(0, 0))
+	text2.Move(fyne.NewPos(0, 0))
+	text2.Hide()
+	text2.Refresh()
+}
+
 // positionProgressText draws the centred percent (split at the
 // fill edge) into text/text2 for a cell of cellWidth. It is
 // called from Layout on resize and from UpdateCell, because
@@ -259,9 +272,10 @@ func positionProgressText(text, text2 *canvas.Text, cellWidth, textH, y float32,
 			text.Move(fyne.NewPos(sp.startX, y))
 		}
 		text.Color = sp.singleColor
-		if text2 != nil {
-			text2.Resize(fyne.NewSize(0, 0))
-		}
+		hideProgressText2(text2)
+		// Resize/Move early-return when unchanged, so a Text/Color
+		// change alone would not regenerate the texture.
+		text.Refresh()
 		return
 	}
 	text.Text = sp.leftText
@@ -269,7 +283,9 @@ func positionProgressText(text, text2 *canvas.Text, cellWidth, textH, y float32,
 	text.Color = sp.leftColor
 	text.Resize(fyne.NewSize(sp.leftW, textH))
 	text.Move(fyne.NewPos(sp.startX, y))
+	text.Refresh()
 	if text2 != nil {
+		text2.Show()
 		text2.Text = sp.rightText
 		text2.Alignment = fyne.TextAlignLeading
 		text2.Color = sp.rightColor

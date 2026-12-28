@@ -158,6 +158,47 @@ func TestM20ProgressSplitAtFillEdge(t *testing.T) {
 	}
 }
 
+// TestM20ProgressSplitSecondTextClearedOnRelayout checks that
+// re-laying out a split percent into a single-sided one (what a
+// column drag does, via SetColumnWidth -> Layout with the old
+// progress) clears the second text instead of leaving its last
+// string at its old position over the full text, and that going
+// back to a split shows it again.
+func TestM20ProgressSplitSecondTextClearedOnRelayout(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	cell, renderer := layoutProgressCell(t, 0.5)
+	if !cell.text2.Visible() || cell.text2.Text == "" {
+		t.Fatalf("50%%: second text visible=%v text=%q, want visible non-empty", cell.text2.Visible(), cell.text2.Text)
+	}
+	// Drag makes the fill cover the whole percent: re-layout only.
+	cell.progress = 1
+	renderer.Layout(fyne.NewSize(90, 32))
+	if cell.text.Text != "50.0%" {
+		t.Fatalf("100%% relayout: text = %q, want full 50.0%%", cell.text.Text)
+	}
+	if cell.text2.Visible() || cell.text2.Text != "" || cell.text2.Size().Width != 0 {
+		t.Fatalf("100%% relayout: second visible=%v text=%q width=%v, want hidden/empty/0",
+			cell.text2.Visible(), cell.text2.Text, cell.text2.Size().Width)
+	}
+	// Dragging back restores the split.
+	cell.progress = 0.5
+	renderer.Layout(fyne.NewSize(90, 32))
+	if !cell.text2.Visible() || cell.text.Text+cell.text2.Text != "50.0%" {
+		t.Fatalf("back to 50%%: second visible=%v parts=%q+%q, want visible split of 50.0%%",
+			cell.text2.Visible(), cell.text.Text, cell.text2.Text)
+	}
+	// A plain cell also clears it.
+	cell.showProgress = false
+	cell.progressFull = ""
+	cell.text.Text = "50.0%"
+	renderer.Layout(fyne.NewSize(90, 32))
+	if cell.text2.Visible() || cell.text2.Text != "" {
+		t.Fatalf("plain relayout: second visible=%v text=%q, want hidden/empty",
+			cell.text2.Visible(), cell.text2.Text)
+	}
+}
+
 // TestM20ProgressCellSurvivesTableRefresh checks the split
 // percent in a real Table: Fyne lays cells out before updating
 // them and only re-lays them out on resize, so without
