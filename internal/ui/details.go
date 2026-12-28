@@ -154,14 +154,12 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 		container.NewTabItem(i18n.T(i18n.KeyTabFiles), filesContent),
 		container.NewTabItem(i18n.T(i18n.KeyTabTrackers), c.trackerTable),
 	)
+	// No Refresh button: the poll loop refreshes peers/trackers
+	// (and the status bar) on its interval; general/files load on
+	// selection change.
 	header := container.NewHBox(
 		widget.NewLabel(i18n.T(i18n.KeyLabelTorrentDetails)),
 		c.detailsStatus,
-		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelRefreshDetails), theme.ViewRefreshIcon(), func() {
-			if c.hasSelection {
-				c.loadDetails(c.selectedID)
-			}
-		}),
 	)
 	// Border, not VBox: tabs are the centre and expand to fill the
 	// remaining pane height (header on top), instead of getting only
@@ -243,8 +241,7 @@ func (c *controller) loadDetails(id int64) {
 }
 
 // refreshPeersTrackers refreshes only Peers and Trackers (light poll
-// refresh); files and general info are only fetched on selection change
-// or manual Refresh.
+// refresh); files and general info are only fetched on selection change.
 func (c *controller) refreshPeersTrackers() {
 	if !c.hasSelection {
 		return

@@ -548,8 +548,8 @@ func (c *controller) build() fyne.CanvasObject {
 	// tasks, with a separator between the groups. Selection actions
 	// are disabled until a torrent is selected. M13: Filters is the
 	// leftmost hamburger button, there is no Refresh button (poll
-	// loop / tray refresh), and Connection/Server/Appearance/About
-	// are replaced by a single Settings button (tabbed dialog).
+	// loop only), and Connection/Server/Appearance/About are
+	// replaced by a single Settings button (tabbed dialog).
 	c.startBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStart), theme.MediaPlayIcon(), c.startSelected)
 	c.stopBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyStop), theme.MediaStopIcon(), c.stopSelected)
 	c.verifyBtn = widget.NewButtonWithIcon(i18n.T(i18n.KeyVerify), theme.ViewRefreshIcon(), c.verifySelected)

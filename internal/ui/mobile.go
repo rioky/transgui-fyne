@@ -350,13 +350,10 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 
 	nameLabel := widget.NewLabel(truncate(name, 60))
 	nameLabel.Truncation = fyne.TextTruncateEllipsis
-	// Header: Back on the left, Refresh details (icon-only) on the
-	// right, torrent name in the centre — one row, no wasted height.
-	// Previously Refresh details was a fifth button in the actions
-	// grid, and the name's truncation ellipsis looked like a dead
-	// three-dot button.
-	header := container.NewBorder(nil, nil,
-		widget.NewButtonWithIcon("", theme.ViewRefreshIcon(), loadDetails),
+	// Header: Back on the left, torrent name in the centre — one
+	// row, no wasted height. (No Refresh button: the poll loop
+	// refreshes the details on its interval.)
+	header := container.NewBorder(nil, nil, nil,
 		widget.NewButtonWithIcon(i18n.T(i18n.KeyLabelBack), theme.NavigateBackIcon(), func() {
 			c.mobileDetailGen.Add(1) // discard in-flight detail fetches
 			if c.mobileRoot != nil {

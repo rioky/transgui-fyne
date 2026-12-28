@@ -567,10 +567,12 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 		}
 		return container.NewHBox(testPortBtn, portTestResult)
 	}
+	// No Refresh button: refresh() runs when the tab opens and
+	// after each setter, and the status bar updates free space
+	// from the poll loop.
 	content := container.NewVBox(
 		infoLabel,
 		freeLabel,
-		widget.NewButton(i18n.T(i18n.KeyRefreshNow), refresh),
 		widget.NewLabel(i18n.T(i18n.KeyLabelDownloadDir)+":"),
 		downloadDirEntry,
 		setBtn,

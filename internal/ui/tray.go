@@ -62,11 +62,10 @@ func (c *controller) setupTray() bool {
 	// IsQuit=true suppresses the glfw driver's auto-appended English
 	// "Quit", so the tray menu has exactly one Quit entry.
 	quitItem.IsQuit = true
+	// No Refresh entry: polling updates the state (and free space)
+	// on its interval, so there is nothing to refresh manually.
 	menu := fyne.NewMenu("transgui-fyne",
 		fyne.NewMenuItem(i18n.T(i18n.KeyShowWindow), show),
-		fyne.NewMenuItem(i18n.T(i18n.KeyRefreshNow), func() {
-			fyne.Do(func() { c.requestRefresh() })
-		}),
 		fyne.NewMenuItemSeparator(),
 		quitItem,
 	)
