@@ -68,11 +68,20 @@ func TestM18HeaderGripIsDraggableOnly(t *testing.T) {
 	if _, ok := interface{}(h.grip).(fyne.Draggable); !ok {
 		t.Fatal("grip should be Draggable")
 	}
-	if _, ok := interface{}(h.grip).(desktop.Mouseable); ok {
-		t.Fatal("grip should not be Mouseable: live MouseMoved resizing moved the grip out from under the press point")
+	// The grip is Mouseable: a press starts a drag tracked by
+	// MouseMoved on the header cell (the Table's dividerLayer clip
+	// wins the Draggable hit test, so Dragged alone never fires).
+	if _, ok := interface{}(h.grip).(desktop.Mouseable); !ok {
+		t.Fatal("grip should be Mouseable")
 	}
 	if _, ok := interface{}(h.grip).(desktop.Hoverable); ok {
-		t.Fatal("grip should not be Hoverable")
+		t.Fatal("grip should not be Hoverable: hover lives on the header cell")
+	}
+	if _, ok := interface{}(h).(desktop.Hoverable); !ok {
+		t.Fatal("header cell should be Hoverable")
+	}
+	if _, ok := interface{}(h).(desktop.Mouseable); !ok {
+		t.Fatal("header cell should be Mouseable")
 	}
 }
 

@@ -80,7 +80,12 @@ type headerCell struct {
 	suppressNextTap bool
 }
 
-var _ fyne.Widget = (*headerCell)(nil)
+var (
+	_ fyne.Widget       = (*headerCell)(nil)
+	_ desktop.Hoverable = (*headerCell)(nil)
+	_ desktop.Mouseable = (*headerCell)(nil)
+	_ desktop.Cursorable = (*headerCell)(nil)
+)
 
 func newHeaderCell(ctrl *controller) *headerCell {
 	h := &headerCell{ctrl: ctrl}
@@ -108,6 +113,47 @@ func (h *headerCell) setHeader(colID string, colIndex int, text string, sortable
 	h.grip.colID = colID
 	h.grip.colIndex = colIndex
 	h.grip.Refresh()
+}
+
+// MouseIn is a no-op: the header cell only needs hover delivery so
+// MouseMoved can track a grip drag.
+func (h *headerCell) MouseIn(*desktop.MouseEvent) {}
+
+// MouseOut is a no-op: a grip drag ends on release (MouseUp /
+// MouseMoved with no button), not when the pointer leaves the cell,
+// so shrinking past the pointer keeps resizing.
+func (h *headerCell) MouseOut() {}
+
+// MouseMoved tracks a grip drag started on the grip. The drag state
+// lives on the controller, so this also fires correctly when the
+// pointer has moved onto a neighbouring header cell. A move with no
+// button held ends the drag (release happened off this cell).
+func (h *headerCell) MouseMoved(ev *desktop.MouseEvent) {
+	if h.ctrl == nil || h.ctrl.headerDragCol == "" {
+		return
+	}
+	if ev.Button == 0 {
+		h.ctrl.endHeaderDrag(h)
+		return
+	}
+	h.ctrl.moveHeaderDrag(ev.AbsolutePosition.X)
+}
+
+// MouseUp ends a grip drag released over this cell.
+func (h *headerCell) MouseUp(*desktop.MouseEvent) {
+	if h.ctrl != nil {
+		h.ctrl.endHeaderDrag(h)
+	}
+}
+
+// MouseDown is a no-op: grip presses start the drag on the grip
+// itself; button presses sort via the tap that follows.
+func (h *headerCell) MouseDown(*desktop.MouseEvent) {}
+
+// Cursor reports the default arrow; the grip child reports HResize
+// and is visited after this cell, so it wins over the grip zone.
+func (h *headerCell) Cursor() desktop.Cursor {
+	return desktop.DefaultCursor
 }
 
 func (h *headerCell) CreateRenderer() fyne.WidgetRenderer {
@@ -182,7 +228,20 @@ var (
 	_ fyne.Tappable          = (*headerSortButton)(nil)
 	_ fyne.SecondaryTappable = (*headerSortButton)(nil)
 	_ desktop.Cursorable     = (*headerSortButton)(nil)
+	_ desktop.Mouseable      = (*headerSortButton)(nil)
 )
+
+// MouseDown is a no-op: the tap that follows sorts. It is declared so
+// the button (not the header cell) receives MouseUp and can end a
+// grip drag released over the button area.
+func (b *headerSortButton) MouseDown(*desktop.MouseEvent) {}
+
+// MouseUp ends any grip drag released over the button area.
+func (b *headerSortButton) MouseUp(*desktop.MouseEvent) {
+	if b.parent != nil && b.parent.ctrl != nil {
+		b.parent.ctrl.endHeaderDrag(b.parent)
+	}
+}
 
 func (b *headerSortButton) set(colID string, colIndex int, text string, sortable bool) {
 	b.colID = colID
@@ -343,7 +402,27 @@ type headerGrip struct {
 var (
 	_ fyne.Draggable     = (*headerGrip)(nil)
 	_ desktop.Cursorable = (*headerGrip)(nil)
+	_ desktop.Mouseable  = (*headerGrip)(nil)
 )
+
+// MouseDown starts a grip drag. The drag is tracked via
+// MouseMoved/MouseUp on the header cell (see headerCell), not via
+// Dragged: the Table's full-size dividerLayer clip is also Draggable
+// and is visited after the header, so it always wins the driver's
+// Draggable hit test and the grip's Dragged never fires.
+func (g *headerGrip) MouseDown(ev *desktop.MouseEvent) {
+	if g.ctrl == nil || ev.Button != desktop.MouseButtonPrimary {
+		return
+	}
+	g.ctrl.startHeaderDrag(g.colID, ev.AbsolutePosition.X)
+}
+
+// MouseUp ends a grip drag released over the grip.
+func (g *headerGrip) MouseUp(*desktop.MouseEvent) {
+	if g.ctrl != nil {
+		g.ctrl.endHeaderDrag(g.parent)
+	}
+}
 
 func (g *headerGrip) Dragged(e *fyne.DragEvent) {
 	if g.ctrl == nil {
@@ -435,6 +514,54 @@ func (c *controller) columnWidthForID(id string) int {
 		}
 	}
 	return 100
+}
+
+// startHeaderDrag begins a mouse-driven grip drag for colID at
+// absolute x, remembering the column's current width.
+func (c *controller) startHeaderDrag(colID string, absX float32) {
+	if c.headerDragCol != "" {
+		return
+	}
+	c.headerDragCol = colID
+	c.headerDragStartX = absX
+	c.headerDragLastX = absX
+	c.headerDragStartWidth = c.columnWidthForID(colID)
+}
+
+// moveHeaderDrag resizes the dragged column by the pointer's
+// absolute-x delta from the drag start, applying it live.
+func (c *controller) moveHeaderDrag(absX float32) {
+	if c.headerDragCol == "" {
+		return
+	}
+	c.headerDragLastX = absX
+	idx := -1
+	for i, id := range c.visibleColumns {
+		if id == c.headerDragCol {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	c.onColumnDragged(c.headerDragCol, idx, clampColumnWidth(c.headerDragStartWidth+int(absX-c.headerDragStartX)))
+}
+
+// endHeaderDrag finishes the active grip drag, persisting the final
+// width (already applied live by moveHeaderDrag). The tap that
+// follows a real drag is suppressed on h so it does not also sort.
+func (c *controller) endHeaderDrag(h *headerCell) {
+	if c.headerDragCol == "" {
+		return
+	}
+	colID := c.headerDragCol
+	delta := c.headerDragLastX - c.headerDragStartX
+	c.headerDragCol = ""
+	c.onColumnDragEnd(colID, clampColumnWidth(c.headerDragStartWidth+int(delta)))
+	if h != nil && (delta > 4 || delta < -4) {
+		h.suppressNextTap = true
+	}
 }
 
 // onHeaderClick toggles sort for a sortable column: first click asc,

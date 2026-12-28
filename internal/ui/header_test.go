@@ -78,13 +78,21 @@ func TestHeaderGripDraggableOnly(t *testing.T) {
 	c := &controller{app: app, columnWidths: map[string]int{}}
 	h := newHeaderCell(c)
 	h.setHeader(colIDSize, 1, "Size", true)
-	// The grip is Draggable only: no Mouseable press state, so a
-	// live resize cannot move the grip out from under the press
-	// point (the widening stall). Sequential Dragged deltas
-	// accumulate from the start width, in either direction.
-	if _, ok := interface{}(h.grip).(desktop.Mouseable); ok {
-		t.Fatal("grip should not be Mouseable (Draggable only)")
+	// The grip is Mouseable (press starts the mouse-driven drag
+	// tracked on the header cell) and Draggable (fallback). It is
+	// not Hoverable: the header cell takes hover so MouseMoved
+	// keeps tracking the drag after the grip moves.
+	if _, ok := interface{}(h.grip).(desktop.Mouseable); !ok {
+		t.Fatal("grip should be Mouseable")
 	}
+	if _, ok := interface{}(h.grip).(desktop.Hoverable); ok {
+		t.Fatal("grip should not be Hoverable")
+	}
+	if _, ok := interface{}(h).(desktop.Hoverable); !ok {
+		t.Fatal("header cell should be Hoverable")
+	}
+	// Sequential Dragged deltas accumulate from the start width, in
+	// either direction.
 	h.grip.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(50, 0)})
 	if got := c.columnWidths[colIDSize]; got != 160 {
 		t.Fatalf("Dragged +50: got %d, want 160", got)

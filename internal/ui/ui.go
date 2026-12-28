@@ -193,6 +193,14 @@ type controller struct {
 	// M5: column visibility, filter/location selects, appearance.
 	visibleColumns       []string
 	columnWidths         map[string]int // M7: column ID -> width in px (ui.columnWidths)
+	// Header grip drag, driven by MouseDown/MouseMoved/MouseUp on the
+	// header cell (the Table's full-size dividerLayer clip always wins
+	// the Draggable hit test, so a Draggable grip never fires). Empty
+	// headerDragCol = no drag in progress.
+	headerDragCol        string
+	headerDragStartX     float32
+	headerDragLastX      float32
+	headerDragStartWidth int
 	themeVariant         string
 	language             string // M6: ui.language ("en"/"ru"), set in loadSettings
 	filterSelect         *widget.Select
