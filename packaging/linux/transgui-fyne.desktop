@@ -5,6 +5,9 @@ GenericName=Transmission Remote Client
 Comment=Go + Fyne rewrite of Transmission Remote GUI
 Exec=transgui-fyne %u
 Icon=transgui-fyne
+# X11: GLFW sets WM_CLASS to the window title; Wayland uses the
+# app id (transgui-fyne, matching this file's name) instead.
+StartupWMClass=Transmission Remote GUI (Fyne)
 Terminal=false
 Categories=Utility;Network;
 MimeType=application/x-bittorrent;

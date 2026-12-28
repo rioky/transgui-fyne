@@ -3,7 +3,7 @@ Section: utils
 Priority: optional
 Maintainer: Reki <reki@nekolayer.net>
 Build-Depends: debhelper-compat (= 13),
-               golang (>= 1.25.5),
+               golang (>= 1.24),
                gcc,
                pkg-config,
                libgl1-mesa-dev,

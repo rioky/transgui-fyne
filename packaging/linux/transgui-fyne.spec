@@ -13,7 +13,9 @@ Source0:        https://github.com/rioky/transgui-fyne/archive/refs/tags/v%{vers
 
 BuildRequires:  gcc
 BuildRequires:  pkgconfig
-BuildRequires:  go >= 1.25.5
+# Go >= 1.24 suffices: go.mod says `go 1.25.5`, so the toolchain
+# switch downloads 1.25.5 from proxy.golang.org at build time.
+BuildRequires:  go >= 1.24
 BuildRequires:  mesa-libGL-devel
 BuildRequires:  libX11-devel
 BuildRequires:  libXcursor-devel
@@ -42,6 +44,7 @@ thousands of torrents, server profiles and path mappings.
 %build
 # CGO is required (Fyne/GLFW). Build from the module root.
 export CGO_ENABLED=1
+export GOTOOLCHAIN=auto
 go build -trimpath -ldflags "-s -w" -o transgui-fyne .
 
 %install

@@ -1,6 +1,9 @@
 #!/usr/bin/make -f
 # Build transgui-fyne from the module root (not the dh_golang layout).
 export CGO_ENABLED=1
+# go.mod requires go 1.25.5; with an older distro Go the toolchain
+# switch downloads it from proxy.golang.org.
+export GOTOOLCHAIN=auto
 export GOFLAGS := -trimpath -mod=readonly
 
 %:
