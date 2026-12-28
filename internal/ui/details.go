@@ -104,10 +104,12 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	// Peers tab.
 	c.peerTable = widget.NewTable(
 		func() (int, int) { return len(c.detailPeers), len(peerHeaders()) },
-		func() fyne.CanvasObject { return newTruncatedLabel() },
+		func() fyne.CanvasObject {
+			return newDetailCell(func() int { return int(c.effectiveRowHeight()) })
+		},
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok && id.Row >= 0 && id.Row < len(c.detailPeers) {
-				label.SetText(peerCellText(c.detailPeers[id.Row], id.Col))
+			if cell, ok := obj.(*detailCell); ok && id.Row >= 0 && id.Row < len(c.detailPeers) {
+				cell.setText(peerCellText(c.detailPeers[id.Row], id.Col))
 			}
 		},
 	)
@@ -121,7 +123,7 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	// their columns); the only separate control is Open file.
 	c.fileTable = buildFileTable(nil, func(path string) {
 		c.selectedFilePath = path
-	}, c.setFileWanted, c.setFilePriority, c.rowHeight)
+	}, c.setFileWanted, c.setFilePriority, func() int { return c.rowHeight })
 	c.fileTreeHolder = container.NewMax(c.fileTable)
 	filesContent := container.NewBorder(
 		container.NewHBox(
@@ -133,10 +135,12 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	// Trackers tab.
 	c.trackerTable = widget.NewTable(
 		func() (int, int) { return len(c.detailTrackers), len(trackerHeaders()) },
-		func() fyne.CanvasObject { return newTruncatedLabel() },
+		func() fyne.CanvasObject {
+			return newDetailCell(func() int { return int(c.effectiveRowHeight()) })
+		},
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok && id.Row >= 0 && id.Row < len(c.detailTrackers) {
-				label.SetText(trackerCellText(c.detailTrackers[id.Row], id.Col))
+			if cell, ok := obj.(*detailCell); ok && id.Row >= 0 && id.Row < len(c.detailTrackers) {
+				cell.setText(trackerCellText(c.detailTrackers[id.Row], id.Col))
 			}
 		},
 	)

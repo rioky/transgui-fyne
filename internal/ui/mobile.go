@@ -287,7 +287,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 						files = detailFiles.Files
 					}
 					fileTreeHolder.RemoveAll()
-					fileTreeHolder.Add(buildFileTable(files, nil, nil, nil, 0))
+					fileTreeHolder.Add(buildFileTable(files, nil, nil, nil, nil))
 					fileTreeHolder.Refresh()
 				}
 				if trackerTable != nil {
@@ -315,24 +315,24 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 
 	peerTable = widget.NewTable(
 		func() (int, int) { return len(detailPeers), len(peerHeaders()) },
-		func() fyne.CanvasObject { return newTruncatedLabel() },
+		func() fyne.CanvasObject { return newDetailCell(func() int { return 36 }) },
 		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok && cellID.Row >= 0 && cellID.Row < len(detailPeers) {
-				label.SetText(peerCellText(detailPeers[cellID.Row], cellID.Col))
+			if cell, ok := obj.(*detailCell); ok && cellID.Row >= 0 && cellID.Row < len(detailPeers) {
+				cell.setText(peerCellText(detailPeers[cellID.Row], cellID.Col))
 			}
 		},
 	)
 	installDetailHeaders(peerTable, peerHeaders, []float32{140, 60, 160}, func() int { return 36 })
 	peerTable.SetRowHeight(-1, 36)
 
-	fileTreeHolder = container.NewMax(buildFileTable(nil, nil, nil, nil, 0))
+	fileTreeHolder = container.NewMax(buildFileTable(nil, nil, nil, nil, nil))
 
 	trackerTable = widget.NewTable(
 		func() (int, int) { return len(detailTrackers), len(trackerHeaders()) },
-		func() fyne.CanvasObject { return newTruncatedLabel() },
+		func() fyne.CanvasObject { return newDetailCell(func() int { return 36 }) },
 		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
-			if label, ok := obj.(*widget.Label); ok && cellID.Row >= 0 && cellID.Row < len(detailTrackers) {
-				label.SetText(trackerCellText(detailTrackers[cellID.Row], cellID.Col))
+			if cell, ok := obj.(*detailCell); ok && cellID.Row >= 0 && cellID.Row < len(detailTrackers) {
+				cell.setText(trackerCellText(detailTrackers[cellID.Row], cellID.Col))
 			}
 		},
 	)

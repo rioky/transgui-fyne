@@ -260,7 +260,7 @@ func TestBuildFileTableCollapsed(t *testing.T) {
 	if roots[0].Expanded {
 		t.Fatal("dirs should be collapsed by default")
 	}
-	tbl := buildFileTable(files, nil, nil, nil, 0)
+	tbl := buildFileTable(files, nil, nil, nil, nil)
 	if tbl == nil {
 		t.Fatal("buildFileTable returned nil")
 	}

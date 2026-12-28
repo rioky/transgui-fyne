@@ -428,10 +428,11 @@ func fileTableRowHeight(rowHeight int, hasControls bool) float32 {
 // clicked node's full path (directory or file). onWanted/onPriority,
 // when non-nil (desktop), put a Check in the Wanted column and a
 // Select in the Priority column for file rows; nil (mobile) keeps
-// both columns read-only text. rowHeight is the controller's
-// ui.rowHeight setting (<=0 defaults to 32); it only affects the
-// desktop rows, which are floored at 40px for the in-grid controls.
-func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted func(n *fileNode, wanted bool), onPriority func(n *fileNode, priority int), rowHeight int) *widget.Table {
+// both columns read-only text. rowHeight, when non-nil, supplies
+// the controller's ui.rowHeight setting live (<=0 defaults to 32);
+// it only affects the desktop rows, which are floored at 40px for
+// the in-grid controls.
+func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted func(n *fileNode, wanted bool), onPriority func(n *fileNode, priority int), rowHeight func() int) *widget.Table {
 	roots := buildFileNodes(files)
 	visible := visibleFileNodes(roots)
 	var table *widget.Table
@@ -448,23 +449,24 @@ func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted
 			}
 		},
 	)
-	table.ShowHeaderRow = true
-	table.ShowHeaderColumn = false
-	table.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
-	table.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(fileTableHeaders()) {
-			label.SetText(fileTableHeaders()[id.Col])
+	// The header uses the detail-header renderer so its MinSize
+	// follows the row-height setting live: Fyne sizes data rows
+	// from max(cell, header) MinSize, so a plain Label header
+	// (fixed ~35px MinSize) would pin data rows regardless of
+	// SetRowHeight(-1, ...), which only sizes the header row.
+	// Wide enough for the Russian headers (Желаемый, Приоритет)
+	// and for the in-cell priority Select; the table scrolls
+	// horizontally on narrow windows instead of truncating them.
+	hasControls := onWanted != nil || onPriority != nil
+	headerHeight := func() int {
+		rh := 0
+		if rowHeight != nil {
+			rh = rowHeight()
 		}
+		return int(fileTableRowHeight(rh, hasControls))
 	}
-	// Wide enough for the Russian headers (Желаемый, Приоритет) and
-	// for the in-cell priority Select; the table scrolls horizontally
-	// on narrow windows instead of truncating the headers.
-	table.SetColumnWidth(0, 300)
-	table.SetColumnWidth(1, 100)
-	table.SetColumnWidth(2, 140)
-	table.SetColumnWidth(3, 170)
-	table.SetColumnWidth(4, 120)
-	table.SetRowHeight(-1, fileTableRowHeight(rowHeight, onWanted != nil || onPriority != nil))
+	installDetailHeaders(table, fileTableHeaders, []float32{300, 100, 140, 170, 120}, headerHeight)
+	table.SetRowHeight(-1, float32(headerHeight()))
 	table.OnSelected = func(id widget.TableCellID) {
 		if id.Row < 0 || id.Row >= len(visible) {
 			return
@@ -501,7 +503,7 @@ func (c *controller) refreshFileTree() {
 	c.selectedFilePath = ""
 	table := buildFileTable(files, func(path string) {
 		c.selectedFilePath = path
-	}, c.setFileWanted, c.setFilePriority, c.rowHeight)
+	}, c.setFileWanted, c.setFilePriority, func() int { return c.rowHeight })
 	c.fileTable = table
 	c.fileTreeHolder.RemoveAll()
 	c.fileTreeHolder.Add(table)

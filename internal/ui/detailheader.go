@@ -87,6 +87,77 @@ func installDetailHeaders(table *widget.Table, headers func() []string, initialW
 	}
 }
 
+// detailCell is the data-row template for peer/tracker tables: a
+// truncated label whose MinSize height follows the row-height
+// setting. Fyne sizes data rows from max(cell, header) MinSize, so
+// a plain Label template (fixed ~35px MinSize) would pin rows at
+// 35px for any setting up to 32; with this template rows track the
+// setting from 16 to 48.
+type detailCell struct {
+	widget.BaseWidget
+
+	rowHeight func() int
+	text      string
+}
+
+func newDetailCell(rowHeight func() int) *detailCell {
+	c := &detailCell{rowHeight: rowHeight}
+	c.ExtendBaseWidget(c)
+	return c
+}
+
+func (c *detailCell) setText(text string) {
+	c.text = text
+	c.Refresh()
+}
+
+func (c *detailCell) CreateRenderer() fyne.WidgetRenderer {
+	label := widget.NewLabel("")
+	label.Truncation = fyne.TextTruncateEllipsis
+	return &detailCellRenderer{cell: c, label: label}
+}
+
+type detailCellRenderer struct {
+	cell  *detailCell
+	label *widget.Label
+}
+
+func (r *detailCellRenderer) Layout(size fyne.Size) {
+	if r.label != nil {
+		r.label.Resize(size)
+	}
+}
+
+func (r *detailCellRenderer) MinSize() fyne.Size {
+	h := 32
+	if r.cell.rowHeight != nil {
+		if rh := r.cell.rowHeight(); rh > 0 {
+			h = headerHeightForRowHeight(rh)
+		}
+	}
+	return fyne.NewSize(0, float32(h))
+}
+
+func (r *detailCellRenderer) Paint(fyne.Size) {}
+func (r *detailCellRenderer) Destroy()        {}
+
+func (r *detailCellRenderer) Refresh() {
+	if r.label != nil {
+		if r.label.Text != r.cell.text {
+			r.label.SetText(r.cell.text)
+		}
+		r.label.Truncation = fyne.TextTruncateEllipsis
+		r.label.Refresh()
+	}
+}
+
+func (r *detailCellRenderer) Objects() []fyne.CanvasObject {
+	if r.label != nil {
+		return []fyne.CanvasObject{r.label}
+	}
+	return nil
+}
+
 // detailHeaderCell is one detail-table header cell. Its renderer draws
 // bold canvas.Text left-aligned with 4px padding, vertically centred,
 // plus a 4px grip line centred in the 16px right-edge zone. A press in

@@ -46,7 +46,9 @@ func TestM35ApplyRowHeightPushesToDetailsTables(t *testing.T) {
 	}
 	c.applyRowHeight()
 	// Peers/Trackers take the setting verbatim; Files keep their
-	// 40px floor, so 48 still passes through.
+	// 40px floor, so 48 still passes through. (The makeTable
+	// templates are plain labels, so cellSize follows the row
+	// height set via SetRowHeight(-1, ...) here.)
 	for name, tbl := range tables {
 		if got := tableRowHeight(t, tbl); got != 48 {
 			t.Fatalf("%s table row height = %v, want 48 after applyRowHeight", name, got)
