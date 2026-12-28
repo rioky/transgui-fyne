@@ -58,6 +58,27 @@ func (c *controller) effectiveRowHeight() float32 {
 	return float32(c.rowHeight)
 }
 
+// applyRowHeight pushes the current rowHeight setting into the
+// details-pane tables (Peers, Trackers and Files), which are built
+// once and would otherwise keep the height from startup. The header
+// heights follow automatically: installDetailHeaders reads the
+// rowHeight live, and Refresh re-layouts the header row. The Files
+// table keeps its 40px floor for the in-grid controls.
+func (c *controller) applyRowHeight() {
+	if c.peerTable != nil {
+		c.peerTable.SetRowHeight(-1, c.effectiveRowHeight())
+		c.peerTable.Refresh()
+	}
+	if c.trackerTable != nil {
+		c.trackerTable.SetRowHeight(-1, c.effectiveRowHeight())
+		c.trackerTable.Refresh()
+	}
+	if c.fileTable != nil {
+		c.fileTable.SetRowHeight(-1, fileTableRowHeight(c.rowHeight, true))
+		c.fileTable.Refresh()
+	}
+}
+
 func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.detailsStatus = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
 	c.generalLabel = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))

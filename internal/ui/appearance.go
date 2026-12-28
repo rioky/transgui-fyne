@@ -266,6 +266,7 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 			c.app.Preferences().SetInt(prefRowHeight, h)
 			if !c.isMobile && c.tableHolder != nil {
 				c.rebuildTable()
+				c.applyRowHeight()
 			}
 		}
 	})
