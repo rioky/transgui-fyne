@@ -112,19 +112,44 @@ func (c *detailCell) setText(text string) {
 }
 
 func (c *detailCell) CreateRenderer() fyne.WidgetRenderer {
-	label := widget.NewLabel("")
-	label.Truncation = fyne.TextTruncateEllipsis
-	return &detailCellRenderer{cell: c, label: label}
+	// canvas.Text (not widget.Label) so the text can be vertically
+	// centred in the cell: a Label's RichText block sits at the top
+	// of the cell and overflows into the next row at small heights.
+	text := canvas.NewText("", headerTextColor())
+	text.TextSize = headerTextSize()
+	text.Alignment = fyne.TextAlignLeading
+	return &detailCellRenderer{cell: c, text: text}
 }
 
 type detailCellRenderer struct {
-	cell  *detailCell
-	label *widget.Label
+	cell *detailCell
+	text *canvas.Text
 }
 
 func (r *detailCellRenderer) Layout(size fyne.Size) {
-	if r.label != nil {
-		r.label.Resize(size)
+	if r.text != nil {
+		const pad = float32(4)
+		width := size.Width - 2*pad
+		if width < 0 {
+			width = 0
+		}
+		if truncated := truncateToWidth(r.cell.text, width); truncated != r.text.Text {
+			r.text.Text = truncated
+			r.text.Refresh()
+		}
+		textH := headerTextHeight(r.text)
+		if textH > size.Height {
+			textH = size.Height
+		}
+		if textH < 0 {
+			textH = 0
+		}
+		y := (size.Height - textH) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.text.Resize(fyne.NewSize(width, textH))
+		r.text.Move(fyne.NewPos(pad, y))
 	}
 }
 
@@ -142,18 +167,17 @@ func (r *detailCellRenderer) Paint(fyne.Size) {}
 func (r *detailCellRenderer) Destroy()        {}
 
 func (r *detailCellRenderer) Refresh() {
-	if r.label != nil {
-		if r.label.Text != r.cell.text {
-			r.label.SetText(r.cell.text)
-		}
-		r.label.Truncation = fyne.TextTruncateEllipsis
-		r.label.Refresh()
+	if r.text != nil {
+		r.text.TextSize = headerTextSize()
+		r.text.Color = headerTextColor()
+		r.text.TextStyle = fyne.TextStyle{}
+		r.text.Refresh()
 	}
 }
 
 func (r *detailCellRenderer) Objects() []fyne.CanvasObject {
-	if r.label != nil {
-		return []fyne.CanvasObject{r.label}
+	if r.text != nil {
+		return []fyne.CanvasObject{r.text}
 	}
 	return nil
 }

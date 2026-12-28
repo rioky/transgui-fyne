@@ -804,19 +804,105 @@ func torrentPairs(g *model.GeneralInfo) []generalPair {
 	return pairs
 }
 
+// generalCell is one General-tab grid entry (key or value): a
+// truncated canvas.Text vertically centred in its cell. A
+// widget.Label would pin every GridWithColumns row at the label's
+// fixed ~35px MinSize (text plus inner padding) and sit at the top
+// of the cell, so the row-height setting could neither shrink nor
+// grow the rows. This cell reports MinSize height from the live
+// row-height setting instead, and Layout truncates to the cell
+// width and centres the text, as in the detail tables.
+type generalCell struct {
+	widget.BaseWidget
+
+	rowHeight func() int
+	text      string
+}
+
+func newGeneralCell(text string, rowHeight func() int) *generalCell {
+	c := &generalCell{rowHeight: rowHeight, text: text}
+	c.ExtendBaseWidget(c)
+	return c
+}
+
+func (c *generalCell) CreateRenderer() fyne.WidgetRenderer {
+	text := canvas.NewText(c.text, headerTextColor())
+	text.TextSize = headerTextSize()
+	text.Alignment = fyne.TextAlignLeading
+	return &generalCellRenderer{cell: c, text: text}
+}
+
+type generalCellRenderer struct {
+	cell *generalCell
+	text *canvas.Text
+}
+
+func (r *generalCellRenderer) Layout(size fyne.Size) {
+	if r.text == nil {
+		return
+	}
+	const pad = float32(4)
+	width := size.Width - 2*pad
+	if width < 0 {
+		width = 0
+	}
+	if truncated := truncateToWidth(r.cell.text, width); truncated != r.text.Text {
+		r.text.Text = truncated
+		r.text.Refresh()
+	}
+	textH := headerTextHeight(r.text)
+	if textH > size.Height {
+		textH = size.Height
+	}
+	if textH < 0 {
+		textH = 0
+	}
+	y := (size.Height - textH) / 2
+	if y < 0 {
+		y = 0
+	}
+	r.text.Resize(fyne.NewSize(width, textH))
+	r.text.Move(fyne.NewPos(pad, y))
+}
+
+func (r *generalCellRenderer) MinSize() fyne.Size {
+	h := 32
+	if r.cell.rowHeight != nil {
+		if rh := r.cell.rowHeight(); rh > 0 {
+			h = headerHeightForRowHeight(rh)
+		}
+	}
+	return fyne.NewSize(0, float32(h))
+}
+
+func (r *generalCellRenderer) Paint(fyne.Size) {}
+func (r *generalCellRenderer) Destroy()        {}
+
+func (r *generalCellRenderer) Refresh() {
+	if r.text != nil {
+		r.text.TextSize = headerTextSize()
+		r.text.Color = headerTextColor()
+		r.text.TextStyle = fyne.TextStyle{}
+		r.text.Refresh()
+	}
+}
+
+func (r *generalCellRenderer) Objects() []fyne.CanvasObject {
+	if r.text != nil {
+		return []fyne.CanvasObject{r.text}
+	}
+	return nil
+}
+
 // addGeneralPairs appends label/value widget pairs to grid, in order.
-func addGeneralPairs(grid *fyne.Container, pairs []generalPair) {
+func addGeneralPairs(grid *fyne.Container, pairs []generalPair, rowHeight func() int) {
 	for _, p := range pairs {
-		label := widget.NewLabel(p.label)
-		label.Truncation = fyne.TextTruncateEllipsis
-		grid.Add(label)
+		grid.Add(newGeneralCell(p.label, rowHeight))
 		value := p.value
 		if strings.TrimSpace(value) == "" {
 			value = "-"
 		}
-		v := widget.NewLabel(value)
-		v.Wrapping = fyne.TextWrapWord
-		grid.Add(v)
+		grid.Add(newGeneralCell(value, rowHeight))
 	}
 }
 
@@ -918,13 +1004,17 @@ func (r *generalSectionHeaderRenderer) Objects() []fyne.CanvasObject {
 // full-width comment row below them. Both section headers are bold,
 // centred and on a background distinct from the pane.
 func buildGeneralView(c *controller, g *model.GeneralInfo) fyne.CanvasObject {
+	var rowHeight func() int
+	if c != nil {
+		rowHeight = func() int { return int(c.effectiveRowHeight()) }
+	}
 	transferHeader := newGeneralSectionHeader(i18n.T(i18n.KeyLabelGeneralTransfer))
 	transferGrid := container.NewGridWithColumns(6)
-	addGeneralPairs(transferGrid, transferPairs(g))
+	addGeneralPairs(transferGrid, transferPairs(g), rowHeight)
 
 	torrentHeader := newGeneralSectionHeader(i18n.T(i18n.KeyLabelGeneralTorrent))
 	torrentGrid := container.NewGridWithColumns(4)
-	addGeneralPairs(torrentGrid, torrentPairs(g))
+	addGeneralPairs(torrentGrid, torrentPairs(g), rowHeight)
 
 	commentLabel := widget.NewLabel(i18n.T(i18n.KeyGenComment))
 	commentLabel.Wrapping = fyne.TextWrapWord

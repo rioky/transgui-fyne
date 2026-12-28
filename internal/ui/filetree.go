@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -271,13 +272,14 @@ type fileTableCell struct {
 	widget.BaseWidget
 
 	icon     *widget.Icon
-	label    *widget.Label
+	label    *canvas.Text
 	check    *widget.Check
 	priority *widget.Select
 
 	node     *fileNode
 	col      int
 	depth    int  // Name column only: indent in 16px steps
+	labelText string // untruncated label text, truncated in Layout
 	suppress bool // setting check/select from UpdateCell, not a user edit
 	onWanted func(n *fileNode, wanted bool)
 	// priorityHandler is set by the CreateCell factory from the
@@ -290,7 +292,12 @@ func newFileTableCell(onWanted func(n *fileNode, wanted bool), onPriority func(n
 	c := &fileTableCell{onWanted: onWanted}
 	c.icon = widget.NewIcon(nil)
 	c.icon.Hide()
-	c.label = newTruncatedLabel()
+	// canvas.Text (not widget.Label) so the text can be vertically
+	// centred in the cell: a Label's RichText block sits at the top
+	// of the cell and overflows into the next row at small heights.
+	c.label = canvas.NewText("", headerTextColor())
+	c.label.TextSize = headerTextSize()
+	c.label.Alignment = fyne.TextAlignLeading
 	c.check = widget.NewCheck("", func(wanted bool) {
 		if c.suppress || c.node == nil || c.onWanted == nil {
 			return
@@ -322,7 +329,8 @@ func (c *fileTableCell) set(node *fileNode, col int) {
 	c.priority.Hide()
 	if col == 0 {
 		c.depth = node.Depth
-		c.label.SetText(fileNodeNameText(node))
+		c.labelText = fileNodeNameText(node)
+		c.label.Text = c.labelText
 		c.label.Show()
 		if node.IsDir {
 			c.icon.SetResource(fileDirIcon(node.Expanded))
@@ -344,7 +352,8 @@ func (c *fileTableCell) set(node *fileNode, col int) {
 		c.priority.Show()
 		return
 	}
-	c.label.SetText(fileCellText(node, col))
+	c.labelText = fileCellText(node, col)
+	c.label.Text = c.labelText
 	c.label.Show()
 }
 
@@ -362,14 +371,35 @@ type fileTableCellRenderer struct{ cell *fileTableCell }
 func (r *fileTableCellRenderer) Layout(size fyne.Size) {
 	c := r.cell
 	indent := float32(c.depth) * 16
-	// Label: full cell, or shifted right past the expand icon.
+	// Label: shifted right past the expand icon (if any), truncated
+	// to the remaining width and vertically centred in the cell.
 	if c.label.Visible() {
 		x := indent
 		if c.icon.Visible() {
 			x += 24
 		}
-		c.label.Move(fyne.NewPos(x, 0))
-		c.label.Resize(fyne.NewSize(size.Width-x, size.Height))
+		const pad = float32(4)
+		width := size.Width - x - pad
+		if width < 0 {
+			width = 0
+		}
+		if truncated := truncateToWidth(c.labelText, width); truncated != c.label.Text {
+			c.label.Text = truncated
+			c.label.Refresh()
+		}
+		textH := headerTextHeight(c.label)
+		if textH > size.Height {
+			textH = size.Height
+		}
+		if textH < 0 {
+			textH = 0
+		}
+		y := (size.Height - textH) / 2
+		if y < 0 {
+			y = 0
+		}
+		c.label.Resize(fyne.NewSize(width, textH))
+		c.label.Move(fyne.NewPos(x+pad, y))
 	}
 	if c.icon.Visible() {
 		h := float32(24)
@@ -401,7 +431,14 @@ func (r *fileTableCellRenderer) layoutControl(w fyne.Widget, size fyne.Size) {
 func (r *fileTableCellRenderer) MinSize() fyne.Size { return fyne.NewSize(0, 20) }
 func (r *fileTableCellRenderer) Paint(fyne.Size)    {}
 func (r *fileTableCellRenderer) Destroy()           {}
-func (r *fileTableCellRenderer) Refresh()           {}
+func (r *fileTableCellRenderer) Refresh() {
+	if r.cell.label != nil {
+		r.cell.label.TextSize = headerTextSize()
+		r.cell.label.Color = headerTextColor()
+		r.cell.label.TextStyle = fyne.TextStyle{}
+		r.cell.label.Refresh()
+	}
+}
 func (r *fileTableCellRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.cell.icon, r.cell.label, r.cell.check, r.cell.priority}
 }
