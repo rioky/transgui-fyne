@@ -8,8 +8,23 @@ same three files:
 - `usr/share/applications/transgui-fyne.desktop`
 - `usr/share/icons/hicolor/512x512/apps/transgui-fyne.png`
 
-Build dependencies are Go >= 1.25.5, gcc and the Fyne/GLFW X11/GL
-libraries (see each recipe). `CGO_ENABLED=1` is required.
+Build dependencies are Go >= 1.24 (the toolchain switch downloads
+go1.25.5 from proxy.golang.org at build time), gcc and the
+Fyne/GLFW X11/Wayland/GL libraries (see each recipe).
+`CGO_ENABLED=1` is required.
+
+## Docker builds (all three, one host)
+
+```sh
+./packaging/linux/build-docker.sh          # arch + deb + rpm
+./packaging/linux/build-docker.sh deb 0.2.1
+```
+
+Uses `archlinux:latest`, `debian:trixie` and `fedora:41` images.
+Each build starts from the `v<version>` tag tarball but overlays the
+current recipes from this checkout, so recipe fixes made after the
+tag was cut still apply. Output goes to `$OUT_DIR`
+(default `~/temp/pkg-out`).
 
 ## RPM (Fedora / RHEL)
 
