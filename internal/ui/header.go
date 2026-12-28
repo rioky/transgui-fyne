@@ -111,10 +111,10 @@ func (h *headerCell) setHeader(colID string, colIndex int, text string, sortable
 		h.grip.dragging = false
 		h.grip.totalDelta = 0
 		h.grip.dragAbs = 0
+		h.grip.colID = colID
+		h.grip.colIndex = colIndex
+		h.grip.Refresh()
 	}
-	h.grip.colID = colID
-	h.grip.colIndex = colIndex
-	h.grip.Refresh()
 }
 
 // MouseIn is a no-op: the header cell only needs hover delivery so

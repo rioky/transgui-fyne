@@ -851,6 +851,13 @@ func (c *controller) buildTable() *widget.Table {
 	// mouse hover is the hover itself, and Left/Right keep the
 	// same row, so both are skipped. Select does not re-fire
 	// OnHighlighted, so there is no recursion.
+	// The selection is driven through OnUnselected/OnSelected
+	// directly instead of table.Select: TypedKey already
+	// ScrollTo'd the highlight into view, and Select would
+	// ScrollTo again — two full cell sweeps per arrow press.
+	// The selection background comes from c.selectedRows, not
+	// the Table's internal selectedCell, so skipping Select
+	// only leaves that marker stale until the next tap.
 	table.OnHighlighted = func(id widget.TableCellID) {
 		if id.Row < 0 {
 			return
@@ -861,7 +868,14 @@ func (c *controller) buildTable() *widget.Table {
 		if c.hasSelection && id.Row == c.selectedRow {
 			return
 		}
-		table.Select(widget.TableCellID{Row: id.Row, Col: 0})
+		if c.hasSelection && c.selectedRow >= 0 {
+			if f := table.OnUnselected; f != nil {
+				f(widget.TableCellID{Row: c.selectedRow, Col: 0})
+			}
+		}
+		if f := table.OnSelected; f != nil {
+			f(id)
+		}
 	}
 	table.OnUnselected = func(id widget.TableCellID) {
 		// Table.Select fires OnUnselected(previous) before

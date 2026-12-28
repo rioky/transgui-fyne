@@ -296,7 +296,6 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 }
 
 func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {
-	defer o.focusGrid()
 	if o.ctrl != nil {
 		o.ctrl.lastHoverAt = time.Now()
 	}
@@ -375,7 +374,7 @@ func (o *tableContextOverlay) focusGrid() {
 	if o.ctrl == nil || o.ctrl.window == nil {
 		return
 	}
-	if canvas := o.ctrl.window.Canvas(); canvas != nil {
+	if canvas := o.ctrl.window.Canvas(); canvas != nil && canvas.Focused() != o {
 		canvas.Focus(o)
 	}
 }
