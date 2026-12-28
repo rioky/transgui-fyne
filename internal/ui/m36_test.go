@@ -70,15 +70,15 @@ func TestM36DetailCellsCentreText(t *testing.T) {
 	cell := newDetailCell(func() int { return 48 })
 	cell.setText("192.0.2.1")
 	r, ok := cell.CreateRenderer().(*detailCellRenderer)
-	if !ok || r.text == nil {
+	if !ok || cell.textObj == nil {
 		t.Fatalf("detailCell renderer = %T, want *detailCellRenderer with text", cell.CreateRenderer())
 	}
 	if got := r.MinSize().Height; got != 48 {
 		t.Fatalf("detailCell MinSize height = %v, want 48", got)
 	}
 	r.Layout(fyne.NewSize(200, 48))
-	if y := r.text.Position().Y; y <= 0 || y+r.text.Size().Height > 48 {
-		t.Fatalf("detailCell text y=%v height=%v in 48px row, want centred inside", y, r.text.Size().Height)
+	if y := cell.textObj.Position().Y; y <= 0 || y+cell.textObj.Size().Height > 48 {
+		t.Fatalf("detailCell text y=%v height=%v in 48px row, want centred inside", y, cell.textObj.Size().Height)
 	}
 
 	fcell := newFileTableCell(nil, nil)

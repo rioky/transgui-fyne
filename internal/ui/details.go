@@ -108,11 +108,11 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 		},
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
 			if cell, ok := obj.(*detailCell); ok && id.Row >= 0 && id.Row < len(c.detailPeers) {
-				cell.setText(peerCellText(c.detailPeers[id.Row], id.Col))
+				setPeerCell(cell, c.detailPeers[id.Row], id.Col)
 			}
 		},
 	)
-	installDetailHeaders(c.peerTable, peerHeaders, []float32{180, 70, 220, 80, 90, 90, 100, 60}, func() int {
+	installDetailHeaders(c.peerTable, peerHeaders, []float32{180, 70, 220, 100, 90, 90, 100, 60}, func() int {
 		return int(c.effectiveRowHeight())
 	})
 	c.peerTable.SetRowHeight(-1, c.effectiveRowHeight())
@@ -1041,6 +1041,17 @@ func buildGeneralView(c *controller, g *model.GeneralInfo) fyne.CanvasObject {
 	return container.NewVBox(transferHeader, transferGrid, torrentHeader, torrentGrid, commentRow)
 }
 
+// setPeerCell fills one peer-table cell: Progress (col 3) as a
+// split-centred progress bar like the main grid, everything else
+// as plain text.
+func setPeerCell(cell *detailCell, p model.Peer, col int) {
+	if col == 3 {
+		cell.setProgress(p.Progress)
+		return
+	}
+	cell.setText(peerCellText(p, col))
+}
+
 func peerCellText(p model.Peer, col int) string {
 	switch col {
 	case 0:
@@ -1103,8 +1114,15 @@ func trackerCellText(t model.Tracker, col int) string {
 			return fmt.Sprintf("%d", t.AnnounceState)
 		}
 	case 3:
+		// -1: the daemon never scraped (hasScraped false) — unknown.
+		if t.SeederCount < 0 {
+			return "-"
+		}
 		return fmt.Sprintf("%d", t.SeederCount)
 	case 4:
+		if t.LeecherCount < 0 {
+			return "-"
+		}
 		return fmt.Sprintf("%d", t.LeecherCount)
 	case 5:
 		if t.LastAnnounceResult != "" {

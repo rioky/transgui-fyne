@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"image/color"
 	"net/url"
 
 	"fyne.io/fyne/v2"
@@ -92,64 +94,144 @@ func installDetailHeaders(table *widget.Table, headers func() []string, initialW
 // setting. Fyne sizes data rows from max(cell, header) MinSize, so
 // a plain Label template (fixed ~35px MinSize) would pin rows at
 // 35px for any setting up to 32; with this template rows track the
-// setting from 16 to 48.
+// setting from 16 to 48. Progress cells (peer Progress) draw the
+// same split-centred percent bar as the main table (see cell.go).
 type detailCell struct {
 	widget.BaseWidget
 
-	rowHeight func() int
-	text      string
+	rowHeight     func() int
+	text          string // stored plain text (progress cells use progressFull)
+	textObj       *canvas.Text
+	text2         *canvas.Text // right part of a split progress percent
+	progressTrack *canvas.Rectangle
+	progressFill  *canvas.Rectangle
+	showProgress  bool
+	progress      float64
+	progressFull  string
 }
 
 func newDetailCell(rowHeight func() int) *detailCell {
 	c := &detailCell{rowHeight: rowHeight}
+	c.textObj = canvas.NewText("", headerTextColor())
+	c.textObj.TextSize = headerTextSize()
+	c.textObj.Alignment = fyne.TextAlignLeading
+	c.text2 = canvas.NewText("", headerTextColor())
+	c.text2.TextSize = headerTextSize()
+	c.text2.Alignment = fyne.TextAlignLeading
+	c.progressTrack = canvas.NewRectangle(color.Transparent)
+	c.progressFill = canvas.NewRectangle(color.Transparent)
 	c.ExtendBaseWidget(c)
 	return c
 }
 
 func (c *detailCell) setText(text string) {
 	c.text = text
+	c.showProgress = false
+	c.progress = 0
+	c.progressFull = ""
 	c.Refresh()
+	// Fyne lays cells out before updating them and only re-lays
+	// them out on resize, so reposition immediately.
+	if c.Size().Width > 0 {
+		c.layoutPlain(c.Size())
+	}
+}
+
+// setProgress shows the peer progress as a bar, like the main
+// grid: centred percent split at the fill edge.
+func (c *detailCell) setProgress(progress float64) {
+	c.showProgress = true
+	c.progress = progress
+	c.progressFull = fmt.Sprintf("%.1f%%", clamp01(progress)*100)
+	c.Refresh()
+	if c.Size().Width > 0 {
+		c.layoutProgress(c.Size())
+	}
+}
+
+// textHeight clamps the header text height to the cell height and
+// returns the vertically centred y for it.
+func (c *detailCell) textY(size fyne.Size) (textH, y float32) {
+	textH = headerTextHeight(c.textObj)
+	if textH > size.Height {
+		textH = size.Height
+	}
+	if textH < 0 {
+		textH = 0
+	}
+	y = (size.Height - textH) / 2
+	if y < 0 {
+		y = 0
+	}
+	return textH, y
+}
+
+func (c *detailCell) layoutPlain(size fyne.Size) {
+	if c.progressTrack != nil {
+		c.progressTrack.Resize(fyne.NewSize(0, 0))
+	}
+	if c.progressFill != nil {
+		c.progressFill.Resize(fyne.NewSize(0, 0))
+	}
+	if c.text2 != nil {
+		c.text2.Resize(fyne.NewSize(0, 0))
+	}
+	if c.textObj == nil {
+		return
+	}
+	const pad = float32(4)
+	width := size.Width - 2*pad
+	if width < 0 {
+		width = 0
+	}
+	if truncated := truncateToWidth(c.text, width); truncated != c.textObj.Text {
+		c.textObj.Text = truncated
+		c.textObj.Refresh()
+	}
+	textH, y := c.textY(size)
+	c.textObj.Alignment = fyne.TextAlignLeading
+	c.textObj.Resize(fyne.NewSize(width, textH))
+	c.textObj.Move(fyne.NewPos(pad, y))
+}
+
+func (c *detailCell) layoutProgress(size fyne.Size) {
+	const inset = float32(2)
+	barWidth := size.Width - 2*inset
+	barHeight := size.Height - 2*inset
+	if barWidth < 0 {
+		barWidth = 0
+	}
+	if barHeight < 0 {
+		barHeight = 0
+	}
+	if c.progressTrack != nil {
+		c.progressTrack.Resize(fyne.NewSize(barWidth, barHeight))
+		c.progressTrack.Move(fyne.NewPos(inset, inset))
+	}
+	if c.progressFill != nil {
+		c.progressFill.Resize(fyne.NewSize(progressFillWidth(barWidth, c.progress), barHeight))
+		c.progressFill.Move(fyne.NewPos(inset, inset))
+	}
+	if c.textObj == nil {
+		return
+	}
+	textH, y := c.textY(size)
+	positionProgressText(c.textObj, c.text2, size.Width, textH, y, c.progress, c.progressFull)
 }
 
 func (c *detailCell) CreateRenderer() fyne.WidgetRenderer {
-	// canvas.Text (not widget.Label) so the text can be vertically
-	// centred in the cell: a Label's RichText block sits at the top
-	// of the cell and overflows into the next row at small heights.
-	text := canvas.NewText("", headerTextColor())
-	text.TextSize = headerTextSize()
-	text.Alignment = fyne.TextAlignLeading
-	return &detailCellRenderer{cell: c, text: text}
+	return &detailCellRenderer{cell: c}
 }
 
 type detailCellRenderer struct {
 	cell *detailCell
-	text *canvas.Text
 }
 
 func (r *detailCellRenderer) Layout(size fyne.Size) {
-	if r.text != nil {
-		const pad = float32(4)
-		width := size.Width - 2*pad
-		if width < 0 {
-			width = 0
-		}
-		if truncated := truncateToWidth(r.cell.text, width); truncated != r.text.Text {
-			r.text.Text = truncated
-			r.text.Refresh()
-		}
-		textH := headerTextHeight(r.text)
-		if textH > size.Height {
-			textH = size.Height
-		}
-		if textH < 0 {
-			textH = 0
-		}
-		y := (size.Height - textH) / 2
-		if y < 0 {
-			y = 0
-		}
-		r.text.Resize(fyne.NewSize(width, textH))
-		r.text.Move(fyne.NewPos(pad, y))
+	if r.cell.showProgress {
+		r.cell.layoutProgress(size)
+	} else {
+		r.cell.layoutPlain(size)
 	}
 }
 
@@ -167,19 +249,47 @@ func (r *detailCellRenderer) Paint(fyne.Size) {}
 func (r *detailCellRenderer) Destroy()        {}
 
 func (r *detailCellRenderer) Refresh() {
-	if r.text != nil {
-		r.text.TextSize = headerTextSize()
-		r.text.Color = headerTextColor()
-		r.text.TextStyle = fyne.TextStyle{}
-		r.text.Refresh()
+	if r.cell.textObj != nil {
+		r.cell.textObj.TextSize = headerTextSize()
+		// Progress text colours are set in positionProgressText (the
+		// split at the fill edge); other cells use the foreground.
+		if !r.cell.showProgress {
+			r.cell.textObj.Color = headerTextColor()
+		}
+		if r.cell.showProgress {
+			r.cell.textObj.TextStyle = fyne.TextStyle{Bold: true}
+		} else {
+			r.cell.textObj.TextStyle = fyne.TextStyle{}
+		}
+		r.cell.textObj.Refresh()
+	}
+	if r.cell.text2 != nil {
+		r.cell.text2.TextSize = headerTextSize()
+		r.cell.text2.TextStyle = fyne.TextStyle{Bold: true}
+		r.cell.text2.Refresh()
+	}
+	if r.cell.progressFill != nil {
+		r.cell.progressFill.FillColor = progressFillColor()
+		r.cell.progressFill.Refresh()
+	}
+	if r.cell.progressTrack != nil {
+		r.cell.progressTrack.FillColor = progressTrackColor()
+		r.cell.progressTrack.Refresh()
 	}
 }
 
 func (r *detailCellRenderer) Objects() []fyne.CanvasObject {
-	if r.text != nil {
-		return []fyne.CanvasObject{r.text}
+	objs := []fyne.CanvasObject{}
+	if r.cell.progressTrack != nil {
+		objs = append(objs, r.cell.progressTrack, r.cell.progressFill)
 	}
-	return nil
+	if r.cell.textObj != nil {
+		objs = append(objs, r.cell.textObj)
+	}
+	if r.cell.text2 != nil {
+		objs = append(objs, r.cell.text2)
+	}
+	return objs
 }
 
 // detailHeaderCell is one detail-table header cell. Its renderer draws

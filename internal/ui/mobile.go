@@ -318,7 +318,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 		func() fyne.CanvasObject { return newDetailCell(func() int { return 36 }) },
 		func(cellID widget.TableCellID, obj fyne.CanvasObject) {
 			if cell, ok := obj.(*detailCell); ok && cellID.Row >= 0 && cellID.Row < len(detailPeers) {
-				cell.setText(peerCellText(detailPeers[cellID.Row], cellID.Col))
+				setPeerCell(cell, detailPeers[cellID.Row], cellID.Col)
 			}
 		},
 	)

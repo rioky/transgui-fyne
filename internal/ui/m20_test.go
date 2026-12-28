@@ -28,6 +28,45 @@ func TestM20RenderedTextWidth(t *testing.T) {
 	}
 }
 
+// TestM20ProgressStraddlingGlyphByCentre checks the glyph at the
+// fill edge is coloured by which side its centre falls on (the
+// original clips the glyph pixel-wise, Fyne canvas.Text has no
+// clip): just left of the first glyph's centre the whole percent
+// is track-coloured, just right of it the first glyph is already
+// fill-coloured even though it still straddles the edge.
+func TestM20ProgressStraddlingGlyphByCentre(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	const barWidth = float32(86) // 90px cell, 2px inset each side
+	const inset = float32(2)
+	fullW := renderedTextWidth("50.0%", true)
+	if fullW <= 0 || fullW >= barWidth {
+		t.Fatalf("fullW = %v, want measurable and < %v", fullW, barWidth)
+	}
+	firstGlyphCentre := inset + (barWidth-fullW)/2 + renderedTextWidth("5", true)/2
+	for _, tc := range []struct {
+		name     string
+		fillEdge float32
+		wantLeft string
+	}{
+		{"centre just right of edge", firstGlyphCentre - 0.01, ""},
+		{"centre just left of edge", firstGlyphCentre + 0.01, "5"},
+	} {
+		progress := float64((tc.fillEdge - inset) / barWidth)
+		sp := computeProgressSplit(barWidth, progress, "50.0%")
+		var left string
+		if sp.split {
+			left = sp.leftText
+		} else if sp.singleColor == progressFillTextColor() {
+			left = "50.0%"
+		}
+		if left != tc.wantLeft {
+			t.Fatalf("%s: left part = %q, want %q (split=%v singleColor=%v)",
+				tc.name, left, tc.wantLeft, sp.split, sp.singleColor)
+		}
+	}
+}
+
 // layoutProgressCell builds a progress cell for text at the given
 // fraction and lays it out in a 90x32 cell.
 func layoutProgressCell(t *testing.T, progress float64) (*torrentCell, fyne.WidgetRenderer) {
