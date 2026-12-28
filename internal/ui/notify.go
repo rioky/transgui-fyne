@@ -8,15 +8,21 @@ import (
 )
 
 // isCompletionTransition reports whether next is a finished download
-// compared with prev: prev was actively downloading and next is seeding
-// (or waiting to seed) or has reached 100% progress. A newly-seen
-// torrent (no prev) never counts, so the first poll after start does
-// not spam notifications for already-finished torrents.
+// compared with prev: prev was actively downloading with bytes still
+// left and next is seeding (or waiting to seed) or has reached 100%
+// progress. A newly-seen torrent (no prev) never counts, so the first
+// poll after start does not spam notifications for already-finished
+// torrents. The prev.Progress() < 1.0 guard also suppresses the brief
+// downloading blip libtorrent reports for already-complete torrents
+// at daemon startup (resume check), before it reports seeding.
 func isCompletionTransition(prev, next model.Torrent, prevSeen bool) bool {
 	if !prevSeen {
 		return false
 	}
 	if prev.Status != model.StatusDownloading {
+		return false
+	}
+	if prev.Progress() >= 1.0 {
 		return false
 	}
 	return next.Status == model.StatusSeeding ||

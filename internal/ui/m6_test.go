@@ -33,6 +33,11 @@ func TestIsCompletionTransition(t *testing.T) {
 	if !isCompletionTransition(dl, done, true) {
 		t.Fatal("100% progress should complete")
 	}
+	// Already complete in prev (brief downloading blip at daemon
+	// startup, resume check) then seeding: no completion.
+	if isCompletionTransition(done, seed, true) {
+		t.Fatal("downloading at 100% -> seeding should not complete")
+	}
 }
 
 func TestCompletedTorrents(t *testing.T) {
