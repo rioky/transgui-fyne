@@ -127,7 +127,20 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 		if y < 0 {
 			y = 0
 		}
-		if r.cell.showIcon && r.cell.icon != nil {
+		if r.cell.showProgress {
+			// Percent is strictly centred in the bar (not left
+			// aligned): the text rect spans the bar width and
+			// Alignment centres the glyphs in it.
+			r.cell.text.Alignment = fyne.TextAlignCenter
+			const inset = float32(2)
+			width := size.Width - 2*inset
+			if width < 0 {
+				width = 0
+			}
+			r.cell.text.Resize(fyne.NewSize(width, textH))
+			r.cell.text.Move(fyne.NewPos(inset, y))
+		} else if r.cell.showIcon && r.cell.icon != nil {
+			r.cell.text.Alignment = fyne.TextAlignLeading
 			r.cell.icon.Resize(fyne.NewSize(iconWidth, textH))
 			r.cell.icon.Move(fyne.NewPos(pad, y))
 			width := size.Width - iconTextX
@@ -137,6 +150,7 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 			r.cell.text.Resize(fyne.NewSize(width, textH))
 			r.cell.text.Move(fyne.NewPos(iconTextX, y))
 		} else {
+			r.cell.text.Alignment = fyne.TextAlignLeading
 			if r.cell.icon != nil {
 				r.cell.icon.Resize(fyne.NewSize(0, 0))
 			}
@@ -154,13 +168,26 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 		if r.cell.progressTextBg != nil {
 			if r.cell.showProgress {
 				const inset = float32(2)
+				barWidth := size.Width - 2*inset
+				if barWidth < 0 {
+					barWidth = 0
+				}
 				barHeight := size.Height - 2*inset
 				if barHeight < 0 {
 					barHeight = 0
 				}
+				// Chip centred on the bar, like the percent text
+				// (3px padding on each side of the glyphs).
 				w := progressTextBgWidth(r.cell.text.Text)
-				r.cell.progressTextBg.Resize(fyne.NewSize(w, barHeight))
-				r.cell.progressTextBg.Move(fyne.NewPos(inset, inset))
+				if w > barWidth {
+					w = barWidth
+				}
+				if w <= 0 {
+					r.cell.progressTextBg.Resize(fyne.NewSize(0, 0))
+				} else {
+					r.cell.progressTextBg.Resize(fyne.NewSize(w, barHeight))
+					r.cell.progressTextBg.Move(fyne.NewPos(inset+(barWidth-w)/2, inset))
+				}
 			} else {
 				r.cell.progressTextBg.Resize(fyne.NewSize(0, 0))
 			}
@@ -177,10 +204,9 @@ func (r *torrentCellRenderer) Paint(size fyne.Size) {}
 func (r *torrentCellRenderer) Destroy() {}
 
 // progressTextBgWidth returns the chip width for a percent label:
-// the measured text width plus padding (2px before the text, which
-// sits at x=4 while the chip starts at the bar inset of 2, plus 4px
-// after it). Without a driver the width falls back to 0 and the
-// chip is hidden, leaving plain text over the bar.
+// the measured text width plus 3px padding on each side. Without a
+// driver the width falls back to 0 and the chip is hidden, leaving
+// plain text over the bar.
 func progressTextBgWidth(text string) float32 {
 	if text == "" || fyne.CurrentApp() == nil {
 		return 0

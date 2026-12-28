@@ -47,29 +47,42 @@ func TestM20ProgressTextChipBehindLabel(t *testing.T) {
 	if chip.Size().Width <= 0 || chip.Size().Height <= 0 {
 		t.Fatalf("chip size = %v, want positive (covers text at 50%%)", chip.Size())
 	}
-	if chip.Position() != (fyne.NewPos(2, 2)) {
-		t.Fatalf("chip position = %v, want (2,2) (bar inset)", chip.Position())
+	// Percent is strictly centred: the text rect spans the bar
+	// (inset 2 on each side of the 90px cell) with centred
+	// alignment, and the chip is centred on the same bar.
+	if cell.text.Position().X != 2 || cell.text.Size().Width != 90-4 {
+		t.Fatalf("text at %v x %v, want x=2 width 86 (bar)", cell.text.Position(), cell.text.Size())
 	}
-	if cell.text.Position().X != 4 {
-		t.Fatalf("text X = %v, want 4 (inside the chip)", cell.text.Position().X)
+	if cell.text.Alignment != fyne.TextAlignCenter {
+		t.Fatalf("text alignment = %v, want Center", cell.text.Alignment)
 	}
-	// Chip must extend past the rendered label so no glyph straddles
-	// the fill edge (the text object itself spans the whole cell).
+	if got := chip.Position().X + chip.Size().Width/2; got < 44.99 || got > 45.01 {
+		t.Fatalf("chip centre = %v, want 45 (cell centre)", got)
+	}
+	if chip.Position().Y != 2 {
+		t.Fatalf("chip Y = %v, want 2 (bar inset)", chip.Position().Y)
+	}
+	// Chip must extend past the rendered glyphs on both sides so
+	// no glyph straddles the fill edge.
 	textSz, _ := fyne.CurrentApp().Driver().RenderedTextSize(
 		cell.text.Text, headerTextSize(), fyne.TextStyle{Bold: true}, nil)
 	textW := textSz.Width
 	if textW <= 0 {
 		t.Fatalf("rendered text width = %v, want > 0", textW)
 	}
-	if chip.Position().X+chip.Size().Width <= cell.text.Position().X+textW {
-		t.Fatalf("chip right edge %v should pass label right edge %v",
-			chip.Position().X+chip.Size().Width, cell.text.Position().X+textW)
+	glyphLeft := 45 - textW/2
+	if chip.Position().X >= glyphLeft || chip.Position().X+chip.Size().Width <= glyphLeft+textW {
+		t.Fatalf("chip %v..%v should cover glyphs %v..%v",
+			chip.Position().X, chip.Position().X+chip.Size().Width, glyphLeft, glyphLeft+textW)
 	}
-	// Non-progress cells hide the chip.
+	// Non-progress cells hide the chip and restore left alignment.
 	cell.showProgress = false
 	renderer.Layout(fyne.NewSize(90, 32))
 	if chip.Size() != (fyne.NewSize(0, 0)) {
 		t.Fatalf("chip size for plain cell = %v, want 0x0", chip.Size())
+	}
+	if cell.text.Alignment != fyne.TextAlignLeading || cell.text.Position().X != 4 {
+		t.Fatalf("plain text alignment=%v X=%v, want Leading/4", cell.text.Alignment, cell.text.Position().X)
 	}
 }
 
