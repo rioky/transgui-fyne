@@ -206,6 +206,11 @@ type controller struct {
 	// and on profile switch). Atomic because pollOnce runs on the
 	// pollLoop goroutine while applyProfile runs on the UI goroutine.
 	pollFailures        atomic.Int32
+	// seenComplete holds ids already observed seeding/waiting-to-seed.
+	// A completion notifies only the first time an id leaves the
+	// un-seen state (see freshCompletions in notify.go); the set is
+	// dropped on disconnect / profile switch, like the store.
+	seenComplete map[int64]bool
 	wantFullFetch       atomic.Bool
 	locationFetchFailed bool
 	serverVersion       string
@@ -457,6 +462,7 @@ func (c *controller) applyProfile(prof ServerProfile) {
 	c.locationFetchFailed = false
 	c.pollCount = 0
 	c.pollFailures.Store(0)
+	c.seenComplete = nil
 	c.mobileConnected = false
 	c.mobileFreeSpace = ""
 
@@ -1142,6 +1148,7 @@ func (c *controller) pollLoop() {
 // so repeated failed polls do no extra work.
 func (c *controller) onPollError(err error) {
 	c.mobileConnected = false
+	c.seenComplete = nil
 	fyne.Do(func() {
 		if c.statusLabel != nil {
 			if c.isMobile {
@@ -1237,6 +1244,7 @@ func (c *controller) pollOnce() {
 	}
 	diff := c.store.ApplySnapshot(torrents)
 	completed := completedTorrents(torrents, prevByID)
+	completed, c.seenComplete = freshCompletions(completed, torrents, c.seenComplete)
 	// Full-info fetch (includes downloadDir, not present in the
 	// table-format poll): once at start, every 5th poll, or on a
 	// manual Refresh now.

@@ -464,22 +464,33 @@ func (c *controller) onHeaderClick(colID string) {
 	}
 }
 
-// onColumnDragged updates the column width live during a drag.
+func (c *controller) persistColumnWidths() {
+	if c.app == nil {
+		return
+	}
+	c.app.Preferences().SetString(prefColumnWidths, encodeColumnWidths(c.columnWidths))
+}
+
+// onColumnDragged updates the column width live during a drag and
+// persists it as it goes: DragEnd can be lost when the pointer is
+// released off-window, and the live width alone would be forgotten
+// on the next table rebuild / launch.
 func (c *controller) onColumnDragged(colID string, colIndex int, newWidth int) {
 	if c.columnWidths == nil {
 		c.columnWidths = make(map[string]int)
 	}
-	c.columnWidths[colID] = newWidth
+	c.columnWidths[colID] = clampColumnWidth(newWidth)
+	c.persistColumnWidths()
 	if c.table != nil {
 		c.table.SetColumnWidth(colIndex, float32(newWidth))
 	}
 }
 
-// onColumnDragEnd persists the new width.
+// onColumnDragEnd persists the final width.
 func (c *controller) onColumnDragEnd(colID string, newWidth int) {
 	if c.columnWidths == nil {
 		c.columnWidths = make(map[string]int)
 	}
 	c.columnWidths[colID] = clampColumnWidth(newWidth)
-	c.app.Preferences().SetString(prefColumnWidths, encodeColumnWidths(c.columnWidths))
+	c.persistColumnWidths()
 }

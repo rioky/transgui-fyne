@@ -44,6 +44,34 @@ func completedTorrents(next []model.Torrent, prevByID map[int64]model.Torrent) [
 	return out
 }
 
+// freshCompletions drops completions for torrents already seen
+// seeding/waiting-to-seed, then updates seenComplete from the whole
+// snapshot: completed torrents are marked seen, and a torrent
+// actively re-downloading (progress < 0.99) is unmarked so a later
+// finish notifies again. This suppresses the brief downloading blip
+// libtorrent reports for already-finished torrents at daemon start
+// (resume check): their progress is ~1.0, so the mark survives the
+// blip and the following seeding poll does not re-notify.
+func freshCompletions(completed []model.Torrent, next []model.Torrent, seenComplete map[int64]bool) ([]model.Torrent, map[int64]bool) {
+	if seenComplete == nil {
+		seenComplete = make(map[int64]bool)
+	}
+	var fresh []model.Torrent
+	for _, t := range completed {
+		if !seenComplete[t.ID] {
+			fresh = append(fresh, t)
+		}
+	}
+	for _, t := range next {
+		if t.IsCompleted() {
+			seenComplete[t.ID] = true
+		} else if t.Status == model.StatusDownloading && t.Progress() < 0.99 {
+			delete(seenComplete, t.ID)
+		}
+	}
+	return fresh, seenComplete
+}
+
 // notifyCompletion sends a desktop notification for one finished
 // download. Mobile is skipped (no tray; scheduled notifications are
 // not used). Called from fyne.Do in pollOnce.
