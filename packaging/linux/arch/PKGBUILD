@@ -7,8 +7,9 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/rioky/transgui-fyne"
 license=('GPL-2.0-or-later')
 depends=('glibc' 'gcc-libs' 'mesa' 'wayland' 'libx11' 'libxcursor' 'libxrandr'
-         'libxinerama' 'libxi' 'libxkbcommon' 'dbus' 'hicolor-icon-theme')
-makedepends=('go' 'gcc' 'pkgconf' 'wayland')
+         'libxinerama' 'libxi' 'libxkbcommon' 'libxxf86vm' 'dbus'
+         'hicolor-icon-theme')
+makedepends=('go' 'gcc' 'pkgconf' 'wayland' 'libxxf86vm')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('1d69ffb88aa25be28258511b5c5219378057d05af7bf045b63abb6029397c607')
 

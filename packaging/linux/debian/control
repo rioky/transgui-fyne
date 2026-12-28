@@ -15,7 +15,8 @@ Build-Depends: build-essential,
                libxi-dev,
                libxkbcommon-dev,
                libdbus-1-dev,
-               libwayland-dev
+               libwayland-dev,
+               libxxf86vm-dev
 Standards-Version: 4.7.0
 Homepage: https://github.com/rioky/transgui-fyne
 Rules-Requires-Root: no
