@@ -157,6 +157,8 @@ const (
 	KeyLabelAddMapping              = "label.add_mapping"
 	KeyLabelRemoveMapping           = "label.remove_mapping"
 	KeyLabelClose                   = "label.close"
+	KeyLabelOpen                    = "label.open"
+	KeyLabelCopy                    = "label.copy"
 	KeyLabelRowHeight               = "label.row_height"
 	KeyRowHeightVeryCompact         = "row_height.very_compact"
 	KeyRowHeightCompact             = "row_height.compact"
@@ -474,6 +476,8 @@ var translations = map[string]map[string]string{
 		KeyLabelAddMapping:              "Add mapping",
 		KeyLabelRemoveMapping:           "Remove",
 		KeyLabelClose:                   "Close",
+		KeyLabelOpen:                    "Open",
+		KeyLabelCopy:                    "Copy",
 		KeyLabelRowHeight:               "Row height",
 		KeyRowHeightVeryCompact:         "very compact",
 		KeyRowHeightCompact:             "compact",
@@ -780,6 +784,8 @@ var translations = map[string]map[string]string{
 		KeyLabelAddMapping:              "Добавить маппинг",
 		KeyLabelRemoveMapping:           "Удалить",
 		KeyLabelClose:                   "Закрыть",
+		KeyLabelOpen:                    "Открыть",
+		KeyLabelCopy:                    "Копировать",
 		KeyLabelRowHeight:               "Высота строки",
 		KeyRowHeightVeryCompact:         "очень компактная",
 		KeyRowHeightCompact:             "компактная",

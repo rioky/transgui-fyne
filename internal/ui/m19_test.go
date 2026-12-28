@@ -6,6 +6,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
@@ -173,7 +174,7 @@ func TestM19GeneralSectionHeaderStyle(t *testing.T) {
 		t.Fatalf("section header background %v equals theme background", h.bg.FillColor)
 	}
 	// buildGeneralView leads with a section header for Transfer.
-	v := buildGeneralView(sampleGeneralInfo())
+	v := buildGeneralView(nil, sampleGeneralInfo())
 	if box, ok := v.(*fyne.Container); ok && len(box.Objects) > 0 {
 		if _, ok := box.Objects[0].(*generalSectionHeader); !ok {
 			t.Fatalf("buildGeneralView first object = %T, want *generalSectionHeader", box.Objects[0])
@@ -187,15 +188,47 @@ func TestM19BuildGeneralView(t *testing.T) {
 	defer i18n.SetLanguage(i18n.LangEnglish)
 	i18n.SetLanguage(i18n.LangEnglish)
 
-	if v := buildGeneralView(sampleGeneralInfo()); v == nil {
+	if v := buildGeneralView(nil, sampleGeneralInfo()); v == nil {
 		t.Fatal("buildGeneralView with URL comment = nil")
 	}
 	g := sampleGeneralInfo()
 	g.Comment = "plain comment, not a URL"
-	if v := buildGeneralView(g); v == nil {
+	if v := buildGeneralView(nil, g); v == nil {
 		t.Fatal("buildGeneralView with plain comment = nil")
 	}
-	if v := buildGeneralView(nil); v == nil {
+	if v := buildGeneralView(nil, nil); v == nil {
 		t.Fatal("buildGeneralView(nil) = nil")
+	}
+}
+
+func TestM19BuildGeneralViewCommentLink(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	defer i18n.SetLanguage(i18n.LangEnglish)
+	i18n.SetLanguage(i18n.LangEnglish)
+
+	commentValue := func(t *testing.T, v fyne.CanvasObject) fyne.CanvasObject {
+		t.Helper()
+		box, ok := v.(*fyne.Container)
+		if !ok || len(box.Objects) == 0 {
+			t.Fatalf("buildGeneralView = %T, want *fyne.Container with objects", v)
+		}
+		// Last child is the comment row (label + value).
+		row, ok := box.Objects[len(box.Objects)-1].(*fyne.Container)
+		if !ok || len(row.Objects) < 2 {
+			t.Fatalf("comment row = %T, want *fyne.Container with 2 objects", box.Objects[len(box.Objects)-1])
+		}
+		return row.Objects[1]
+	}
+
+	got := commentValue(t, buildGeneralView(nil, sampleGeneralInfo()))
+	if _, ok := got.(*commentLink); !ok {
+		t.Fatalf("URL comment value = %T, want *commentLink", got)
+	}
+	g := sampleGeneralInfo()
+	g.Comment = "plain comment, not a URL"
+	got = commentValue(t, buildGeneralView(nil, g))
+	if _, ok := got.(*widget.Label); !ok {
+		t.Fatalf("plain comment value = %T, want *widget.Label", got)
 	}
 }

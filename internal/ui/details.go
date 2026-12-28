@@ -90,20 +90,9 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 			}
 		},
 	)
-	c.peerTable.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
-	c.peerTable.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(peerHeaders()) {
-			label.SetText(peerHeaders()[id.Col])
-		}
-	}
-	c.peerTable.SetColumnWidth(0, 180)
-	c.peerTable.SetColumnWidth(1, 70)
-	c.peerTable.SetColumnWidth(2, 220)
-	c.peerTable.SetColumnWidth(3, 80)
-	c.peerTable.SetColumnWidth(4, 90)
-	c.peerTable.SetColumnWidth(5, 90)
-	c.peerTable.SetColumnWidth(6, 100)
-	c.peerTable.SetColumnWidth(7, 60)
+	installDetailHeaders(c.peerTable, peerHeaders, []float32{180, 70, 220, 80, 90, 90, 100, 60}, func() int {
+		return int(c.effectiveRowHeight())
+	})
 	c.peerTable.SetRowHeight(-1, c.effectiveRowHeight())
 
 	// Files tab: expandable file table (see filetree.go). Wanted and
@@ -130,19 +119,9 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 			}
 		},
 	)
-	c.trackerTable.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
-	c.trackerTable.UpdateHeader = func(id widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && id.Col >= 0 && id.Col < len(trackerHeaders()) {
-			label.SetText(trackerHeaders()[id.Col])
-		}
-	}
-	c.trackerTable.SetColumnWidth(0, 420)
-	c.trackerTable.SetColumnWidth(1, 60)
-	c.trackerTable.SetColumnWidth(2, 120)
-	c.trackerTable.SetColumnWidth(3, 80)
-	c.trackerTable.SetColumnWidth(4, 80)
-	c.trackerTable.SetColumnWidth(5, 150)
-	c.trackerTable.SetColumnWidth(6, 160)
+	installDetailHeaders(c.trackerTable, trackerHeaders, []float32{300, 60, 120, 80, 80, 220, 160}, func() int {
+		return int(c.effectiveRowHeight())
+	})
 	c.trackerTable.SetRowHeight(-1, c.effectiveRowHeight())
 
 	tabs := container.NewAppTabs(
@@ -191,7 +170,7 @@ func (c *controller) loadDetails(id int64) {
 				c.detailGeneral = general
 				if c.generalHolder != nil {
 					c.generalHolder.RemoveAll()
-					c.generalHolder.Add(buildGeneralView(general))
+					c.generalHolder.Add(buildGeneralView(c, general))
 					c.generalHolder.Refresh()
 				} else if c.generalLabel != nil {
 					c.generalLabel.SetText(generalInfoText(general))
@@ -913,7 +892,7 @@ func (r *generalSectionHeaderRenderer) Objects() []fyne.CanvasObject {
 // (GridWithColumns(6)), a Torrent grid (GridWithColumns(4)) and a
 // full-width comment row below them. Both section headers are bold,
 // centred and on a background distinct from the pane.
-func buildGeneralView(g *model.GeneralInfo) fyne.CanvasObject {
+func buildGeneralView(c *controller, g *model.GeneralInfo) fyne.CanvasObject {
 	transferHeader := newGeneralSectionHeader(i18n.T(i18n.KeyLabelGeneralTransfer))
 	transferGrid := container.NewGridWithColumns(6)
 	addGeneralPairs(transferGrid, transferPairs(g))
@@ -935,7 +914,7 @@ func buildGeneralView(g *model.GeneralInfo) fyne.CanvasObject {
 		commentValue = lbl
 	} else if isHTTPURL(comment) {
 		if parsed, err := url.Parse(comment); err == nil {
-			commentValue = widget.NewHyperlink(comment, parsed)
+			commentValue = newCommentLink(comment, parsed, c)
 		} else {
 			lbl := widget.NewLabel(truncate(comment, 400))
 			lbl.Wrapping = fyne.TextWrapWord
@@ -990,17 +969,22 @@ func peerCellText(p model.Peer, col int) string {
 func trackerCellText(t model.Tracker, col int) string {
 	switch col {
 	case 0:
-		return truncate(t.AnnounceURL, 120)
+		// Full URL: the cell label truncates with an ellipsis at
+		// the column edge (newTruncatedLabel).
+		return t.AnnounceURL
 	case 1:
 		return fmt.Sprintf("%d", t.Tier)
 	case 2:
+		// tr_tracker_state: 0=inactive, 1=waiting, 2=queued, 3=active.
 		switch t.AnnounceState {
 		case 0:
 			return "stopped"
 		case 1:
-			return "communicating"
-		case 2:
 			return "waiting"
+		case 2:
+			return "queued"
+		case 3:
+			return "communicating"
 		default:
 			return fmt.Sprintf("%d", t.AnnounceState)
 		}

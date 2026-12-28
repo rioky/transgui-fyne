@@ -75,6 +75,55 @@ func (c *controller) clearMultiSelection() {
 	c.pendingModifiers = 0
 }
 
+// selectAllRows selects every row in the current view (Ctrl+A in the
+// torrent grid). The current primary selection is kept when it is
+// still a valid view row, so its details are not reloaded; otherwise
+// row 0 becomes the primary selection and its details are loaded.
+// The anchor is kept when it is still a valid view row, so a
+// following Shift+click ranges from it; with no valid anchor (none
+// set, or a stale one past the end of the view) the anchor falls
+// back to row 0.
+func (c *controller) selectAllRows() {
+	if c == nil || c.store == nil {
+		return
+	}
+	n := c.store.ViewLen()
+	if n == 0 {
+		return
+	}
+	selected := make(map[int]bool, n)
+	for r := 0; r < n; r++ {
+		selected[r] = true
+	}
+	c.selectedRows = selected
+	if c.anchorRow < 0 || c.anchorRow >= n {
+		c.anchorRow = 0
+	}
+	if c.hasSelection && c.selectedRow >= 0 && c.selectedRow < n {
+		c.hasSelection = true
+		c.updateSelectionButtons()
+		if c.table != nil {
+			c.table.Refresh()
+		}
+		return
+	}
+	c.selectedRow = 0
+	c.hasSelection = true
+	t, ok := c.store.TorrentAt(0)
+	if ok {
+		c.selectedID = t.ID
+	} else {
+		c.selectedID = 0
+	}
+	c.updateSelectionButtons()
+	if c.table != nil {
+		c.table.Refresh()
+	}
+	if ok {
+		c.loadDetails(t.ID)
+	}
+}
+
 // sortedSelectedRows returns the selected view rows in ascending order.
 func (c *controller) sortedSelectedRows() []int {
 	rows := make([]int, 0, len(c.selectedRows))

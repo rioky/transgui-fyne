@@ -322,15 +322,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 			}
 		},
 	)
-	peerTable.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
-	peerTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(peerHeaders()) {
-			label.SetText(peerHeaders()[cellID.Col])
-		}
-	}
-	peerTable.SetColumnWidth(0, 140)
-	peerTable.SetColumnWidth(1, 60)
-	peerTable.SetColumnWidth(2, 160)
+	installDetailHeaders(peerTable, peerHeaders, []float32{140, 60, 160}, func() int { return 36 })
 	peerTable.SetRowHeight(-1, 36)
 
 	fileTreeHolder = container.NewMax(buildFileTable(nil, nil, nil, nil, 0))
@@ -344,15 +336,7 @@ func (c *controller) buildMobileDetail(t model.Torrent) fyne.CanvasObject {
 			}
 		},
 	)
-	trackerTable.CreateHeader = func() fyne.CanvasObject { return newTruncatedLabel() }
-	trackerTable.UpdateHeader = func(cellID widget.TableCellID, template fyne.CanvasObject) {
-		if label, ok := template.(*widget.Label); ok && cellID.Col >= 0 && cellID.Col < len(trackerHeaders()) {
-			label.SetText(trackerHeaders()[cellID.Col])
-		}
-	}
-	trackerTable.SetColumnWidth(0, 300)
-	trackerTable.SetColumnWidth(1, 50)
-	trackerTable.SetColumnWidth(2, 100)
+	installDetailHeaders(trackerTable, trackerHeaders, []float32{300, 50, 100}, func() int { return 36 })
 	trackerTable.SetRowHeight(-1, 36)
 
 	detailStatus = widget.NewLabel("")

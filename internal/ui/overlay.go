@@ -102,6 +102,7 @@ var (
 	_ desktop.Hoverable = (*tableContextOverlay)(nil)
 	_ fyne.Tappable     = (*tableContextOverlay)(nil)
 	_ fyne.Focusable    = (*tableContextOverlay)(nil)
+	_ fyne.Shortcutable = (*tableContextOverlay)(nil)
 )
 
 // zeroPaddingTheme delegates to the current app theme but reports
@@ -355,8 +356,8 @@ func (o *tableContextOverlay) MouseOut() {
 
 // FocusGained/FocusLost are no-ops: the overlay takes focus so its
 // TypedKey can handle PageUp/PageDown/Home/End (stock Table.TypedKey
-// only knows arrows and Space), delegating every other key to the
-// table. The whole-row selection is the overlay/controller's own
+// only knows arrows and Space) and its TypedShortcut can handle
+// Ctrl+A, delegating every other key to the table. The whole-row selection is the overlay/controller's own
 // state, not Table's focus marker, so losing Table focus is free.
 func (o *tableContextOverlay) FocusGained() {}
 func (o *tableContextOverlay) FocusLost()   {}
@@ -396,8 +397,24 @@ func (o *tableContextOverlay) TypedKey(ev *fyne.KeyEvent) {
 				o.gotoRow(rows - 1)
 			}
 		}
+	case fyne.KeyA:
+		// Ctrl+A never reaches TypedKey: fyne.KeyEvent carries no
+		// modifier, and the driver turns Ctrl+A into a
+		// ShortcutSelectAll (see TypedShortcut) before TypedKey.
+		// A plain 'a' just delegates to the Table.
+		o.table.TypedKey(ev)
 	default:
 		o.table.TypedKey(ev)
+	}
+}
+
+// TypedShortcut handles Ctrl+A, which the driver reports as a
+// ShortcutSelectAll rather than a TypedKey (fyne.KeyEvent has no
+// modifier). The widget.Table has no TypedShortcut, so other
+// shortcuts are ignored.
+func (o *tableContextOverlay) TypedShortcut(s fyne.Shortcut) {
+	if _, ok := s.(*fyne.ShortcutSelectAll); ok && o.ctrl != nil {
+		o.ctrl.selectAllRows()
 	}
 }
 
