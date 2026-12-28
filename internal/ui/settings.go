@@ -627,11 +627,10 @@ func (c *controller) showSettingsTabbed() {
 		if c.window != nil && c.window.Canvas() != nil {
 			windowSize = c.window.Canvas().Size()
 		}
-		d.Resize(settingsDialogSize(windowSize))
+		c.showDialog(d, settingsDialogSize(windowSize))
 	} else {
-		d.Resize(c.dialogSize())
+		c.showDialog(d, fyne.NewSize(0, 0))
 	}
-	d.Show()
 }
 
 // showPathMappingsDialog manages remote -> local path mappings.
@@ -706,10 +705,5 @@ func (c *controller) showPathMappingsDialog() {
 		}
 		c.savePathMappings(mappings)
 	}, c.window)
-	if !c.isMobile {
-		d.Resize(fyne.NewSize(720, 560))
-	} else {
-		d.Resize(c.dialogSize())
-	}
-	d.Show()
+	c.showDialog(d, fyne.NewSize(720, 560))
 }

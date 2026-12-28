@@ -104,7 +104,7 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 			state.refresh()
 		}, c.window)
 		d.SetFilter(storage.NewExtensionFileFilter([]string{".torrent"}))
-		d.Show()
+		c.showDialog(d, fyne.NewSize(0, 0))
 	})
 
 	// Pending list: fixed-height scroll area so a dozen files do not
@@ -315,7 +315,7 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 				}
 				list := fyne.NewContainerWithLayout(fixedHeightLayout{height: pendingListHeight(c.isMobile)},
 					container.NewVScroll(listBox))
-				dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogAddDuplicate),
+				dupDialog := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogAddDuplicate),
 					i18n.T(i18n.KeyLabelYes), i18n.T(i18n.KeyLabelNo),
 					container.NewVBox(question, list), func(update bool) {
 						if !update {
@@ -338,16 +338,12 @@ func (c *controller) showAddTorrentWith(initial []pendingAdd) {
 							}
 							finish()
 						}()
-					}, c.window).Show()
+					}, c.window)
+				c.showDialog(dupDialog, fyne.NewSize(0, 0))
 			})
 		}()
 	}, c.window)
-	if !c.isMobile {
-		d.Resize(fyne.NewSize(680, 720))
-	} else {
-		d.Resize(c.dialogSize())
-	}
-	d.Show()
+	c.showDialog(d, fyne.NewSize(680, 720))
 }
 
 // onFilesDropped handles drag&drop of files onto the main window

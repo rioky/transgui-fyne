@@ -70,10 +70,5 @@ func (c *controller) showMoveToDialog() {
 			})
 		}()
 	}, c.window)
-	if !c.isMobile {
-		d.Resize(fyne.NewSize(480, 220))
-	} else {
-		d.Resize(c.dialogSize())
-	}
-	d.Show()
+	c.showDialog(d, fyne.NewSize(480, 220))
 }

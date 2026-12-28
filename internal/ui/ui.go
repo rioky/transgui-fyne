@@ -910,14 +910,15 @@ func (c *controller) verifyByID(id int64, name string) {
 		widget.NewLabel(fmt.Sprintf("%s %q?", i18n.T(i18n.KeyVerify), truncate(name, 80))),
 		widget.NewLabel(i18n.T(i18n.KeyLabelVerifyConfirmText)),
 	)
-	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogVerifyConfirm), i18n.T(i18n.KeyVerify), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
+	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogVerifyConfirm), i18n.T(i18n.KeyVerify), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
 		if !confirmed {
 			return
 		}
 		c.runTorrentActionByID(i18n.T(i18n.KeyVerify), id, name, func(client *rpc.Client, id int64) error {
 			return client.TorrentVerify([]int64{id})
 		})
-	}, c.window).Show()
+	}, c.window)
+	c.showDialog(d, fyne.NewSize(0, 0))
 }
 
 func (c *controller) startSelected() {
@@ -945,14 +946,15 @@ func (c *controller) verifySelected() {
 			widget.NewLabel(fmt.Sprintf("%s %d torrents?", i18n.T(i18n.KeyVerify), len(ids))),
 			widget.NewLabel(i18n.T(i18n.KeyLabelVerifyConfirmText)),
 		)
-		dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogVerifyConfirm), i18n.T(i18n.KeyVerify), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
+		d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogVerifyConfirm), i18n.T(i18n.KeyVerify), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
 			if !confirmed {
 				return
 			}
 			c.runTorrentAction(i18n.T(i18n.KeyVerify), func(client *rpc.Client, id int64) error {
 				return client.TorrentVerify([]int64{id})
 			})
-		}, c.window).Show()
+		}, c.window)
+		c.showDialog(d, fyne.NewSize(0, 0))
 		return
 	}
 	c.runTorrentAction(i18n.T(i18n.KeyVerify), func(client *rpc.Client, id int64) error {
@@ -989,7 +991,7 @@ func (c *controller) removeByIDs(ids []int64) {
 		widget.NewLabel(i18n.T(i18n.KeyLabelRemoveConfirmText)),
 		deleteCheck,
 	)
-	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogRemoveConfirm), i18n.T(i18n.KeyRemove), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
+	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogRemoveConfirm), i18n.T(i18n.KeyRemove), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
 		if !confirmed {
 			return
 		}
@@ -1006,7 +1008,8 @@ func (c *controller) removeByIDs(ids []int64) {
 				c.requestRefresh()
 			})
 		}()
-	}, c.window).Show()
+	}, c.window)
+	c.showDialog(d, fyne.NewSize(0, 0))
 }
 
 // removeByID asks for confirmation, then removes one torrent.
@@ -1017,7 +1020,7 @@ func (c *controller) removeByID(id int64, name string) {
 		widget.NewLabel(i18n.T(i18n.KeyLabelRemoveConfirmText)),
 		deleteCheck,
 	)
-	dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogRemoveConfirm), i18n.T(i18n.KeyRemove), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
+	d := dialog.NewCustomConfirm(i18n.T(i18n.KeyDialogRemoveConfirm), i18n.T(i18n.KeyRemove), i18n.T(i18n.KeyLabelCancel), content, func(confirmed bool) {
 		if !confirmed {
 			return
 		}
@@ -1034,7 +1037,8 @@ func (c *controller) removeByID(id int64, name string) {
 				c.requestRefresh()
 			})
 		}()
-	}, c.window).Show()
+	}, c.window)
+	c.showDialog(d, fyne.NewSize(0, 0))
 }
 
 // runIDsAction runs fn once with every selected torrent id (falling

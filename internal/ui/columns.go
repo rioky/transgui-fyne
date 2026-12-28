@@ -368,12 +368,7 @@ func (c *controller) showColumnsDialog() {
 		}, c.window)
 	// The dialog lists all 22 columns, so it needs more room than the
 	// generic form-dialog size, and is scrollable so it is not cut off.
-	if !c.isMobile {
-		d.Resize(fyne.NewSize(560, 640))
-	} else {
-		d.Resize(c.dialogSize())
-	}
-	d.Show()
+	c.showDialog(d, fyne.NewSize(560, 640))
 }
 
 // rebuildTable recreates the desktop table with the current column
