@@ -444,10 +444,12 @@ func (r *fileTableCellRenderer) Objects() []fyne.CanvasObject {
 }
 
 // fileTableRowHeight returns the row height for buildFileTable:
-// read-only (mobile) rows stay at 28, while rows with in-grid
-// Check/Select controls use at least 40 (the controls need the
-// room) and honour the user's rowHeight when it is larger.
-// A non-positive rowHeight defaults to 32 before the 40px floor.
+// read-only (mobile) rows stay at 28, while desktop rows with
+// in-grid Check/Select controls follow the user's rowHeight
+// setting (20px minimum, as in the peer/tracker tables); the
+// controls are clamped to the cell height in layoutControl, so
+// small rows show them squashed rather than pinned at 40px.
+// A non-positive rowHeight defaults to 32.
 func fileTableRowHeight(rowHeight int, hasControls bool) float32 {
 	if !hasControls {
 		return 28
@@ -455,7 +457,7 @@ func fileTableRowHeight(rowHeight int, hasControls bool) float32 {
 	if rowHeight <= 0 {
 		rowHeight = 32
 	}
-	return float32(max(rowHeight, 40))
+	return float32(headerHeightForRowHeight(rowHeight))
 }
 
 // buildFileTable returns an expandable Table for files with columns
@@ -467,8 +469,8 @@ func fileTableRowHeight(rowHeight int, hasControls bool) float32 {
 // Select in the Priority column for file rows; nil (mobile) keeps
 // both columns read-only text. rowHeight, when non-nil, supplies
 // the controller's ui.rowHeight setting live (<=0 defaults to 32);
-// it only affects the desktop rows, which are floored at 40px for
-// the in-grid controls.
+// it only affects the desktop rows (20px minimum, controls
+// clamped to the cell height).
 func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted func(n *fileNode, wanted bool), onPriority func(n *fileNode, priority int), rowHeight func() int) *widget.Table {
 	roots := buildFileNodes(files)
 	visible := visibleFileNodes(roots)

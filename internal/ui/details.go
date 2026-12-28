@@ -62,8 +62,7 @@ func (c *controller) effectiveRowHeight() float32 {
 // details-pane tables (Peers, Trackers and Files), which are built
 // once and would otherwise keep the height from startup. The header
 // heights follow automatically: installDetailHeaders reads the
-// rowHeight live, and Refresh re-layouts the header row. The Files
-// table keeps its 40px floor for the in-grid controls.
+// rowHeight live, and Refresh re-layouts the header row.
 func (c *controller) applyRowHeight() {
 	if c.peerTable != nil {
 		c.peerTable.SetRowHeight(-1, c.effectiveRowHeight())

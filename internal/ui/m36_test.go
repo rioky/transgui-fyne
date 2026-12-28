@@ -7,6 +7,8 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
+
+	"transgui-fyne/internal/model"
 )
 
 // tableCellSizeHeight reads the Table's unexported cellSize, whose
@@ -49,9 +51,10 @@ func TestM36DetailsPaneUsesRestoredRowHeight(t *testing.T) {
 	if got := tableCellSizeHeight(t, c.trackerTable); got != 20 {
 		t.Fatalf("trackerTable cellSize height after applyRowHeight = %v, want 20", got)
 	}
-	// Files keep their 40px floor for the in-grid controls.
-	if got := tableCellSizeHeight(t, c.fileTable); got != 40 {
-		t.Fatalf("fileTable cellSize height after applyRowHeight = %v, want 40 (floor)", got)
+	// Files follow the setting like Peers/Trackers now (controls
+	// are clamped to the cell height instead of pinning a floor).
+	if got := tableCellSizeHeight(t, c.fileTable); got != 20 {
+		t.Fatalf("fileTable cellSize height after applyRowHeight = %v, want 20", got)
 	}
 }
 
@@ -107,5 +110,40 @@ func TestM36DetailCellsCentreText(t *testing.T) {
 	gr.Layout(fyne.NewSize(200, 48))
 	if y := gr.text.Position().Y; y <= 0 || y+gr.text.Size().Height > 48 {
 		t.Fatalf("generalCell text y=%v height=%v in 48px row, want centred inside", y, gr.text.Size().Height)
+	}
+}
+
+// TestM36RenderedFileTableFollowsLiveRowHeight renders a desktop
+// file table and changes the live row-height source the way
+// applyRowHeight does, checking the rendered data-row height
+// (cellSize) follows both ways, not just at build time.
+func TestM36RenderedFileTableFollowsLiveRowHeight(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	w := app.NewWindow("test")
+	defer w.Close()
+	rh := 32
+	tbl := buildFileTable([]model.FileInfo{{Name: "a.txt", Length: 100}},
+		nil,
+		func(n *fileNode, wanted bool) {},
+		func(n *fileNode, priority int) {},
+		func() int { return rh })
+	w.SetContent(tbl)
+	w.Resize(fyne.NewSize(800, 400))
+	tbl.Refresh()
+	if got := tableCellSizeHeight(t, tbl); got != 32 {
+		t.Fatalf("rendered file table cellSize height at rowHeight 32 = %v, want 32", got)
+	}
+	rh = 48
+	tbl.SetRowHeight(-1, fileTableRowHeight(rh, true))
+	tbl.Refresh()
+	if got := tableCellSizeHeight(t, tbl); got != 48 {
+		t.Fatalf("rendered file table cellSize height at rowHeight 48 = %v, want 48", got)
+	}
+	rh = 20
+	tbl.SetRowHeight(-1, fileTableRowHeight(rh, true))
+	tbl.Refresh()
+	if got := tableCellSizeHeight(t, tbl); got != 20 {
+		t.Fatalf("rendered file table cellSize height at rowHeight 20 = %v, want 20", got)
 	}
 }

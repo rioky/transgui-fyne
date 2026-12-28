@@ -24,7 +24,7 @@ const detailHeaderMinWidth = 40
 
 // detailHeaderGripWidth is the right-edge zone that starts a drag and
 // reports an HResize cursor; the visible grip line is 4px wide and
-// centred in it.
+// flush with the zone's right edge (the column junction).
 const detailHeaderGripWidth = 16
 
 // detailHeaderState is shared by every pooled header cell of one
@@ -184,9 +184,10 @@ func (r *detailCellRenderer) Objects() []fyne.CanvasObject {
 
 // detailHeaderCell is one detail-table header cell. Its renderer draws
 // bold canvas.Text left-aligned with 4px padding, vertically centred,
-// plus a 4px grip line centred in the 16px right-edge zone. A press in
-// the grip zone starts a drag; MouseMoved resizes from the absolute-X
-// delta and MouseUp / a button-less MouseMoved ends it.
+// plus a 4px grip line flush with the right edge of the 16px
+// right-edge zone. A press in the grip zone starts a drag; MouseMoved
+// resizes from the absolute-X delta and MouseUp / a button-less
+// MouseMoved ends it.
 type detailHeaderCell struct {
 	widget.BaseWidget
 
@@ -341,12 +342,11 @@ func (r *detailHeaderRenderer) Layout(size fyne.Size) {
 		if size.Width < gripW {
 			gripW = size.Width
 		}
-		x := float32(0)
-		if size.Width > detailHeaderGripWidth {
-			x = size.Width - detailHeaderGripWidth + (detailHeaderGripWidth-gripW)/2
-		}
 		r.grip.Resize(fyne.NewSize(gripW, size.Height))
-		r.grip.Move(fyne.NewPos(x, 0))
+		// Flush with the cell's right edge, i.e. on the column
+		// junction, as in the main table's headerGripRenderer;
+		// centring the line in the 16px zone left it 6px detached.
+		r.grip.Move(fyne.NewPos(size.Width-gripW, 0))
 	}
 }
 

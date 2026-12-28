@@ -229,7 +229,7 @@ func TestM21ScrollEntryScrolledMovesScrollOffset(t *testing.T) {
 	}
 }
 
-func TestM21FileTableRowHeightHonoursSettingWithControlFloor(t *testing.T) {
+func TestM21FileTableRowHeightFollowsSetting(t *testing.T) {
 	cases := []struct {
 		rowHeight  int
 		hasControl bool
@@ -237,11 +237,12 @@ func TestM21FileTableRowHeightHonoursSettingWithControlFloor(t *testing.T) {
 	}{
 		{0, false, 28},   // mobile / read-only
 		{48, false, 28},  // setting ignored without in-grid controls
-		{0, true, 40},    // default 32 floored to 40
-		{16, true, 40},   // below floor
-		{32, true, 40},   // below floor
+		{0, true, 32},    // default 32
+		{16, true, 20},  // 20px minimum, as in peer/tracker tables
+		{24, true, 24},
+		{32, true, 32},  // controls clamp to the cell height
 		{40, true, 40},
-		{48, true, 48},   // setting above floor wins
+		{48, true, 48},
 	}
 	for _, tc := range cases {
 		if got := fileTableRowHeight(tc.rowHeight, tc.hasControl); got != tc.want {

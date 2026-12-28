@@ -55,6 +55,36 @@ func TestDetailHeaderInstall(t *testing.T) {
 	}
 }
 
+// TestDetailHeaderGripFlush checks the visible grip line sits
+// flush with the cell's right edge (the column junction), as in
+// the main table, not centred 6px inside the 16px grip zone.
+func TestDetailHeaderGripFlush(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+
+	table := widget.NewTable(
+		func() (int, int) { return 0, len(trackerHeaders()) },
+		func() fyne.CanvasObject { return newTruncatedLabel() },
+		func(widget.TableCellID, fyne.CanvasObject) {},
+	)
+	installDetailHeaders(table, trackerHeaders, []float32{300, 60, 120, 80, 80, 220, 160}, func() int { return 32 })
+	cell, ok := table.CreateHeader().(*detailHeaderCell)
+	if !ok {
+		t.Fatalf("CreateHeader = %T, want *detailHeaderCell", table.CreateHeader())
+	}
+	r, ok := cell.CreateRenderer().(*detailHeaderRenderer)
+	if !ok || r.grip == nil {
+		t.Fatalf("detail header renderer = %T, want *detailHeaderRenderer with grip", cell.CreateRenderer())
+	}
+	r.Layout(fyne.NewSize(300, 32))
+	if got := r.grip.Position().X + r.grip.Size().Width; got != 300 {
+		t.Fatalf("grip right edge = %v, want 300 (flush with cell right edge)", got)
+	}
+	if r.grip.Size().Width != 4 {
+		t.Fatalf("grip width = %v, want 4", r.grip.Size().Width)
+	}
+}
+
 func TestDetailHeaderGripDrag(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
