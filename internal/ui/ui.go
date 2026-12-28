@@ -1131,6 +1131,14 @@ func (c *controller) onPollError(err error) {
 			!c.locationFetchFailed && c.mobileFreeSpace == "" && c.pollCount == 0 {
 			return
 		}
+		// Drop the table's own selectedCell too: Refresh() alone
+		// keeps it, so a click on the same row index after the
+		// reconnect would be a Table.Select early-return no-op and
+		// load no details (same fix as onHeaderClick). UnselectAll
+		// fires OnUnselected, which clears the details pane too.
+		if c.table != nil {
+			c.table.UnselectAll()
+		}
 		// Discard in-flight detail fetches from the old connection.
 		c.detailGen.Add(1)
 		c.mobileDetailGen.Add(1)
