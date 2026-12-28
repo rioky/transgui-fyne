@@ -2,6 +2,8 @@
 #   rpmbuild -bb packaging/linux/transgui-fyne.spec
 # Requires Go >= 1.25.5 and the Fyne/GLFW C dependencies below.
 # Bump Version (and Release) on each release; see packaging/linux/README.md.
+# The binary is built with -s -w, so there is no debug info to split.
+%global debug_package %{nil}
 Name:           transgui-fyne
 Version:        0.2.1
 Release:        1%{?dist}
