@@ -696,6 +696,7 @@ func (c *controller) buildTable() *widget.Table {
 				cell.text.Text = ""
 				cell.showProgress = false
 				cell.progress = 0
+				cell.progressFull = ""
 				cell.showIcon = false
 				if cell.icon != nil {
 					cell.icon.Text = ""
@@ -729,11 +730,13 @@ func (c *controller) buildTable() *widget.Table {
 			if defs[id.Col].ID == colIDProgress {
 				cell.showProgress = true
 				cell.progress = t.Progress()
+				cell.progressFull = cell.text.Text
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{Bold: true}
 			} else {
 				cell.showProgress = false
 				cell.progress = 0
+				cell.progressFull = ""
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{}
 			}

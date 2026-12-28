@@ -14,75 +14,106 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-func TestM20ProgressTextBgWidthCoversLabel(t *testing.T) {
+func TestM20RenderedTextWidth(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
-	if got := progressTextBgWidth("50.0%"); got <= 0 {
-		t.Fatalf("progressTextBgWidth = %v, want > 0", got)
+	if got := renderedTextWidth("50.0%", true); got <= 0 {
+		t.Fatalf("renderedTextWidth = %v, want > 0", got)
 	}
-	if got := progressTextBgWidth(""); got != 0 {
-		t.Fatalf("progressTextBgWidth empty = %v, want 0", got)
+	if got := renderedTextWidth("", true); got != 0 {
+		t.Fatalf("renderedTextWidth empty = %v, want 0", got)
 	}
-	// A longer label needs a wider chip.
-	if progressTextBgWidth("100.0%") <= progressTextBgWidth("0.0%") {
-		t.Fatal("chip width should grow with label length")
+	if renderedTextWidth("100.0%", true) <= renderedTextWidth("0.0%", true) {
+		t.Fatal("rendered width should grow with label length")
 	}
 }
 
-func TestM20ProgressTextChipBehindLabel(t *testing.T) {
-	app := test.NewApp()
-	defer app.Quit()
+// layoutProgressCell builds a progress cell for text at the given
+// fraction and lays it out in a 90x32 cell.
+func layoutProgressCell(t *testing.T, progress float64) (*torrentCell, fyne.WidgetRenderer) {
+	t.Helper()
 	cell, ok := newTorrentCell().(*torrentCell)
 	if !ok {
 		t.Fatal("newTorrentCell should return *torrentCell")
 	}
 	cell.showProgress = true
-	cell.progress = 0.5
+	cell.progress = progress
+	cell.progressFull = "50.0%"
 	cell.text.Text = "50.0%"
 	cell.text.TextStyle = fyne.TextStyle{Bold: true}
 	renderer := cell.CreateRenderer()
 	renderer.Refresh()
 	renderer.Layout(fyne.NewSize(90, 32))
-	chip := cell.progressTextBg
-	if chip.Size().Width <= 0 || chip.Size().Height <= 0 {
-		t.Fatalf("chip size = %v, want positive (covers text at 50%%)", chip.Size())
+	return cell, renderer
+}
+
+func sameColor(a, b interface{ RGBA() (uint32, uint32, uint32, uint32) }) bool {
+	ar, ag, ab, aa := a.RGBA()
+	br, bg, bb, ba := b.RGBA()
+	return ar == br && ag == bg && ab == bb && aa == ba
+}
+
+func TestM20ProgressSplitAtFillEdge(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	// At 50% the centred percent straddles the fill edge: it must
+	// be split, contiguous, centred, and coloured per side.
+	cell, _ := layoutProgressCell(t, 0.5)
+	if cell.text.Text+cell.text2.Text != "50.0%" {
+		t.Fatalf("split parts = %q + %q, want 50.0%%", cell.text.Text, cell.text2.Text)
 	}
-	// Percent is strictly centred: the text rect spans the bar
-	// (inset 2 on each side of the 90px cell) with centred
-	// alignment, and the chip is centred on the same bar.
-	if cell.text.Position().X != 2 || cell.text.Size().Width != 90-4 {
-		t.Fatalf("text at %v x %v, want x=2 width 86 (bar)", cell.text.Position(), cell.text.Size())
+	if cell.text2.Size().Width <= 0 {
+		t.Fatalf("second part width = %v, want > 0 at 50%%", cell.text2.Size().Width)
 	}
-	if cell.text.Alignment != fyne.TextAlignCenter {
-		t.Fatalf("text alignment = %v, want Center", cell.text.Alignment)
+	if cell.text.Position().X+cell.text.Size().Width != cell.text2.Position().X {
+		t.Fatalf("parts not contiguous: first ends %v, second starts %v",
+			cell.text.Position().X+cell.text.Size().Width, cell.text2.Position().X)
 	}
-	if got := chip.Position().X + chip.Size().Width/2; got < 44.99 || got > 45.01 {
-		t.Fatalf("chip centre = %v, want 45 (cell centre)", got)
+	if got := cell.text.Position().X + (cell.text.Size().Width+cell.text2.Size().Width)/2; got < 44.99 || got > 45.01 {
+		t.Fatalf("percent centre = %v, want 45 (cell centre)", got)
 	}
-	if chip.Position().Y != 2 {
-		t.Fatalf("chip Y = %v, want 2 (bar inset)", chip.Position().Y)
+	if !sameColor(cell.text.Color, progressFillTextColor()) {
+		t.Fatalf("left part colour = %v, want fill colour %v", cell.text.Color, progressFillTextColor())
 	}
-	// Chip must extend past the rendered glyphs on both sides so
-	// no glyph straddles the fill edge.
-	textSz, _ := fyne.CurrentApp().Driver().RenderedTextSize(
-		cell.text.Text, headerTextSize(), fyne.TextStyle{Bold: true}, nil)
-	textW := textSz.Width
-	if textW <= 0 {
-		t.Fatalf("rendered text width = %v, want > 0", textW)
+	if !sameColor(cell.text2.Color, headerTextColor()) {
+		t.Fatalf("right part colour = %v, want foreground %v", cell.text2.Color, headerTextColor())
 	}
-	glyphLeft := 45 - textW/2
-	if chip.Position().X >= glyphLeft || chip.Position().X+chip.Size().Width <= glyphLeft+textW {
-		t.Fatalf("chip %v..%v should cover glyphs %v..%v",
-			chip.Position().X, chip.Position().X+chip.Size().Width, glyphLeft, glyphLeft+textW)
+	if cell.text.Position().Y != cell.text2.Position().Y {
+		t.Fatalf("parts Y differ: %v vs %v", cell.text.Position().Y, cell.text2.Position().Y)
 	}
-	// Non-progress cells hide the chip and restore left alignment.
+
+	// At 0% the whole percent lies on the track: one foreground
+	// text, centred, second part hidden.
+	cell, _ = layoutProgressCell(t, 0)
+	if cell.text.Text != "50.0%" || cell.text2.Size().Width != 0 {
+		t.Fatalf("0%%: text=%q second width=%v, want full text and hidden second", cell.text.Text, cell.text2.Size().Width)
+	}
+	if !sameColor(cell.text.Color, headerTextColor()) {
+		t.Fatalf("0%% text colour = %v, want foreground", cell.text.Color)
+	}
+	if got := cell.text.Position().X + cell.text.Size().Width/2; got < 44.99 || got > 45.01 {
+		t.Fatalf("0%% percent centre = %v, want 45", got)
+	}
+	// At 100% the whole percent lies on the fill: one fill-coloured
+	// text, centred, second part hidden.
+	cell, _ = layoutProgressCell(t, 1)
+	if cell.text.Text != "50.0%" || cell.text2.Size().Width != 0 {
+		t.Fatalf("100%%: text=%q second width=%v, want full text and hidden second", cell.text.Text, cell.text2.Size().Width)
+	}
+	if !sameColor(cell.text.Color, progressFillTextColor()) {
+		t.Fatalf("100%% text colour = %v, want fill colour %v", cell.text.Color, progressFillTextColor())
+	}
+
+	// Non-progress cells restore left alignment and hide the second
+	// part.
+	cell, renderer := layoutProgressCell(t, 0.5)
 	cell.showProgress = false
+	cell.progressFull = ""
+	cell.text.Text = "50.0%"
 	renderer.Layout(fyne.NewSize(90, 32))
-	if chip.Size() != (fyne.NewSize(0, 0)) {
-		t.Fatalf("chip size for plain cell = %v, want 0x0", chip.Size())
-	}
-	if cell.text.Alignment != fyne.TextAlignLeading || cell.text.Position().X != 4 {
-		t.Fatalf("plain text alignment=%v X=%v, want Leading/4", cell.text.Alignment, cell.text.Position().X)
+	if cell.text2.Size().Width != 0 || cell.text.Alignment != fyne.TextAlignLeading || cell.text.Position().X != 4 {
+		t.Fatalf("plain cell: second width=%v alignment=%v X=%v, want 0/Leading/4",
+			cell.text2.Size().Width, cell.text.Alignment, cell.text.Position().X)
 	}
 }
 

@@ -92,9 +92,19 @@ func TestTorrentCellIconFixedSlot(t *testing.T) {
 	if cell.icon.Position().Y != cell.text.Position().Y {
 		t.Fatalf("icon Y = %v, want centred like text (%v)", cell.icon.Position().Y, cell.text.Position().Y)
 	}
-	// Objects must include the icon before the text.
+	// Objects must include the icon immediately before the text
+	// (the split-progress second text follows the text).
 	objs := r.Objects()
-	if len(objs) < 3 || objs[len(objs)-2] != fyne.CanvasObject(cell.icon) || objs[len(objs)-1] != fyne.CanvasObject(cell.text) {
+	iconIdx, textIdx := -1, -1
+	for i, o := range objs {
+		if o == fyne.CanvasObject(cell.icon) {
+			iconIdx = i
+		}
+		if o == fyne.CanvasObject(cell.text) {
+			textIdx = i
+		}
+	}
+	if iconIdx < 0 || textIdx != iconIdx+1 {
 		t.Fatalf("Objects() = %v, want icon immediately before text", objs)
 	}
 	// Switching the same template to a non-name column restores x=4.
