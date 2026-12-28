@@ -704,6 +704,9 @@ func (c *controller) buildTable() *widget.Table {
 				}
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{}
+				if cell.text2 != nil {
+					cell.text2.Resize(fyne.NewSize(0, 0))
+				}
 				cell.text.Refresh()
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
 				cell.bg.Refresh()
@@ -733,12 +736,19 @@ func (c *controller) buildTable() *widget.Table {
 				cell.progressFull = cell.text.Text
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{Bold: true}
+				// Fyne lays cells out before updating them and
+				// only re-lays them out on resize, so position
+				// the split percent here, not only in Layout.
+				cell.applyProgressText()
 			} else {
 				cell.showProgress = false
 				cell.progress = 0
 				cell.progressFull = ""
 				cell.text.Color = headerTextColor()
 				cell.text.TextStyle = fyne.TextStyle{}
+				if cell.text2 != nil {
+					cell.text2.Resize(fyne.NewSize(0, 0))
+				}
 			}
 			cell.text.Refresh()
 			if c.selectedRows[id.Row] {

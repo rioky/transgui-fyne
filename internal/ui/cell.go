@@ -133,7 +133,7 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 			y = 0
 		}
 		if r.cell.showProgress {
-			r.layoutProgressText(size.Width, textH, y)
+			r.cell.positionProgressText(size.Width, textH, y)
 		} else if r.cell.showIcon && r.cell.icon != nil {
 			r.cell.text.Alignment = fyne.TextAlignLeading
 			r.cell.icon.Resize(fyne.NewSize(iconWidth, textH))
@@ -163,46 +163,45 @@ func (r *torrentCellRenderer) Layout(size fyne.Size) {
 	}
 }
 
-// layoutProgressText draws the percent strictly centred in the bar,
-// split at the fill edge like the original DrawProgressCell: the
-// part over the fill uses a colour contrasting the fill, the part
+// progressSplit is the layout of a centred percent cut at the
+// fill edge: either a single text (split=false) in singleColor,
+// or two contiguous parts, left over the fill and right over the
+// track.
+type progressSplit struct {
+	split       bool
+	startX      float32
+	leftW       float32
+	rightW      float32
+	leftText    string
+	rightText   string
+	leftColor   color.Color
+	rightColor  color.Color
+	singleColor color.Color
+	centered    bool
+}
+
+// progressSplitFor computes the split of the full percent for a
+// bar of barWidth, like the original DrawProgressCell: the part
+// over the fill uses a colour contrasting the fill, the part
 // over the track uses the foreground colour. When the whole
-// percent lies on one side (or it cannot be measured), it is drawn
-// as one text in the matching colour.
-func (r *torrentCellRenderer) layoutProgressText(cellWidth, textH, y float32) {
+// percent lies on one side it is drawn as one leading text in
+// that side's colour; when it cannot be measured (or is wider
+// than the bar) it is one centred text coloured by which side
+// of the fill edge the bar centre falls on.
+func (c *torrentCell) progressSplitFor(barWidth float32, source string) progressSplit {
 	const inset = float32(2)
-	barWidth := cellWidth - 2*inset
-	if barWidth < 0 {
-		barWidth = 0
-	}
-	hideSecond := func() {
-		if r.cell.text2 != nil {
-			r.cell.text2.Resize(fyne.NewSize(0, 0))
-		}
-	}
-	source := r.cell.progressFull
-	if source == "" {
-		source = r.cell.text.Text
+	if barWidth <= 0 {
+		return progressSplit{centered: true, singleColor: headerTextColor()}
 	}
 	fullW := renderedTextWidth(source, true)
-	if fullW <= 0 || fullW >= barWidth || barWidth <= 0 {
-		// No measurement, or the percent is wider than the bar:
-		// one centred text, coloured by which side of the fill
-		// edge the bar centre falls on.
-		r.cell.text.Text = source
-		r.cell.text.Alignment = fyne.TextAlignCenter
-		if progressFillWidth(barWidth, r.cell.progress) > barWidth/2 {
-			r.cell.text.Color = progressFillTextColor()
-		} else {
-			r.cell.text.Color = headerTextColor()
+	if fullW <= 0 || fullW >= barWidth {
+		if progressFillWidth(barWidth, c.progress) > barWidth/2 {
+			return progressSplit{centered: true, singleColor: progressFillTextColor()}
 		}
-		r.cell.text.Resize(fyne.NewSize(barWidth, textH))
-		r.cell.text.Move(fyne.NewPos(inset, y))
-		hideSecond()
-		return
+		return progressSplit{centered: true, singleColor: headerTextColor()}
 	}
 	startX := inset + (barWidth-fullW)/2
-	fillEdge := inset + progressFillWidth(barWidth, r.cell.progress)
+	fillEdge := inset + progressFillWidth(barWidth, c.progress)
 	// Largest prefix of the percent that still fits left of the
 	// fill edge; the next glyph belongs to the track side.
 	runes := []rune(source)
@@ -214,40 +213,89 @@ func (r *torrentCellRenderer) layoutProgressText(cellWidth, textH, y float32) {
 			break
 		}
 	}
-	if k == 0 {
-		r.cell.text.Text = source
-		r.cell.text.Alignment = fyne.TextAlignLeading
-		r.cell.text.Color = headerTextColor()
-		r.cell.text.Resize(fyne.NewSize(fullW, textH))
-		r.cell.text.Move(fyne.NewPos(startX, y))
-		hideSecond()
+	switch {
+	case k == 0:
+		return progressSplit{startX: startX, leftW: fullW, singleColor: headerTextColor()}
+	case k == len(runes):
+		return progressSplit{startX: startX, leftW: fullW, singleColor: progressFillTextColor()}
+	default:
+		return progressSplit{
+			split: true, startX: startX, leftW: leftW, rightW: fullW - leftW,
+			leftText: string(runes[:k]), rightText: string(runes[k:]),
+			leftColor: progressFillTextColor(), rightColor: headerTextColor(),
+		}
+	}
+}
+
+// positionProgressText draws the centred percent (split at the
+// fill edge) into text/text2 for a cell of cellWidth. It is
+// called from Layout on resize and from UpdateCell, because
+// Fyne lays cells out before updating them and only re-lays
+// them out when the size changes.
+func (c *torrentCell) positionProgressText(cellWidth, textH, y float32) {
+	const inset = float32(2)
+	barWidth := cellWidth - 2*inset
+	if barWidth < 0 {
+		barWidth = 0
+	}
+	source := c.progressFull
+	if source == "" {
+		source = c.text.Text
+	}
+	sp := c.progressSplitFor(barWidth, source)
+	if !sp.split {
+		c.text.Text = source
+		if sp.centered {
+			c.text.Alignment = fyne.TextAlignCenter
+			c.text.Resize(fyne.NewSize(barWidth, textH))
+			c.text.Move(fyne.NewPos(inset, y))
+		} else {
+			c.text.Alignment = fyne.TextAlignLeading
+			c.text.Resize(fyne.NewSize(sp.leftW, textH))
+			c.text.Move(fyne.NewPos(sp.startX, y))
+		}
+		c.text.Color = sp.singleColor
+		if c.text2 != nil {
+			c.text2.Resize(fyne.NewSize(0, 0))
+		}
 		return
 	}
-	if k == len(runes) {
-		r.cell.text.Text = source
-		r.cell.text.Alignment = fyne.TextAlignLeading
-		r.cell.text.Color = progressFillTextColor()
-		r.cell.text.Resize(fyne.NewSize(fullW, textH))
-		r.cell.text.Move(fyne.NewPos(startX, y))
-		hideSecond()
+	c.text.Text = sp.leftText
+	c.text.Alignment = fyne.TextAlignLeading
+	c.text.Color = sp.leftColor
+	c.text.Resize(fyne.NewSize(sp.leftW, textH))
+	c.text.Move(fyne.NewPos(sp.startX, y))
+	if c.text2 != nil {
+		c.text2.Text = sp.rightText
+		c.text2.Alignment = fyne.TextAlignLeading
+		c.text2.Color = sp.rightColor
+		c.text2.TextSize = headerTextSize()
+		c.text2.TextStyle = fyne.TextStyle{Bold: true}
+		c.text2.Resize(fyne.NewSize(sp.rightW, textH))
+		c.text2.Move(fyne.NewPos(sp.startX+sp.leftW, y))
+		c.text2.Refresh()
+	}
+}
+
+// applyProgressText repositions the percent for the cell's
+// current size, called from UpdateCell so a poll refresh does
+// not leave the split/colours from the previous layout.
+func (c *torrentCell) applyProgressText() {
+	if c.Size().Width <= 0 {
 		return
 	}
-	r.cell.text.Text = string(runes[:k])
-	r.cell.text.Alignment = fyne.TextAlignLeading
-	r.cell.text.Color = progressFillTextColor()
-	r.cell.text.Resize(fyne.NewSize(leftW, textH))
-	r.cell.text.Move(fyne.NewPos(startX, y))
-	if r.cell.text2 != nil {
-		right := string(runes[k:])
-		r.cell.text2.Text = right
-		r.cell.text2.Alignment = fyne.TextAlignLeading
-		r.cell.text2.Color = headerTextColor()
-		r.cell.text2.TextSize = headerTextSize()
-		r.cell.text2.TextStyle = fyne.TextStyle{Bold: true}
-		r.cell.text2.Resize(fyne.NewSize(renderedTextWidth(right, true), textH))
-		r.cell.text2.Move(fyne.NewPos(startX+leftW, y))
-		r.cell.text2.Refresh()
+	textH := headerTextHeight(c.text)
+	if textH > c.Size().Height {
+		textH = c.Size().Height
 	}
+	if textH < 0 {
+		textH = 0
+	}
+	y := (c.Size().Height - textH) / 2
+	if y < 0 {
+		y = 0
+	}
+	c.positionProgressText(c.Size().Width, textH, y)
 }
 
 // renderedTextWidth measures text at the header text size, bold
@@ -285,8 +333,6 @@ func (r *torrentCellRenderer) Paint(size fyne.Size) {}
 
 func (r *torrentCellRenderer) Destroy() {}
 
-
-
 // progressFillColor returns the fill colour: the primary colour,
 // darkened on light themes so the bar (and white text over it)
 // stands out against the white background instead of washing out.
@@ -321,7 +367,7 @@ func (r *torrentCellRenderer) Refresh() {
 	}
 	if r.cell.text != nil {
 		r.cell.text.TextSize = headerTextSize()
-		// Progress text colours are set in layoutProgressText (the
+		// Progress text colours are set in positionProgressText (the
 		// split at the fill edge); other cells use the foreground.
 		if !r.cell.showProgress {
 			r.cell.text.Color = headerTextColor()

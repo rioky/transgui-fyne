@@ -47,7 +47,9 @@ func layoutProgressCell(t *testing.T, progress float64) (*torrentCell, fyne.Widg
 	return cell, renderer
 }
 
-func sameColor(a, b interface{ RGBA() (uint32, uint32, uint32, uint32) }) bool {
+func sameColor(a, b interface {
+	RGBA() (uint32, uint32, uint32, uint32)
+}) bool {
 	ar, ag, ab, aa := a.RGBA()
 	br, bg, bb, ba := b.RGBA()
 	return ar == br && ag == bg && ab == bb && aa == ba
@@ -114,6 +116,55 @@ func TestM20ProgressSplitAtFillEdge(t *testing.T) {
 	if cell.text2.Size().Width != 0 || cell.text.Alignment != fyne.TextAlignLeading || cell.text.Position().X != 4 {
 		t.Fatalf("plain cell: second width=%v alignment=%v X=%v, want 0/Leading/4",
 			cell.text2.Size().Width, cell.text.Alignment, cell.text.Position().X)
+	}
+}
+
+// TestM20ProgressCellSurvivesTableRefresh checks the split
+// percent in a real Table: Fyne lays cells out before updating
+// them and only re-lays them out on resize, so without
+// applyProgressText in UpdateCell a poll Refresh left the text
+// in its initial left/foreground layout. At 100% it must stay
+// centred in the fill colour across Refresh calls.
+func TestM20ProgressCellSurvivesTableRefresh(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	w := app.NewWindow("test")
+	defer w.Close()
+	var lastCell *torrentCell
+	table := widget.NewTable(
+		func() (int, int) { return 1, 1 },
+		func() fyne.CanvasObject { return newTorrentCell() },
+		func(id widget.TableCellID, obj fyne.CanvasObject) {
+			cell, ok := obj.(*torrentCell)
+			if !ok {
+				return
+			}
+			lastCell = cell
+			cell.showProgress = true
+			cell.progress = 1
+			cell.progressFull = "100.0%"
+			cell.text.Text = "100.0%"
+			cell.text.TextStyle = fyne.TextStyle{Bold: true}
+			cell.applyProgressText()
+			cell.text.Refresh()
+		},
+	)
+	table.ShowHeaderRow = false
+	table.SetColumnWidth(0, 90)
+	table.SetRowHeight(-1, 32)
+	w.SetContent(table)
+	w.Resize(fyne.NewSize(300, 200))
+	for _, phase := range []string{"first display", "after Refresh"} {
+		if lastCell == nil {
+			t.Fatalf("%s: no cell laid out", phase)
+		}
+		if !sameColor(lastCell.text.Color, progressFillTextColor()) {
+			t.Fatalf("%s: text colour = %v, want fill colour %v", phase, lastCell.text.Color, progressFillTextColor())
+		}
+		if got := lastCell.text.Position().X + lastCell.text.Size().Width/2; got < 44.99 || got > 45.01 {
+			t.Fatalf("%s: text centre = %v, want 45", phase, got)
+		}
+		table.Refresh()
 	}
 }
 
