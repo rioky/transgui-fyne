@@ -406,6 +406,21 @@ func (r *fileTableCellRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.cell.icon, r.cell.label, r.cell.check, r.cell.priority}
 }
 
+// fileTableRowHeight returns the row height for buildFileTable:
+// read-only (mobile) rows stay at 28, while rows with in-grid
+// Check/Select controls use at least 40 (the controls need the
+// room) and honour the user's rowHeight when it is larger.
+// A non-positive rowHeight defaults to 32 before the 40px floor.
+func fileTableRowHeight(rowHeight int, hasControls bool) float32 {
+	if !hasControls {
+		return 28
+	}
+	if rowHeight <= 0 {
+		rowHeight = 32
+	}
+	return float32(max(rowHeight, 40))
+}
+
 // buildFileTable returns an expandable Table for files with columns
 // Name, Size, Downloaded, Priority, Wanted. Directories are collapsed
 // by default; clicking a directory row toggles expand/collapse and
@@ -413,8 +428,10 @@ func (r *fileTableCellRenderer) Objects() []fyne.CanvasObject {
 // clicked node's full path (directory or file). onWanted/onPriority,
 // when non-nil (desktop), put a Check in the Wanted column and a
 // Select in the Priority column for file rows; nil (mobile) keeps
-// both columns read-only text.
-func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted func(n *fileNode, wanted bool), onPriority func(n *fileNode, priority int)) *widget.Table {
+// both columns read-only text. rowHeight is the controller's
+// ui.rowHeight setting (<=0 defaults to 32); it only affects the
+// desktop rows, which are floored at 40px for the in-grid controls.
+func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted func(n *fileNode, wanted bool), onPriority func(n *fileNode, priority int), rowHeight int) *widget.Table {
 	roots := buildFileNodes(files)
 	visible := visibleFileNodes(roots)
 	var table *widget.Table
@@ -447,12 +464,7 @@ func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted
 	table.SetColumnWidth(2, 140)
 	table.SetColumnWidth(3, 170)
 	table.SetColumnWidth(4, 120)
-	if onWanted != nil || onPriority != nil {
-		// Check/Select controls need more than the 28px text rows.
-		table.SetRowHeight(-1, 40)
-	} else {
-		table.SetRowHeight(-1, 28)
-	}
+	table.SetRowHeight(-1, fileTableRowHeight(rowHeight, onWanted != nil || onPriority != nil))
 	table.OnSelected = func(id widget.TableCellID) {
 		if id.Row < 0 || id.Row >= len(visible) {
 			return
@@ -489,7 +501,7 @@ func (c *controller) refreshFileTree() {
 	c.selectedFilePath = ""
 	table := buildFileTable(files, func(path string) {
 		c.selectedFilePath = path
-	}, c.setFileWanted, c.setFilePriority)
+	}, c.setFileWanted, c.setFilePriority, c.rowHeight)
 	c.fileTable = table
 	c.fileTreeHolder.RemoveAll()
 	c.fileTreeHolder.Add(table)

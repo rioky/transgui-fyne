@@ -17,10 +17,10 @@ func TestParseVisibleColumnsNewHiddenByDefault(t *testing.T) {
 		}
 	}
 	// Explicitly enabled new column appears, in canonical order.
-	// Icon and Name are always forced.
+	// Name is always forced.
 	got = parseVisibleColumns("ratio,name")
-	if len(got) != 3 || got[0] != colIDIcon || got[1] != colIDName || got[2] != colIDRatio {
-		t.Fatalf("explicit ratio = %v, want [icon name ratio]", got)
+	if len(got) != 2 || got[0] != colIDName || got[1] != colIDRatio {
+		t.Fatalf("explicit ratio = %v, want [name ratio]", got)
 	}
 }
 
@@ -145,11 +145,11 @@ func TestParseColumnWidthsClampAndInvalid(t *testing.T) {
 
 func TestColumnWidthForFallback(t *testing.T) {
 	c := &controller{columnWidths: map[string]int{colIDName: 400}}
-	def := allColumns[1] // name (icon is first)
+	def := allColumns[0] // name (first column)
 	if got := c.columnWidthFor(def); got != 400 {
 		t.Fatalf("saved width = %v, want 400", got)
 	}
-	sizeDef := allColumns[7] // size
+	sizeDef := allColumns[6] // size
 	if got := c.columnWidthFor(sizeDef); got != sizeDef.Width {
 		t.Fatalf("fallback width = %v, want %v", got, sizeDef.Width)
 	}
@@ -260,7 +260,7 @@ func TestBuildFileTableCollapsed(t *testing.T) {
 	if roots[0].Expanded {
 		t.Fatal("dirs should be collapsed by default")
 	}
-	tbl := buildFileTable(files, nil, nil, nil)
+	tbl := buildFileTable(files, nil, nil, nil, 0)
 	if tbl == nil {
 		t.Fatal("buildFileTable returned nil")
 	}

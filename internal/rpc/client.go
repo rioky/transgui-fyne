@@ -192,22 +192,39 @@ func (c *Client) SessionGet() (*SessionInfo, error) {
 	return &info, nil
 }
 
-// PortTest calls port-test and returns whether the peer port is open.
-// Transmission 4.x reports "port-is-open" (plus "ip_protocol"); older
-// daemons report "port-test". Accept either.
-func (c *Client) PortTest() (bool, error) {
+// PortTestDetailed calls port-test and returns whether the peer port
+// is open plus the IP protocol the server used for the check
+// ("ipv4"/"ipv6", or "" when the daemon does not report one).
+// Transmission 4.x reports "port_is_open" (plus "ip_protocol") in
+// underscore form and "port-is-open"/"ip-protocol" in the legacy
+// kebab form; older daemons report "port-test". Accept all spellings.
+func (c *Client) PortTestDetailed() (bool, string, error) {
 	raw, err := c.doRequest("port-test", map[string]any{})
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	var resp struct {
-		PortTest   bool `json:"port-test"`
-		PortIsOpen bool `json:"port-is-open"`
+		PortTest        bool   `json:"port-test"`
+		PortTestSnake   bool   `json:"port_test"`
+		PortIsOpen      bool   `json:"port-is-open"`
+		PortIsOpenSnake bool   `json:"port_is_open"`
+		IPProtocol      string `json:"ip-protocol"`
+		IPProtocolSnake string `json:"ip_protocol"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return false, fmt.Errorf("port-test: %w", err)
+		return false, "", fmt.Errorf("port-test: %w", err)
 	}
-	return resp.PortIsOpen || resp.PortTest, nil
+	proto := resp.IPProtocol
+	if proto == "" {
+		proto = resp.IPProtocolSnake
+	}
+	return resp.PortIsOpen || resp.PortIsOpenSnake || resp.PortTest || resp.PortTestSnake, proto, nil
+}
+
+// PortTest calls port-test and returns whether the peer port is open.
+func (c *Client) PortTest() (bool, error) {
+	open, _, err := c.PortTestDetailed()
+	return open, err
 }
 
 func (c *Client) ensureRPCVersion() {

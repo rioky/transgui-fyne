@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -26,38 +27,16 @@ var sidebarFiltersOrder = []model.Filter{
 	model.FilterWaiting,
 }
 
-// buildFilterSidebar builds the desktop left filter panel: status-filter
-// buttons with counts, a scrollable location button list and a search
-// entry at the bottom. It replaces the old top filtersPanel
-// (filterSelect/locationSelect dropdowns) on desktop; mobile keeps its
-// dropdown filtersPanel. The sidebar is resizable via the main HSplit
-// (see build), so no fixed-width layout is applied here.
+// buildFilterSidebar builds the desktop left filter panel: a Filter
+// header immediately followed by the search entry, then a single
+// scrollable block holding the Status section (status-filter buttons
+// with counts) and the Location section (location button list). It
+// replaces the old top filtersPanel (filterSelect/locationSelect
+// dropdowns) on desktop; mobile keeps its dropdown filtersPanel.
+// The sidebar is resizable via the main HSplit (see build), so no
+// fixed-width layout is applied here.
 func (c *controller) buildFilterSidebar() fyne.CanvasObject {
-	c.sidebarFilterButtons = make(map[model.Filter]*sidebarStatusRow)
-	statusRows := make([]fyne.CanvasObject, 0, len(sidebarFiltersOrder)+1)
-	statusRows = append(statusRows, widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"))
-	for _, f := range sidebarFiltersOrder {
-		row := newSidebarStatusRow(c, f, filterStatusIcon(f))
-		c.sidebarFilterButtons[f] = row
-		statusRows = append(statusRows, row)
-	}
-	statusSection := container.NewVBox(statusRows...)
-
-	c.sidebarLocationBox = container.NewVBox()
-	// Single ScrollBoth container: the wheel scrolls vertically.
-	// A spacer at the end of the box keeps the content just
-	// taller than the viewport (see sidebarSpacer), so Scroll's
-	// height-fits swap to horizontal scrolling never triggers,
-	// but the scroll stops at the last row instead of running a
-	// whole viewport past it. Horizontal scrolling is via the
-	// horizontal scrollbar / Shift+wheel.
-	c.sidebarLocationScroll = container.NewScroll(c.sidebarLocationBox)
-	locationSection := container.NewBorder(
-		widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"),
-		nil, nil, nil, c.sidebarLocationScroll,
-	)
-	c.rebuildSidebarLocations()
-
+	// Top: Filter header, immediately followed by the search entry.
 	search := widget.NewEntry()
 	search.SetPlaceHolder(i18n.T(i18n.KeyLabelSearchPlaceholder))
 	search.OnChanged = func(s string) {
@@ -69,14 +48,159 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 		}
 	}
 	c.sidebarSearch = search
-
-	sidebar := container.NewBorder(
-		statusSection,
+	topSection := container.NewVBox(
+		newSidebarSectionHeader(c, i18n.T(i18n.KeyLabelFilter)+":"),
 		search,
-		nil, nil,
-		locationSection,
 	)
-	return sidebar
+
+	// Shared scroll content: Status section (header + status rows)
+	// followed by the Location section (header + sidebarLocationBox).
+	// Both sections scroll together, like the original app.
+	c.sidebarFilterButtons = make(map[model.Filter]*sidebarStatusRow)
+	sharedObjects := make([]fyne.CanvasObject, 0, len(sidebarFiltersOrder)+3)
+	sharedObjects = append(sharedObjects, newSidebarSectionHeader(c, i18n.T(i18n.KeyLabelStatus)+":"))
+	for _, f := range sidebarFiltersOrder {
+		row := newSidebarStatusRow(c, f, filterStatusIcon(f))
+		c.sidebarFilterButtons[f] = row
+		sharedObjects = append(sharedObjects, row)
+	}
+	c.sidebarLocationBox = container.NewVBox()
+	sharedObjects = append(sharedObjects,
+		newSidebarSectionHeader(c, i18n.T(i18n.KeyLabelLocation)+":"),
+		c.sidebarLocationBox,
+	)
+	c.sidebarScrollContent = container.NewVBox(sharedObjects...)
+	// Single ScrollBoth container: the wheel scrolls vertically.
+	// A spacer at the end of the location box keeps the shared
+	// content just taller than the viewport (see sidebarSpacer),
+	// so Scroll's height-fits swap to horizontal scrolling never
+	// triggers, but the scroll stops at the last row instead of
+	// running a whole viewport past it. Horizontal scrolling is via
+	// the horizontal scrollbar / Shift+wheel.
+	c.sidebarLocationScroll = container.NewScroll(c.sidebarScrollContent)
+	c.rebuildSidebarLocations()
+
+	return container.NewBorder(
+		topSection,
+		nil, nil, nil,
+		c.sidebarLocationScroll,
+	)
+}
+
+// sidebarRowHeight returns the height for a sidebar status/location
+// row: controller.rowHeight, defaulting to 32 when unset and clamped
+// to a minimum of 20.
+func sidebarRowHeight(ctrl *controller) float32 {
+	if ctrl == nil || ctrl.rowHeight <= 0 {
+		return 32
+	}
+	if ctrl.rowHeight < 20 {
+		return 20
+	}
+	return float32(ctrl.rowHeight)
+}
+
+// sidebarSectionHeaderHeight returns the height for a sidebar section
+// header: sidebarRowHeight, with a minimum of 24 so the bold label
+// does not clip at very compact row heights.
+func sidebarSectionHeaderHeight(ctrl *controller) float32 {
+	if h := sidebarRowHeight(ctrl); h < 24 {
+		return 24
+	} else {
+		return h
+	}
+}
+
+// sidebarSectionHeaderTextColor returns the text colour drawn on a
+// section header's primary background, falling back to white when no
+// app/theme is available.
+func sidebarSectionHeaderTextColor() color.Color {
+	if fyne.CurrentApp() != nil {
+		return theme.Color(theme.ColorNameForegroundOnPrimary)
+	}
+	return color.White
+}
+
+// sidebarSectionHeader is a static, highlighted section header for
+// the desktop sidebar (Filter / Status / Location): bold canvas.Text
+// on a theme primary background rectangle, distinct from the
+// background-coloured rows below it. Its height follows
+// controller.rowHeight (minimum 24).
+type sidebarSectionHeader struct {
+	widget.BaseWidget
+	ctrl    *controller
+	text    string
+	bg      *canvas.Rectangle
+	textObj *canvas.Text
+}
+
+func newSidebarSectionHeader(ctrl *controller, text string) *sidebarSectionHeader {
+	h := &sidebarSectionHeader{ctrl: ctrl, text: text}
+	h.bg = canvas.NewRectangle(theme.Color(theme.ColorNamePrimary))
+	h.textObj = canvas.NewText(text, sidebarSectionHeaderTextColor())
+	h.textObj.TextSize = headerTextSize()
+	h.textObj.TextStyle = fyne.TextStyle{Bold: true}
+	h.textObj.Alignment = fyne.TextAlignLeading
+	h.ExtendBaseWidget(h)
+	return h
+}
+
+func (h *sidebarSectionHeader) CreateRenderer() fyne.WidgetRenderer {
+	return &sidebarSectionHeaderRenderer{header: h}
+}
+
+type sidebarSectionHeaderRenderer struct {
+	header *sidebarSectionHeader
+}
+
+func (r *sidebarSectionHeaderRenderer) Layout(size fyne.Size) {
+	r.header.bg.Resize(size)
+	r.header.bg.Move(fyne.NewPos(0, 0))
+	if r.header.textObj != nil {
+		const pad = float32(4)
+		textH := headerTextHeight(r.header.textObj)
+		if textH > size.Height {
+			textH = size.Height
+		}
+		if textH < 0 {
+			textH = 0
+		}
+		width := size.Width - pad
+		if width < 0 {
+			width = 0
+		}
+		y := (size.Height - textH) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.header.textObj.Resize(fyne.NewSize(width, textH))
+		r.header.textObj.Move(fyne.NewPos(pad, y))
+	}
+}
+
+func (r *sidebarSectionHeaderRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(0, sidebarSectionHeaderHeight(r.header.ctrl))
+}
+
+func (r *sidebarSectionHeaderRenderer) Paint(size fyne.Size) {}
+func (r *sidebarSectionHeaderRenderer) Destroy()             {}
+
+func (r *sidebarSectionHeaderRenderer) Refresh() {
+	if fyne.CurrentApp() != nil {
+		r.header.bg.FillColor = theme.Color(theme.ColorNamePrimary)
+	}
+	if r.header.textObj != nil {
+		r.header.textObj.Text = r.header.text
+		r.header.textObj.TextSize = headerTextSize()
+		r.header.textObj.TextStyle = fyne.TextStyle{Bold: true}
+		r.header.textObj.Color = sidebarSectionHeaderTextColor()
+		r.header.textObj.Refresh()
+	}
+	r.header.bg.Refresh()
+}
+
+func (r *sidebarSectionHeaderRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.header.bg, r.header.textObj}
 }
 
 // shortenLocationDisplay shortens dir for sidebar display relative to
@@ -147,8 +271,9 @@ func filterStatusIcon(f model.Filter) fyne.Resource {
 	}
 }
 
-// sidebarStatusRow is a left-aligned, tappable status-filter row (32px
-// high) replacing the centred widget.Button. A 20x20 icon is drawn at
+// sidebarStatusRow is a left-aligned, tappable status-filter row
+// (height follows controller.rowHeight, default 32) replacing the
+// centred widget.Button. A 20x20 icon is drawn at
 // x=4 and the text is left-aligned at x=28, vertically centred; the
 // selected row uses the theme selection colour as its background.
 type sidebarStatusRow struct {
@@ -231,7 +356,7 @@ func (r *sidebarStatusRowRenderer) Layout(size fyne.Size) {
 }
 
 func (r *sidebarStatusRowRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(0, 32)
+	return fyne.NewSize(0, sidebarRowHeight(r.row.ctrl))
 }
 
 func (r *sidebarStatusRowRenderer) Paint(size fyne.Size) {}
@@ -273,8 +398,9 @@ func (c *controller) sidebarLocationButtonTexts() []string {
 	return texts
 }
 
-// sidebarLocationRow is a left-aligned, tappable location row (32px
-// high) replacing the centred widget.Button. A 20x20 folder icon is
+// sidebarLocationRow is a left-aligned, tappable location row
+// (height follows controller.rowHeight, default 32) replacing the
+// centred widget.Button. A 20x20 folder icon is
 // drawn at x=4 and the text is drawn left-aligned at x=28; the
 // selected row uses the theme selection colour as its background.
 type sidebarLocationRow struct {
@@ -355,7 +481,7 @@ func (r *sidebarLocationRowRenderer) Layout(size fyne.Size) {
 }
 
 func (r *sidebarLocationRowRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(0, 32)
+	return fyne.NewSize(0, sidebarRowHeight(r.row.ctrl))
 }
 
 func (r *sidebarLocationRowRenderer) Paint(size fyne.Size) {}
@@ -396,9 +522,10 @@ func (r *sidebarLocationRowRenderer) Objects() []fyne.CanvasObject {
 // content fits the height) but the scroll stops at the last row
 // instead of running a whole viewport past it (the old fixed 600px
 // spacer let every row scroll out of view). itemsHeight is the
-// MinSize of the location box without the spacer, captured on
-// rebuild; the scroll's Size() is already set when its layout
-// queries the spacer's MinSize.
+// MinSize of the shared scroll content (Status section + Location
+// header + location box) without the spacer, captured on rebuild;
+// the scroll's Size() is already set when its layout queries the
+// spacer's MinSize.
 type sidebarSpacer struct {
 	widget.BaseWidget
 	scroll      *container.Scroll
@@ -478,7 +605,18 @@ func (c *controller) rebuildSidebarLocations() {
 			addRow(sidebarLocationButtonText(lc.Dir, lc.Count, c.serverDownloadDir), loc)
 		}
 	}
-	c.sidebarLocationBox.Add(newSidebarSpacer(c.sidebarLocationScroll, c.sidebarLocationBox.MinSize().Height))
+	// The spacer is sized against the whole shared scroll content
+	// (status section + location header + location rows), not just
+	// the location box, so the shared content ends up just taller
+	// than the viewport. Fall back to the location box alone when
+	// the shared content was not built yet.
+	itemsHeight := c.sidebarLocationBox.MinSize().Height
+	if c.sidebarScrollContent != nil {
+		itemsHeight = c.sidebarScrollContent.MinSize().Height
+	} else if c.sidebarLocationScroll != nil && c.sidebarLocationScroll.Content != nil {
+		itemsHeight = c.sidebarLocationScroll.Content.MinSize().Height
+	}
+	c.sidebarLocationBox.Add(newSidebarSpacer(c.sidebarLocationScroll, itemsHeight))
 	c.sidebarLocationBox.Refresh()
 }
 

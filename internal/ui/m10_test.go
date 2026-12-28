@@ -107,22 +107,31 @@ func TestDarkenColor(t *testing.T) {
 	}
 }
 
-func TestIconColumnFirstAndDefaultVisible(t *testing.T) {
-	if allColumns[0].ID != colIDIcon {
-		t.Fatalf("first column = %s, want icon", allColumns[0].ID)
+func TestNameColumnFirstAndDefaultVisible(t *testing.T) {
+	if allColumns[0].ID != colIDName {
+		t.Fatalf("first column = %s, want name", allColumns[0].ID)
 	}
-	if allColumns[0].Width != 32 {
-		t.Fatalf("icon width = %v, want 32", allColumns[0].Width)
+	if allColumns[0].Width != 320 {
+		t.Fatalf("name width = %v, want 320", allColumns[0].Width)
 	}
-	if !isDefaultVisibleColumn(colIDIcon) {
-		t.Fatal("icon should be default visible")
+	if !isDefaultVisibleColumn(colIDName) {
+		t.Fatal("name should be default visible")
 	}
-	if _, ok := sortFieldForColumn(colIDIcon); ok {
-		t.Fatal("icon should be non-sortable")
+	if _, ok := sortFieldForColumn(colIDName); !ok {
+		t.Fatal("name should be sortable")
 	}
 	defs := columnDefsForVisible([]string{colIDName})
-	if len(defs) != 2 || defs[0].ID != colIDIcon {
-		t.Fatalf("defs for name only = %v, want [icon name]", defs)
+	if len(defs) != 1 || defs[0].ID != colIDName {
+		t.Fatalf("defs for name only = %v, want [name]", defs)
+	}
+	// The status icon is drawn inside the name column, before the name.
+	byID := make(map[string]columnDef, len(allColumns))
+	for _, def := range allColumns {
+		byID[def.ID] = def
+	}
+	tr := model.Torrent{Name: "ubuntu.iso", Status: model.StatusDownloading, SizeWhenDone: 100, LeftUntilDone: 50}
+	if got := byID[colIDName].cellText(tr); got != "↓ ubuntu.iso" {
+		t.Fatalf("name cell = %q, want %q", got, "↓ ubuntu.iso")
 	}
 }
 

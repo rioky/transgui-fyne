@@ -70,6 +70,7 @@ const (
 
 	KeyLabelSort                   = "label.sort"
 	KeyLabelFilter                 = "label.filter"
+	KeyLabelStatus                 = "label.status"
 	KeyLabelLocation               = "label.location"
 	KeyLabelSearchPlaceholder      = "label.search_placeholder"
 	KeyLabelRefreshDetails         = "label.refresh_details"
@@ -193,6 +194,7 @@ const (
 	KeyLabelTestPort                = "label.test_port"
 	KeyLabelPortTestOpen            = "label.port_test_open"
 	KeyLabelPortTestClosed          = "label.port_test_closed"
+	KeyLabelPortTestTesting         = "label.port_test_testing"
 	KeyLabelSaveServerSettings      = "label.save_server_settings"
 	KeyLabelCacheIdleSection        = "label.cache_idle_section"
 	KeyLabelPeerSection             = "label.peer_section"
@@ -386,6 +388,7 @@ var translations = map[string]map[string]string{
 		KeyTabTrackers:                  "Trackers",
 		KeyLabelSort:                    "Sort",
 		KeyLabelFilter:                  "Filter",
+		KeyLabelStatus:                  "Status",
 		KeyLabelLocation:                "Location",
 		KeyLabelSearchPlaceholder:       "Search by name…",
 		KeyLabelRefreshDetails:          "Refresh details",
@@ -508,6 +511,7 @@ var translations = map[string]map[string]string{
 		KeyLabelTestPort:                "Test port",
 		KeyLabelPortTestOpen:            "Port is open",
 		KeyLabelPortTestClosed:          "Port is closed",
+		KeyLabelPortTestTesting:         "Testing port… — request sent",
 		KeyLabelSaveServerSettings:      "Save server settings",
 		KeyLabelCacheIdleSection:        "Cache and idle seeding",
 		KeyLabelPeerSection:             "Peer port and forwarding",
@@ -690,6 +694,7 @@ var translations = map[string]map[string]string{
 		KeyTabTrackers:                  "Трекеры",
 		KeyLabelSort:                    "Сортировка",
 		KeyLabelFilter:                  "Фильтр",
+		KeyLabelStatus:                  "Статус",
 		KeyLabelLocation:                "Расположение",
 		KeyLabelSearchPlaceholder:       "Поиск по имени…",
 		KeyLabelRefreshDetails:          "Обновить детали",
@@ -812,6 +817,7 @@ var translations = map[string]map[string]string{
 		KeyLabelTestPort:                "Тест порта",
 		KeyLabelPortTestOpen:            "Порт открыт",
 		KeyLabelPortTestClosed:          "Порт закрыт",
+		KeyLabelPortTestTesting:         "Тестирование порта… — запрос отправлен",
 		KeyLabelSaveServerSettings:      "Сохранить настройки сервера",
 		KeyLabelCacheIdleSection:        "Кэш и бездействие при раздаче",
 		KeyLabelPeerSection:             "Порт пира и проброс",

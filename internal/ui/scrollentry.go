@@ -15,6 +15,10 @@ import (
 // its TouchDown focuses the field immediately. The overlay, being
 // stacked last, wins both hit tests: a drag forwards its delta to the
 // Scroll, while a stationary tap focuses the Entry on TouchUp.
+//
+// On desktop the overlay is Tappable and Scrollable instead: a click
+// focuses the Entry and a wheel scroll over the field forwards to the
+// enclosing Scroll, so the dialog scrolls instead of the Entry text.
 type scrollEntryOverlay struct {
 	widget.BaseWidget
 
@@ -25,6 +29,8 @@ type scrollEntryOverlay struct {
 
 var (
 	_ fyne.Draggable   = (*scrollEntryOverlay)(nil)
+	_ fyne.Scrollable  = (*scrollEntryOverlay)(nil)
+	_ fyne.Tappable    = (*scrollEntryOverlay)(nil)
 	_ mobile.Touchable = (*scrollEntryOverlay)(nil)
 )
 
@@ -42,6 +48,24 @@ func (o *scrollEntryOverlay) TouchUp(*mobile.TouchEvent) {
 }
 
 func (o *scrollEntryOverlay) TouchCancel(*mobile.TouchEvent) {}
+
+func (o *scrollEntryOverlay) Tapped(*fyne.PointEvent) {
+	focusEntry(o.entry)
+}
+
+func (o *scrollEntryOverlay) Scrolled(e *fyne.ScrollEvent) {
+	if o.scroll == nil || e == nil {
+		return
+	}
+	if s, ok := interface{}(o.scroll).(fyne.Scrollable); ok {
+		s.Scrolled(e)
+		return
+	}
+	if d, ok := interface{}(o.scroll).(fyne.Draggable); ok {
+		// Vertical wheel only: ignore horizontal drift, like Dragged.
+		d.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, e.Scrolled.DY)})
+	}
+}
 
 func (o *scrollEntryOverlay) Dragged(e *fyne.DragEvent) {
 	o.dragging = true
@@ -135,14 +159,13 @@ func installScrollEntryOverlays(content fyne.CanvasObject, scroll *container.Scr
 	}
 }
 
-// mobileVScroll wraps content in a VScroll, installing scroll-entry
-// overlays on mobile so swipes starting on a field scroll instead of
-// focusing it. Desktop returns a plain VScroll.
-func (c *controller) mobileVScroll(content fyne.CanvasObject) *container.Scroll {
+// scrollableVScroll wraps content in a VScroll, always installing
+// scroll-entry overlays: on mobile so swipes starting on a field
+// scroll instead of focusing it, and on desktop so a wheel scroll
+// over a field scrolls the dialog instead of the Entry text.
+func (c *controller) scrollableVScroll(content fyne.CanvasObject) *container.Scroll {
 	scroll := container.NewVScroll(content)
-	if c != nil && c.isMobile {
-		installScrollEntryOverlays(content, scroll)
-		scroll.Refresh()
-	}
+	installScrollEntryOverlays(content, scroll)
+	scroll.Refresh()
 	return scroll
 }

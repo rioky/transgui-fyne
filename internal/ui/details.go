@@ -49,6 +49,15 @@ func (l fixedHeightLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	}
 }
 
+// effectiveRowHeight returns c.rowHeight as a float32, defaulting
+// to 32 when unset or non-positive (e.g. a zero-value controller).
+func (c *controller) effectiveRowHeight() float32 {
+	if c == nil || c.rowHeight <= 0 {
+		return 32
+	}
+	return float32(c.rowHeight)
+}
+
 func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.detailsStatus = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
 	c.generalLabel = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
@@ -68,7 +77,7 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPriority)+":"), c.prioritySelect,
 			widget.NewButton(i18n.T(i18n.KeyLabelOpenFolder), c.openSelectedDownloadDir)),
 		nil, nil,
-		container.NewVScroll(container.NewVBox(c.generalHolder, generalEditor)),
+		c.scrollableVScroll(container.NewVBox(c.generalHolder, generalEditor)),
 	)
 
 	// Peers tab.
@@ -95,14 +104,14 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.peerTable.SetColumnWidth(5, 90)
 	c.peerTable.SetColumnWidth(6, 100)
 	c.peerTable.SetColumnWidth(7, 60)
-	c.peerTable.SetRowHeight(-1, 28)
+	c.peerTable.SetRowHeight(-1, c.effectiveRowHeight())
 
 	// Files tab: expandable file table (see filetree.go). Wanted and
 	// priority are edited directly in the grid (Check / Select in
 	// their columns); the only separate control is Open file.
 	c.fileTable = buildFileTable(nil, func(path string) {
 		c.selectedFilePath = path
-	}, c.setFileWanted, c.setFilePriority)
+	}, c.setFileWanted, c.setFilePriority, c.rowHeight)
 	c.fileTreeHolder = container.NewMax(c.fileTable)
 	filesContent := container.NewBorder(
 		container.NewHBox(
@@ -134,7 +143,7 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.trackerTable.SetColumnWidth(4, 80)
 	c.trackerTable.SetColumnWidth(5, 150)
 	c.trackerTable.SetColumnWidth(6, 160)
-	c.trackerTable.SetRowHeight(-1, 28)
+	c.trackerTable.SetRowHeight(-1, c.effectiveRowHeight())
 
 	tabs := container.NewAppTabs(
 		container.NewTabItem(i18n.T(i18n.KeyTabGeneral), generalContent),

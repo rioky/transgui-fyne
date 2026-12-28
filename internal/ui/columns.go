@@ -17,7 +17,6 @@ import (
 
 // Column IDs for the desktop table. Name is always visible.
 const (
-	colIDIcon         = "icon"
 	colIDName         = "name"
 	colIDStatus       = "status"
 	colIDProgress     = "progress"
@@ -45,7 +44,7 @@ const (
 // preference has been saved (M7: the extra columns are hidden by
 // default and only appear when enabled in the Columns dialog).
 var defaultVisibleColumns = []string{
-	colIDIcon, colIDName, colIDStatus, colIDProgress, colIDDown, colIDUp,
+	colIDName, colIDStatus, colIDProgress, colIDDown, colIDUp,
 	colIDETA, colIDSize, colIDSeedsPeers,
 }
 
@@ -65,11 +64,8 @@ type columnDef struct {
 func (d columnDef) Title() string { return i18n.T(d.TitleKey) }
 
 var allColumns = []columnDef{
-	{ID: colIDIcon, TitleKey: i18n.KeyColIcon, Width: 32, cellText: func(t model.Torrent) string {
-		return statusIcon(t)
-	}},
 	{ID: colIDName, TitleKey: i18n.KeyColName, Width: 320, cellText: func(t model.Torrent) string {
-		return truncate(t.Name, 80)
+		return statusIcon(t) + " " + truncate(t.Name, 80)
 	}},
 	{ID: colIDStatus, TitleKey: i18n.KeyColStatus, Width: 110, cellText: func(t model.Torrent) string {
 		if t.IsError() {
@@ -180,7 +176,6 @@ func parseVisibleColumns(s string) []string {
 		}
 	}
 	set[colIDName] = true
-	set[colIDIcon] = true
 	ids := make([]string, 0, len(allColumns))
 	for _, def := range allColumns {
 		if set[def.ID] {
@@ -201,7 +196,6 @@ func encodeVisibleColumns(ids []string) string {
 		}
 	}
 	set[colIDName] = true
-	set[colIDIcon] = true
 	out := make([]string, 0, len(allColumns))
 	for _, def := range allColumns {
 		if set[def.ID] {
@@ -219,7 +213,6 @@ func columnDefsForVisible(ids []string) []columnDef {
 		set[id] = true
 	}
 	set[colIDName] = true
-	set[colIDIcon] = true
 	out := make([]columnDef, 0, len(allColumns))
 	for _, def := range allColumns {
 		if set[def.ID] {
@@ -229,7 +222,8 @@ func columnDefsForVisible(ids []string) []columnDef {
 	return out
 }
 
-// statusIcon returns the first-column status symbol for a torrent.
+// statusIcon returns the status symbol prefixed to a torrent's name
+// in the name column.
 func statusIcon(t model.Torrent) string {
 	if t.IsError() {
 		return "✗"
@@ -343,7 +337,7 @@ func (c *controller) showColumnsDialog() {
 		checked := slices.Contains(c.visibleColumns, def.ID)
 		ch := widget.NewCheck(def.Title(), nil)
 		ch.SetChecked(checked)
-		if def.ID == colIDName || def.ID == colIDIcon {
+		if def.ID == colIDName {
 			ch.Disable()
 		}
 		checks[i] = ch
@@ -366,7 +360,7 @@ func (c *controller) showColumnsDialog() {
 			c.rebuildTable()
 			c.requestRefresh()
 		}, c.window)
-	// The dialog lists all 22 columns, so it needs more room than the
+	// The dialog lists all 21 columns, so it needs more room than the
 	// generic form-dialog size, and is scrollable so it is not cut off.
 	c.showDialog(d, fyne.NewSize(560, 640))
 }

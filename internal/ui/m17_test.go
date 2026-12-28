@@ -146,7 +146,7 @@ func TestM17FileTableDirToggleTwiceViaSelect(t *testing.T) {
 	table := buildFileTable([]model.FileInfo{
 		{Name: "a/b/file.txt", Length: 100, BytesCompleted: 50},
 		{Name: "top.txt", Length: 10},
-	}, func(path string) { selectedPaths = append(selectedPaths, path) }, nil, nil)
+	}, func(path string) { selectedPaths = append(selectedPaths, path) }, nil, nil, 0)
 	table.Resize(fyne.NewSize(800, 400))
 	// Initially visible: [a, top.txt].
 	if rows, cols := table.Length(); rows != 2 || cols != 5 {

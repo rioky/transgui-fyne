@@ -290,7 +290,7 @@ func (c *controller) buildConnectionSettings() fyne.CanvasObject {
 	)
 	// Use a scrollable container so the tab is not cut off. The
 	// dialog-level Close button closes the whole Settings dialog.
-	return c.mobileVScroll(content)
+	return c.scrollableVScroll(content)
 }
 
 func parsePort(s string) int {
@@ -442,19 +442,29 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 			})
 		}()
 	})
-	testPortBtn := widget.NewButton(i18n.T(i18n.KeyLabelTestPort), func() {
+	var testPortBtn *widget.Button
+	testPortBtn = widget.NewButton(i18n.T(i18n.KeyLabelTestPort), func() {
+		// Show feedback synchronously, before the request: the
+		// daemon may take seconds, and a disabled button also
+		// guards against double-clicks while it is running.
+		testPortBtn.Disable()
+		portTestResult.SetText(i18n.T(i18n.KeyLabelPortTestTesting))
 		go func() {
-			open, err := c.currentClient().PortTest()
+			open, ipProtocol, err := c.currentClient().PortTestDetailed()
 			fyne.Do(func() {
+				testPortBtn.Enable()
 				if err != nil {
 					portTestResult.SetText(fmt.Sprintf("%s: %v", i18n.T(i18n.KeyLabelTestPort), err))
 					return
 				}
+				result := i18n.T(i18n.KeyLabelPortTestClosed)
 				if open {
-					portTestResult.SetText(i18n.T(i18n.KeyLabelPortTestOpen))
-				} else {
-					portTestResult.SetText(i18n.T(i18n.KeyLabelPortTestClosed))
+					result = i18n.T(i18n.KeyLabelPortTestOpen)
 				}
+				if ipProtocol != "" {
+					result = fmt.Sprintf("%s (%s)", result, ipProtocol)
+				}
+				portTestResult.SetText(result)
 			})
 		}()
 	})
@@ -582,7 +592,7 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 		saveServerSettingsBtn,
 	)
 	refresh()
-	return c.mobileVScroll(content)
+	return c.scrollableVScroll(content)
 }
 
 // settingsDialogSize returns the desktop Settings dialog size for a
@@ -671,7 +681,7 @@ func (c *controller) showPathMappingsDialog() {
 		)
 		rows = append(rows, r)
 		rowsBox.Add(r.box)
-		if c.isMobile && mappingsScroll != nil {
+		if mappingsScroll != nil {
 			installScrollEntryOverlays(r.box, mappingsScroll)
 			mappingsScroll.Refresh()
 		}
@@ -685,7 +695,7 @@ func (c *controller) showPathMappingsDialog() {
 	// needed scrolling. As the centre of a Border, the VScroll
 	// expands to the dialog's full remaining height below the
 	// header/Add row, while still scrolling for many mappings.
-	mappingsScroll = c.mobileVScroll(rowsBox)
+	mappingsScroll = c.scrollableVScroll(rowsBox)
 	content := container.NewBorder(
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPathMappingRemote)+" -> "+i18n.T(i18n.KeyLabelPathMappingLocal)), addBtn),
 		nil, nil, nil,

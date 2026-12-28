@@ -170,6 +170,42 @@ func TestPortTestPortIsOpen(t *testing.T) {
 	}
 }
 
+func TestPortTestDetailed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"arguments":{"port-is-open":true,"ip-protocol":"ipv4"},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+	c := NewClient(srv.URL, "", "")
+	open, proto, err := c.PortTestDetailed()
+	if err != nil {
+		t.Fatalf("PortTestDetailed: %v", err)
+	}
+	if !open || proto != "ipv4" {
+		t.Fatalf("PortTestDetailed = %v %q, want true \"ipv4\"", open, proto)
+	}
+	// PortTest is a wrapper over PortTestDetailed.
+	if open, err := c.PortTest(); err != nil || !open {
+		t.Fatalf("PortTest = %v %v, want true nil", open, err)
+	}
+}
+
+func TestPortTestDetailedUnderscoreClosed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"arguments":{"port_is_open":false,"ip_protocol":"ipv6"},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+	c := NewClient(srv.URL, "", "")
+	open, proto, err := c.PortTestDetailed()
+	if err != nil {
+		t.Fatalf("PortTestDetailed: %v", err)
+	}
+	if open || proto != "ipv6" {
+		t.Fatalf("PortTestDetailed = %v %q, want false \"ipv6\"", open, proto)
+	}
+}
+
 func TestSessionGetDownloadDir(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"arguments":{"rpc-version":19,"version":"4.1.4","download-dir":"/home/user/Downloads"},"result":"success"}`))

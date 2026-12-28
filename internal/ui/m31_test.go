@@ -75,8 +75,9 @@ func TestM31GripDragResizesNameColumn(t *testing.T) {
 	if nameGrip == nil {
 		t.Fatal("no name header grip in top clip")
 	}
-	// The grip sits at absolute x=344 (table padding 4 + icon column
-	// 32 + separator 4 + name column 320 - grip 16 + 4).
+	// The grip sits at absolute x=312 (table padding 4 + name column
+	// 320 - grip 16 + 4): the name column is now first, with the status
+	// icon drawn inside it instead of a separate 32px icon column.
 	gripX := fyne.CurrentApp().Driver().AbsolutePositionForObject(nameGrip).X
 	if gripX == 0 {
 		t.Fatal("name grip has no absolute position")
@@ -101,8 +102,8 @@ func TestM31GripDragResizesNameColumn(t *testing.T) {
 	if got := app.Preferences().String(prefColumnWidths); got != "name:420" {
 		t.Fatalf("pref = %q, want %q", got, "name:420")
 	}
-	// The table itself must have taken the new width (name = column 1).
-	if w2, ok := tableColumnWidthForTest(table, 1); !ok || w2 != 420 {
-		t.Fatalf("table column 1 width = %v (ok=%v), want 420", w2, ok)
+	// The table itself must have taken the new width (name = column 0).
+	if w2, ok := tableColumnWidthForTest(table, 0); !ok || w2 != 420 {
+		t.Fatalf("table column 0 width = %v (ok=%v), want 420", w2, ok)
 	}
 }

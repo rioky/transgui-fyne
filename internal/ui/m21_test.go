@@ -139,9 +139,16 @@ func TestM21ScrollEntryOverlayWrapsAndScrolls(t *testing.T) {
 	if got := content.Objects[1]; got != stack {
 		t.Fatalf("second install rewrapped the entry: %T", got)
 	}
+	if _, ok := interface{}(overlay).(fyne.Scrollable); !ok {
+		t.Fatal("scrollEntryOverlay should implement fyne.Scrollable")
+	}
+	if _, ok := interface{}(overlay).(fyne.Tappable); !ok {
+		t.Fatal("scrollEntryOverlay should implement fyne.Tappable")
+	}
 	// A tap (TouchUp without a drag) must not panic; focusing needs a
 	// real canvas, so only the no-drag state matters here.
 	overlay.TouchUp(&mobile.TouchEvent{})
+	overlay.Tapped(&fyne.PointEvent{})
 	overlay.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, -5)})
 	if !overlay.dragging {
 		t.Fatal("Dragged should mark the overlay dragging")
@@ -188,15 +195,70 @@ func TestM21ScrollEntryDraggedMovesScrollOffset(t *testing.T) {
 	overlay.DragEnd()
 }
 
-func TestM21MobileVScrollWrapsFormEntriesOnlyOnMobile(t *testing.T) {
+func TestM21ScrollEntryScrolledMovesScrollOffset(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	// Tall content so the viewport can actually scroll.
+	objects := make([]fyne.CanvasObject, 0, 30)
+	for i := 0; i < 30; i++ {
+		objects = append(objects, widget.NewLabel("a very tall settings line that must scroll"))
+	}
+	entry := widget.NewEntry()
+	objects = append(objects, entry)
+	content := container.NewVBox(objects...)
+	scroll := container.NewVScroll(content)
+	installScrollEntryOverlays(content, scroll)
+	scroll.Resize(fyne.NewSize(200, 80))
+	if scroll.Offset.Y != 0 {
+		t.Fatalf("initial offset Y = %v, want 0", scroll.Offset.Y)
+	}
+	var overlay *scrollEntryOverlay
+	for _, obj := range content.Objects {
+		if stack, ok := obj.(*fyne.Container); ok && len(stack.Objects) == 2 {
+			if ov, ok := stack.Objects[1].(*scrollEntryOverlay); ok && stack.Objects[0] == entry {
+				overlay = ov
+			}
+		}
+	}
+	if overlay == nil {
+		t.Fatal("entry overlay not found in tall content")
+	}
+	overlay.Scrolled(&fyne.ScrollEvent{Scrolled: fyne.NewDelta(0, -30)})
+	if scroll.Offset.Y != 30 {
+		t.Fatalf("after wheel up 30px, offset Y = %v, want 30", scroll.Offset.Y)
+	}
+}
+
+func TestM21FileTableRowHeightHonoursSettingWithControlFloor(t *testing.T) {
+	cases := []struct {
+		rowHeight  int
+		hasControl bool
+		want       float32
+	}{
+		{0, false, 28},   // mobile / read-only
+		{48, false, 28},  // setting ignored without in-grid controls
+		{0, true, 40},    // default 32 floored to 40
+		{16, true, 40},   // below floor
+		{32, true, 40},   // below floor
+		{40, true, 40},
+		{48, true, 48},   // setting above floor wins
+	}
+	for _, tc := range cases {
+		if got := fileTableRowHeight(tc.rowHeight, tc.hasControl); got != tc.want {
+			t.Fatalf("fileTableRowHeight(%d, %v) = %v, want %v", tc.rowHeight, tc.hasControl, got, tc.want)
+		}
+	}
+}
+
+func TestM21ScrollableVScrollWrapsFormEntriesOnAllPlatforms(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 
 	entry := widget.NewEntry()
 	form := widget.NewForm(widget.NewFormItem("Host", entry))
-	scroll := (&controller{isMobile: true}).mobileVScroll(form)
+	scroll := (&controller{isMobile: true}).scrollableVScroll(form)
 	if scroll == nil {
-		t.Fatal("mobileVScroll returned nil")
+		t.Fatal("scrollableVScroll returned nil")
 	}
 	if _, ok := form.Items[0].Widget.(*fyne.Container); !ok {
 		t.Fatalf("mobile form entry = %T, want wrapped Max stack", form.Items[0].Widget)
@@ -204,9 +266,9 @@ func TestM21MobileVScrollWrapsFormEntriesOnlyOnMobile(t *testing.T) {
 
 	entry2 := widget.NewEntry()
 	form2 := widget.NewForm(widget.NewFormItem("Host", entry2))
-	(&controller{isMobile: false}).mobileVScroll(form2)
-	if form2.Items[0].Widget != entry2 {
-		t.Fatalf("desktop form entry = %T, want the bare entry", form2.Items[0].Widget)
+	(&controller{isMobile: false}).scrollableVScroll(form2)
+	if _, ok := form2.Items[0].Widget.(*fyne.Container); !ok {
+		t.Fatalf("desktop form entry = %T, want wrapped Max stack", form2.Items[0].Widget)
 	}
 }
 

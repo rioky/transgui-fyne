@@ -7,6 +7,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 
+	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
 )
 
@@ -48,15 +49,18 @@ func TestTorrentCellTextCentred(t *testing.T) {
 	}
 }
 
-func TestIconHeaderEmpty(t *testing.T) {
-	// UpdateHeader sets "" for colIDIcon; verify via column defs that
-	// icon is non-sortable and first, and that the header path uses
-	// the empty-text branch (checked by code inspection in buildTable).
-	if _, ok := sortFieldForColumn(colIDIcon); ok {
-		t.Fatal("icon should be non-sortable")
+func TestNameColumnFirstAndSortable(t *testing.T) {
+	// The name column is now first (the status icon is drawn inside
+	// it, not in a separate column) and its header shows the normal
+	// "Name" title, sortable via sortFieldForColumn.
+	if _, ok := sortFieldForColumn(colIDName); !ok {
+		t.Fatal("name should be sortable")
 	}
-	if allColumns[0].ID != colIDIcon {
-		t.Fatalf("first column = %s, want icon", allColumns[0].ID)
+	if allColumns[0].ID != colIDName {
+		t.Fatalf("first column = %s, want name", allColumns[0].ID)
+	}
+	if allColumns[0].Width != 320 {
+		t.Fatalf("name width = %v, want 320", allColumns[0].Width)
 	}
 }
 
@@ -140,6 +144,129 @@ func TestSidebarLocationUnknown(t *testing.T) {
 	c.sidebarLocationButtons[1].Tapped(&fyne.PointEvent{})
 	if c.store.Location() != model.LocationUnknown {
 		t.Fatalf("unknown location filter = %q, want LocationUnknown", c.store.Location())
+	}
+}
+
+func TestSidebarFilterHeaderSearchAndSharedScroll(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	defer i18n.SetLanguage(i18n.LangEnglish)
+	i18n.SetLanguage(i18n.LangEnglish)
+	c := &controller{app: app, store: model.NewStore()}
+	c.store.ApplySnapshot([]model.Torrent{
+		{ID: 1, Name: "a", Status: model.StatusDownloading, SizeWhenDone: 100, LeftUntilDone: 50, DownloadDir: "/dl"},
+		{ID: 2, Name: "b", Status: model.StatusStopped, SizeWhenDone: 100, LeftUntilDone: 100, DownloadDir: "/dl"},
+	})
+	c.store.UpdateDownloadDirs([]model.Torrent{
+		{ID: 1, DownloadDir: "/dl"},
+		{ID: 2, DownloadDir: "/dl"},
+	})
+	panel := c.buildFilterSidebar()
+	if panel == nil {
+		t.Fatal("buildFilterSidebar returned nil")
+	}
+	if c.sidebarSearchEntry() == nil || c.sidebarSearchEntry() != c.sidebarSearch {
+		t.Fatal("sidebarSearchEntry should return the sidebar search entry")
+	}
+	// Top section: Filter header immediately followed by the search
+	// entry. Border stores its centre first, so find the top
+	// container by direct containment of the search entry.
+	var top *fyne.Container
+	for _, obj := range panel.(*fyne.Container).Objects {
+		if cont, ok := obj.(*fyne.Container); ok {
+			for _, child := range cont.Objects {
+				if child == fyne.CanvasObject(c.sidebarSearch) {
+					top = cont
+				}
+			}
+		}
+	}
+	if top == nil {
+		t.Fatal("no top container contains the sidebar search entry")
+	}
+	if len(top.Objects) != 2 {
+		t.Fatalf("top section objects = %d, want 2 (Filter header + search)", len(top.Objects))
+	}
+	filterHeader, ok := top.Objects[0].(*sidebarSectionHeader)
+	if !ok || filterHeader.text != "Filter:" {
+		t.Fatalf("top section first object = %T (%+v), want Filter: section header", top.Objects[0], top.Objects[0])
+	}
+	if !filterHeader.textObj.TextStyle.Bold {
+		t.Fatal("Filter header text should be bold")
+	}
+	if top.Objects[1] != fyne.CanvasObject(c.sidebarSearch) {
+		t.Fatalf("top section second object = %T, want search entry immediately after Filter header", top.Objects[1])
+	}
+	// Status and Location share one Scroll: the shared content is
+	// [Status header, status rows..., Location header, location box].
+	if c.sidebarLocationScroll == nil || c.sidebarScrollContent == nil {
+		t.Fatal("shared sidebar scroll / content not built")
+	}
+	if c.sidebarLocationScroll.Content != fyne.CanvasObject(c.sidebarScrollContent) {
+		t.Fatal("sidebarLocationScroll.Content should be the shared scroll content")
+	}
+	shared := c.sidebarScrollContent.Objects
+	if len(shared) != len(sidebarFiltersOrder)+3 {
+		t.Fatalf("shared scroll objects = %d, want %d (2 headers + %d status rows + location box)",
+			len(shared), len(sidebarFiltersOrder)+3, len(sidebarFiltersOrder))
+	}
+	if h, ok := shared[0].(*sidebarSectionHeader); !ok || h.text != "Status:" {
+		t.Fatalf("shared scroll first object = %T, want Status: section header", shared[0])
+	}
+	for i, f := range sidebarFiltersOrder {
+		row, ok := shared[1+i].(*sidebarStatusRow)
+		if !ok || row != c.sidebarFilterButtons[f] {
+			t.Fatalf("shared scroll object %d = %T, want status row for %v", 1+i, shared[1+i], f)
+		}
+	}
+	if h, ok := shared[1+len(sidebarFiltersOrder)].(*sidebarSectionHeader); !ok || h.text != "Location:" {
+		t.Fatalf("shared scroll location header = %T, want Location: section header", shared[1+len(sidebarFiltersOrder)])
+	}
+	if shared[len(shared)-1] != fyne.CanvasObject(c.sidebarLocationBox) {
+		t.Fatalf("shared scroll last object = %T, want sidebarLocationBox", shared[len(shared)-1])
+	}
+	// The location box still holds the location rows plus the spacer.
+	if len(c.sidebarLocationBox.Objects) != 3 {
+		t.Fatalf("sidebarLocationBox objects = %d, want 3 (2 rows + spacer)", len(c.sidebarLocationBox.Objects))
+	}
+}
+
+func TestSidebarRowAndHeaderHeightFollowsRowHeight(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	cases := []struct {
+		name       string
+		rowHeight  int
+		wantRow    float32
+		wantHeader float32
+	}{
+		{name: "large", rowHeight: 48, wantRow: 48, wantHeader: 48},
+		{name: "very compact clamps rows to 20 and headers to 24", rowHeight: 16, wantRow: 20, wantHeader: 24},
+		{name: "unset defaults to 32", rowHeight: 0, wantRow: 32, wantHeader: 32},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &controller{app: app, store: model.NewStore(), rowHeight: tc.rowHeight}
+			_ = c.buildFilterSidebar()
+			if len(c.sidebarFilterButtons) == 0 || len(c.sidebarLocationButtons) == 0 {
+				t.Fatal("expected status and location rows")
+			}
+			for _, f := range sidebarFiltersOrder {
+				if got := c.sidebarFilterButtons[f].CreateRenderer().MinSize().Height; got != tc.wantRow {
+					t.Fatalf("status row %v MinSize height = %v, want %v", f, got, tc.wantRow)
+				}
+			}
+			if got := c.sidebarLocationButtons[0].CreateRenderer().MinSize().Height; got != tc.wantRow {
+				t.Fatalf("location row MinSize height = %v, want %v", got, tc.wantRow)
+			}
+			header, ok := c.sidebarScrollContent.Objects[0].(*sidebarSectionHeader)
+			if !ok {
+				t.Fatalf("shared scroll first object = %T, want *sidebarSectionHeader", c.sidebarScrollContent.Objects[0])
+			}
+			if got := header.CreateRenderer().MinSize().Height; got != tc.wantHeader {
+				t.Fatalf("section header MinSize height = %v, want %v", got, tc.wantHeader)
+			}
+		})
 	}
 }
 

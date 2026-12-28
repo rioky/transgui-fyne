@@ -174,7 +174,8 @@ type controller struct {
 	sidebarPanel           fyne.CanvasObject                  // desktop filter sidebar (~240px)
 	sidebarFilterButtons   map[model.Filter]*sidebarStatusRow // desktop sidebar status rows
 	sidebarLocationBox     *fyne.Container                    // VBox of desktop sidebar location buttons (M13)
-	sidebarLocationScroll  *container.Scroll                  // Scroll around the location box (spacer sizing)
+	sidebarScrollContent   *fyne.Container                    // Shared VBox in sidebarLocationScroll: Status section + Location section
+	sidebarLocationScroll  *container.Scroll                  // Shared Scroll around the status+location sections (spacer sizing)
 	sidebarLocationButtons []*sidebarLocationRow              // current desktop sidebar location rows
 	sidebarSearch          *widget.Entry                      // desktop sidebar search entry
 	mobileSearch           *widget.Entry                      // mobile filters-panel search entry
@@ -191,8 +192,8 @@ type controller struct {
 	pathMappings   []PathMapping
 
 	// M5: column visibility, filter/location selects, appearance.
-	visibleColumns       []string
-	columnWidths         map[string]int // M7: column ID -> width in px (ui.columnWidths)
+	visibleColumns []string
+	columnWidths   map[string]int // M7: column ID -> width in px (ui.columnWidths)
 	// Header grip drag, driven by MouseDown/MouseMoved/MouseUp on the
 	// header cell (the Table's full-size dividerLayer clip always wins
 	// the Draggable hit test, so a Draggable grip never fires). Empty
@@ -213,12 +214,12 @@ type controller struct {
 	// pollFailures counts consecutive failed polls (reset on success
 	// and on profile switch). Atomic because pollOnce runs on the
 	// pollLoop goroutine while applyProfile runs on the UI goroutine.
-	pollFailures        atomic.Int32
+	pollFailures atomic.Int32
 	// seenComplete holds ids already observed seeding/waiting-to-seed.
 	// A completion notifies only the first time an id leaves the
 	// un-seen state (see freshCompletions in notify.go); the set is
 	// dropped on disconnect / profile switch, like the store.
-	seenComplete map[int64]bool
+	seenComplete        map[int64]bool
 	wantFullFetch       atomic.Bool
 	locationFetchFailed bool
 	serverVersion       string
@@ -718,12 +719,6 @@ func (c *controller) buildTable() *widget.Table {
 		}
 		def := defs[id.Col]
 		text := def.Title()
-		if def.ID == colIDIcon {
-			// Icon column (32px) has no header text: the localized
-			// "Status" label overflows the narrow column. Keep the
-			// grip for resize; icon stays always visible, non-sortable.
-			text = ""
-		}
 		sortable := false
 		if field, ok := sortFieldForColumn(def.ID); ok {
 			sortable = true
