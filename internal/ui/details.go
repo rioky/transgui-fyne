@@ -154,6 +154,28 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 		container.NewTabItem(i18n.T(i18n.KeyTabFiles), filesContent),
 		container.NewTabItem(i18n.T(i18n.KeyTabTrackers), c.trackerTable),
 	)
+	c.detailsTabs = tabs
+	// Track the visible tab so the poll refresh only re-lays out
+	// the table the user is looking at (the other tab's data is
+	// cached and re-laid out here on switch, not every poll).
+	tabs.OnSelected = func(item *container.TabItem) {
+		for i, it := range tabs.Items {
+			if it == item {
+				c.detailsTab = i
+				switch i {
+				case 1:
+					if c.peerTable != nil {
+						c.peerTable.Refresh()
+					}
+				case 3:
+					if c.trackerTable != nil {
+						c.trackerTable.Refresh()
+					}
+				}
+				return
+			}
+		}
+	}
 	// No Refresh button: the poll loop refreshes peers/trackers
 	// (and the status bar) on its interval; general/files load on
 	// selection change.
@@ -262,8 +284,18 @@ func (c *controller) refreshPeersTrackers() {
 			if errTrackers == nil {
 				c.detailTrackers = trackers
 			}
-			c.peerTable.Refresh()
-			c.trackerTable.Refresh()
+			// Only the visible tab re-lays out each poll; the
+			// other table refreshes on tab switch (OnSelected).
+			switch c.detailsTab {
+			case 1:
+				if c.peerTable != nil {
+					c.peerTable.Refresh()
+				}
+			case 3:
+				if c.trackerTable != nil {
+					c.trackerTable.Refresh()
+				}
+			}
 			if errPeers != nil || errTrackers != nil {
 				err := errPeers
 				if err == nil {

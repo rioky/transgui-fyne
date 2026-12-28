@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
+	"sync"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -319,16 +321,38 @@ func (c *torrentCell) applyProgressText() {
 }
 
 // renderedTextWidth measures text at the header text size, bold
-// when bold is true; 0 when no app/driver is available.
+// when bold is true; 0 when no app/driver is available. Results
+// are cached: progress splits measure the full percent and every
+// prefix on every refresh, and the set of possible percent
+// strings (and their prefixes) is tiny, so a poll over a busy
+// grid should not re-measure the same glyphs hundreds of times.
+var textWidthCache struct {
+	mu sync.Mutex
+	m  map[string]float32
+}
+
 func renderedTextWidth(text string, bold bool) float32 {
 	if text == "" || fyne.CurrentApp() == nil {
 		return 0
 	}
+	key := fmt.Sprintf("%s|%v|%v", text, bold, headerTextSize())
+	textWidthCache.mu.Lock()
+	if w, ok := textWidthCache.m[key]; ok {
+		textWidthCache.mu.Unlock()
+		return w
+	}
+	textWidthCache.mu.Unlock()
 	style := fyne.TextStyle{}
 	if bold {
 		style.Bold = true
 	}
 	sz, _ := fyne.CurrentApp().Driver().RenderedTextSize(text, headerTextSize(), style, nil)
+	textWidthCache.mu.Lock()
+	if textWidthCache.m == nil {
+		textWidthCache.m = make(map[string]float32)
+	}
+	textWidthCache.m[key] = sz.Width
+	textWidthCache.mu.Unlock()
 	return sz.Width
 }
 

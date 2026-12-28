@@ -583,9 +583,33 @@ func (r *sidebarSpacerRenderer) Objects() []fyne.CanvasObject { return nil }
 // The currently selected location is highlighted. A dynamic spacer
 // keeps the scroll content just taller than the viewport so the
 // wheel scrolls vertically, without scrolling past the last row.
+// sidebarLocationsSignature captures everything the location
+// button list depends on: whether download dirs are known, the
+// server default dir (used to shorten display text), the current
+// location (highlight) and the dir counts. Rebuilding the list
+// every poll tore down and recreated every row widget even when
+// nothing changed, so refreshFilterSidebar skips the rebuild
+// while the signature holds.
+func (c *controller) sidebarLocationsSignature() string {
+	if c.store == nil {
+		return "nostore"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "known=%v server=%q loc=%q", c.store.DownloadDirsKnown(), c.serverDownloadDir, c.store.Location())
+	for _, lc := range c.store.LocationCounts() {
+		fmt.Fprintf(&b, "|%q:%d", lc.Dir, lc.Count)
+	}
+	return b.String()
+}
+
 func (c *controller) rebuildSidebarLocations() {
 	if c.sidebarLocationBox == nil {
 		return
+	}
+	if sig := c.sidebarLocationsSignature(); sig == c.sidebarLocationsSig {
+		return
+	} else {
+		c.sidebarLocationsSig = sig
 	}
 	c.sidebarLocationBox.RemoveAll()
 	c.sidebarLocationButtons = nil

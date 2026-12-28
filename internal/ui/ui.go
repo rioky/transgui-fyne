@@ -194,6 +194,9 @@ type controller struct {
 	sidebarScrollContent   *fyne.Container                    // Shared VBox in sidebarLocationScroll: Status section + Location section
 	sidebarLocationScroll  *container.Scroll                  // Shared Scroll around the status+location sections (spacer sizing)
 	sidebarLocationButtons []*sidebarLocationRow              // current desktop sidebar location rows
+	sidebarLocationsSig    string                             // last rebuilt location list signature
+	detailsTab             int                                // active details tab: 0 General, 1 Peers, 2 Files, 3 Trackers
+	detailsTabs            *container.AppTabs                 // desktop details tabs (nil on mobile)
 	sidebarSearch          *widget.Entry                      // desktop sidebar search entry
 	mobileSearch           *widget.Entry                      // mobile filters-panel search entry
 	mainSplit              *container.Split                   // M13: resizable sidebar/table HSplit
