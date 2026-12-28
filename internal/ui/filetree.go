@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 
@@ -220,7 +221,8 @@ func fileDirIcon(expanded bool) fyne.Resource {
 }
 
 // fileCellText renders one cell of the file table for a visible node.
-// Columns: 0 Name, 1 Size, 2 Downloaded, 3 Priority, 4 Wanted.
+// Columns: 0 Name, 1 Size, 2 Progress (a bar when Size > 0, text
+// otherwise), 3 Priority, 4 Wanted.
 func fileCellText(n *fileNode, col int) string {
 	switch col {
 	case 0:
@@ -228,13 +230,7 @@ func fileCellText(n *fileNode, col int) string {
 	case 1:
 		return formatBytes(n.Size)
 	case 2:
-		if n.IsDir {
-			return formatBytes(n.Downloaded)
-		}
-		if n.File != nil && n.File.Length > 0 {
-			pct := float64(n.File.BytesCompleted) * 100 / float64(n.File.Length)
-			return fmt.Sprintf("%s (%.1f%%)", formatBytes(n.Downloaded), pct)
-		}
+		// Only reached when Size <= 0 (no bar): the downloaded bytes.
 		return formatBytes(n.Downloaded)
 	case 3:
 		if n.IsDir || n.File == nil {
@@ -254,10 +250,20 @@ func fileCellText(n *fileNode, col int) string {
 	}
 }
 
+// fileProgress returns the Downloaded/Size fraction for a node
+// (aggregated for directories), and whether a bar can be drawn at
+// all (Size > 0).
+func fileProgress(n *fileNode) (float64, bool) {
+	if n == nil || n.Size <= 0 {
+		return 0, false
+	}
+	return clamp01(float64(n.Downloaded) / float64(n.Size)), true
+}
+
 func fileTableHeaders() []string {
 	return []string{
 		i18n.T(i18n.KeyFileName), i18n.T(i18n.KeyFileSize),
-		i18n.T(i18n.KeyFileDownloaded), i18n.T(i18n.KeyFilePriority),
+		i18n.T(i18n.KeyFileProgress), i18n.T(i18n.KeyFilePriority),
 		i18n.T(i18n.KeyFileWanted),
 	}
 }
@@ -271,17 +277,23 @@ func fileTableHeaders() []string {
 type fileTableCell struct {
 	widget.BaseWidget
 
-	icon     *widget.Icon
-	label    *canvas.Text
-	check    *widget.Check
-	priority *widget.Select
+	icon          *widget.Icon
+	label         *canvas.Text
+	label2        *canvas.Text // right part of a split progress percent
+	check         *widget.Check
+	priority      *widget.Select
+	progressTrack *canvas.Rectangle
+	progressFill  *canvas.Rectangle
 
-	node     *fileNode
-	col      int
-	depth    int  // Name column only: indent in 16px steps
-	labelText string // untruncated label text, truncated in Layout
-	suppress bool // setting check/select from UpdateCell, not a user edit
-	onWanted func(n *fileNode, wanted bool)
+	node         *fileNode
+	col          int
+	depth        int    // Name column only: indent in 16px steps
+	labelText    string // untruncated label text, truncated in Layout
+	suppress     bool   // setting check/select from UpdateCell, not a user edit
+	showProgress bool
+	progress     float64
+	progressFull string
+	onWanted     func(n *fileNode, wanted bool)
 	// priorityHandler is set by the CreateCell factory from the
 	// onPriority argument (a func value cannot be stored as a bool
 	// without the factory, and set() needs it synchronously).
@@ -298,6 +310,11 @@ func newFileTableCell(onWanted func(n *fileNode, wanted bool), onPriority func(n
 	c.label = canvas.NewText("", headerTextColor())
 	c.label.TextSize = headerTextSize()
 	c.label.Alignment = fyne.TextAlignLeading
+	c.label2 = canvas.NewText("", headerTextColor())
+	c.label2.TextSize = headerTextSize()
+	c.label2.Alignment = fyne.TextAlignLeading
+	c.progressTrack = canvas.NewRectangle(color.Transparent)
+	c.progressFill = canvas.NewRectangle(color.Transparent)
 	c.check = widget.NewCheck("", func(wanted bool) {
 		if c.suppress || c.node == nil || c.onWanted == nil {
 			return
@@ -325,8 +342,26 @@ func (c *fileTableCell) set(node *fileNode, col int) {
 	c.depth = 0
 	c.icon.Hide()
 	c.label.Hide()
+	c.label2.Hide()
 	c.check.Hide()
 	c.priority.Hide()
+	c.showProgress = false
+	// Layout runs before UpdateCell and only again on resize, so
+	// hide the bar immediately when leaving the Progress column.
+	if c.Size().Width > 0 {
+		c.hideProgressRects()
+	}
+	if p, ok := fileProgress(node); col == 2 && ok {
+		c.showProgress = true
+		c.progress = p
+		c.progressFull = fmt.Sprintf("%.1f%%", p*100)
+		// Layout runs before UpdateCell and only again on resize,
+		// so position the bar from the new progress right away.
+		if c.Size().Width > 0 {
+			c.layoutProgress(c.Size())
+		}
+		return
+	}
 	if col == 0 {
 		c.depth = node.Depth
 		c.labelText = fileNodeNameText(node)
@@ -362,6 +397,55 @@ func (c *fileTableCell) set(node *fileNode, col int) {
 // kept on the cell so set() does not need it again.
 func (c *fileTableCell) hasPriorityHandler() bool { return c.priorityHandler }
 
+func (c *fileTableCell) hideProgressRects() {
+	if c.progressTrack != nil {
+		c.progressTrack.Resize(fyne.NewSize(0, 0))
+	}
+	if c.progressFill != nil {
+		c.progressFill.Resize(fyne.NewSize(0, 0))
+	}
+	hideProgressText2(c.label2)
+}
+
+// layoutProgress draws the Downloaded bar like the main grid and
+// peer Progress: track/fill rects with the centred percent split
+// at the fill edge.
+func (c *fileTableCell) layoutProgress(size fyne.Size) {
+	const inset = float32(2)
+	barWidth := size.Width - 2*inset
+	barHeight := size.Height - 2*inset
+	if barWidth < 0 {
+		barWidth = 0
+	}
+	if barHeight < 0 {
+		barHeight = 0
+	}
+	if c.progressTrack != nil {
+		c.progressTrack.Resize(fyne.NewSize(barWidth, barHeight))
+		c.progressTrack.Move(fyne.NewPos(inset, inset))
+	}
+	if c.progressFill != nil {
+		c.progressFill.Resize(fyne.NewSize(progressFillWidth(barWidth, c.progress), barHeight))
+		c.progressFill.Move(fyne.NewPos(inset, inset))
+	}
+	if c.label == nil {
+		return
+	}
+	c.label.Show()
+	textH := headerTextHeight(c.label)
+	if textH > size.Height {
+		textH = size.Height
+	}
+	if textH < 0 {
+		textH = 0
+	}
+	y := (size.Height - textH) / 2
+	if y < 0 {
+		y = 0
+	}
+	positionProgressText(c.label, c.label2, size.Width, textH, y, c.progress, c.progressFull)
+}
+
 func (c *fileTableCell) CreateRenderer() fyne.WidgetRenderer {
 	return &fileTableCellRenderer{cell: c}
 }
@@ -370,6 +454,11 @@ type fileTableCellRenderer struct{ cell *fileTableCell }
 
 func (r *fileTableCellRenderer) Layout(size fyne.Size) {
 	c := r.cell
+	if c.showProgress {
+		c.layoutProgress(size)
+		return
+	}
+	c.hideProgressRects()
 	indent := float32(c.depth) * 16
 	// Label: shifted right past the expand icon (if any), truncated
 	// to the remaining width and vertically centred in the cell.
@@ -434,13 +523,35 @@ func (r *fileTableCellRenderer) Destroy()           {}
 func (r *fileTableCellRenderer) Refresh() {
 	if r.cell.label != nil {
 		r.cell.label.TextSize = headerTextSize()
-		r.cell.label.Color = headerTextColor()
-		r.cell.label.TextStyle = fyne.TextStyle{}
+		// Progress text colours are set in positionProgressText
+		// (the split at the fill edge); other cells use the
+		// foreground.
+		if !r.cell.showProgress {
+			r.cell.label.Color = headerTextColor()
+		}
+		if r.cell.showProgress {
+			r.cell.label.TextStyle = fyne.TextStyle{Bold: true}
+		} else {
+			r.cell.label.TextStyle = fyne.TextStyle{}
+		}
 		r.cell.label.Refresh()
+	}
+	if r.cell.label2 != nil {
+		r.cell.label2.TextSize = headerTextSize()
+		r.cell.label2.TextStyle = fyne.TextStyle{Bold: true}
+		r.cell.label2.Refresh()
+	}
+	if r.cell.progressFill != nil {
+		r.cell.progressFill.FillColor = progressFillColor()
+		r.cell.progressFill.Refresh()
+	}
+	if r.cell.progressTrack != nil {
+		r.cell.progressTrack.FillColor = progressTrackColor()
+		r.cell.progressTrack.Refresh()
 	}
 }
 func (r *fileTableCellRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.cell.icon, r.cell.label, r.cell.check, r.cell.priority}
+	return []fyne.CanvasObject{r.cell.icon, r.cell.progressTrack, r.cell.progressFill, r.cell.label, r.cell.label2, r.cell.check, r.cell.priority}
 }
 
 // fileTableRowHeight returns the row height for buildFileTable:
@@ -461,7 +572,8 @@ func fileTableRowHeight(rowHeight int, hasControls bool) float32 {
 }
 
 // buildFileTable returns an expandable Table for files with columns
-// Name, Size, Downloaded, Priority, Wanted. Directories are collapsed
+// Name, Size, Progress (Downloaded/Size bar), Priority, Wanted.
+// Directories are collapsed
 // by default; clicking a directory row toggles expand/collapse and
 // rebuilds the visible list. onSelect, if non-nil, is called with the
 // clicked node's full path (directory or file). onWanted/onPriority,
@@ -504,7 +616,7 @@ func buildFileTable(files []model.FileInfo, onSelect func(path string), onWanted
 		}
 		return int(fileTableRowHeight(rh, hasControls))
 	}
-	installDetailHeaders(table, fileTableHeaders, []float32{300, 100, 140, 170, 120}, headerHeight)
+	installDetailHeaders(table, fileTableHeaders, []float32{300, 100, 100, 170, 120}, headerHeight)
 	table.SetRowHeight(-1, float32(headerHeight()))
 	table.OnSelected = func(id widget.TableCellID) {
 		if id.Row < 0 || id.Row >= len(visible) {

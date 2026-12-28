@@ -242,6 +242,7 @@ const (
 	KeyFilePath       = "file.path"
 	KeyFileSize       = "file.size"
 	KeyFileDownloaded = "file.downloaded"
+	KeyFileProgress   = "file.progress"
 	KeyFilePriority   = "file.priority"
 	KeyFileWanted     = "file.wanted"
 
@@ -558,6 +559,7 @@ var translations = map[string]map[string]string{
 		KeyFilePath:                     "Path",
 		KeyFileSize:                     "Size",
 		KeyFileDownloaded:               "Downloaded",
+		KeyFileProgress:                 "Progress",
 		KeyFilePriority:                 "Priority",
 		KeyFileWanted:                   "Wanted",
 		KeyTrackerAnnounce:              "Announce URL",
@@ -867,6 +869,7 @@ var translations = map[string]map[string]string{
 		KeyFilePath:                     "Путь",
 		KeyFileSize:                     "Размер",
 		KeyFileDownloaded:               "Скачано",
+		KeyFileProgress:                 "Прогресс",
 		KeyFilePriority:                 "Приоритет",
 		KeyFileWanted:                   "Желаемый",
 		KeyTrackerAnnounce:              "URL трекера",
