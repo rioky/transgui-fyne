@@ -24,6 +24,7 @@ BuildRequires:  libXinerama-devel
 BuildRequires:  libXi-devel
 BuildRequires:  libxkbcommon-devel
 BuildRequires:  dbus-devel
+BuildRequires:  wayland-devel
 Requires:       libGL
 Requires:       libX11
 Requires:       libXcursor
@@ -32,6 +33,7 @@ Requires:       libXinerama
 Requires:       libXi
 Requires:       libxkbcommon
 Requires:       dbus-libs
+Requires:       wayland
 
 %description
 Go + Fyne rewrite of Transmission Remote GUI: a desktop (and Android)
