@@ -10,7 +10,7 @@ depends=('glibc' 'gcc-libs' 'mesa' 'libx11' 'libxcursor' 'libxrandr'
          'libxinerama' 'libxi' 'libxkbcommon' 'dbus' 'hicolor-icon-theme')
 makedepends=('go' 'gcc' 'pkgconf')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('5dd572b82c95b217b5617cfc1241aa57c4a77061351e3e870b5d4f8c721a8e47')
+sha256sums=('1d69ffb88aa25be28258511b5c5219378057d05af7bf045b63abb6029397c607')
 
 # Build from source (CGO/GLFW). The upstream go.mod uses a
 # replace directive pointing at the module root, so build in place.
