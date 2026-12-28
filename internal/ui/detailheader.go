@@ -293,8 +293,10 @@ func (r *detailHeaderRenderer) Objects() []fyne.CanvasObject {
 }
 
 // commentLink is the General-tab comment value when the comment is an
-// http(s) URL: a Hyperlink child (left-click opens it) wrapped so a
-// right-click shows an Open/Copy popup menu. Open uses the app's
+// http(s) URL: it draws its own text and handles both taps itself, so
+// the secondary tap is not swallowed by an inner tappable child (the
+// driver picks the innermost object at the position). A right-click
+// shows an Open/Copy popup menu. Open uses the app's
 // OpenURL (the fyne.Launch name in the spec does not exist in
 // v2.8.5) and Copy uses the app clipboard (there is no
 // Driver().PrimaryClipboard() in v2.8.5).
@@ -304,7 +306,6 @@ type commentLink struct {
 	raw    string
 	parsed *url.URL
 	canvas fyne.Canvas
-	link   *widget.Hyperlink
 }
 
 var (
@@ -317,11 +318,6 @@ func newCommentLink(raw string, parsed *url.URL, c *controller) *commentLink {
 	if c != nil && c.window != nil {
 		l.canvas = c.window.Canvas()
 	}
-	hl := widget.NewHyperlink(raw, parsed)
-	hl.Wrapping = fyne.TextWrapWord
-	hl.OnTapped = l.open
-	l.link = hl
-	hl.ExtendBaseWidget(hl)
 	l.ExtendBaseWidget(l)
 	return l
 }
@@ -338,9 +334,7 @@ func (l *commentLink) copyURL() {
 	}
 }
 
-// Tapped is for direct callers (and as a fallback if the tap reaches
-// the wrapper rather than the Hyperlink child, which has its own
-// OnTapped).
+// Tapped opens the URL.
 func (l *commentLink) Tapped(*fyne.PointEvent) { l.open() }
 
 func (l *commentLink) TappedSecondary(ev *fyne.PointEvent) {
@@ -356,23 +350,57 @@ func (l *commentLink) TappedSecondary(ev *fyne.PointEvent) {
 }
 
 func (l *commentLink) CreateRenderer() fyne.WidgetRenderer {
-	return &commentLinkRenderer{link: l}
+	text := canvas.NewText("", headerTextColor())
+	text.TextSize = headerTextSize()
+	text.TextStyle = fyne.TextStyle{}
+	text.Alignment = fyne.TextAlignLeading
+	return &commentLinkRenderer{link: l, text: text}
 }
 
 type commentLinkRenderer struct {
 	link *commentLink
+	text *canvas.Text
 }
 
 func (r *commentLinkRenderer) Layout(size fyne.Size) {
-	if r.link.link != nil {
-		r.link.link.Resize(size)
-		r.link.link.Move(fyne.NewPos(0, 0))
+	if r.text == nil || r.link == nil {
+		return
 	}
+	// Truncate long URLs to the available width (with an ellipsis)
+	// before measuring, so the text is sized to its rendered height
+	// and vertically centred, as in headerSortButtonRenderer. The
+	// text itself is not tappable, so both taps reach the wrapper.
+	if truncated := truncateToWidth(r.link.raw, size.Width-8); truncated != r.text.Text {
+		r.text.Text = truncated
+		r.text.Refresh()
+	}
+	textH := headerTextHeight(r.text)
+	if textH > size.Height {
+		textH = size.Height
+	}
+	if textH < 0 {
+		textH = 0
+	}
+	width := size.Width
+	if width < 0 {
+		width = 0
+	}
+	y := (size.Height - textH) / 2
+	if y < 0 {
+		y = 0
+	}
+	r.text.Resize(fyne.NewSize(width, textH))
+	r.text.Move(fyne.NewPos(0, y))
 }
 
-func (r *commentLinkRenderer) MinSize() fyne.Size {
-	if r.link.link != nil {
-		return r.link.link.MinSize()
+func (r *commentLinkRenderer) MinSize() (size fyne.Size) {
+	defer func() {
+		if recover() != nil {
+			size = fyne.NewSize(0, headerTextSize())
+		}
+	}()
+	if r.text != nil {
+		return r.text.MinSize()
 	}
 	return fyne.NewSize(0, headerTextSize())
 }
@@ -381,14 +409,26 @@ func (r *commentLinkRenderer) Paint(size fyne.Size) {}
 func (r *commentLinkRenderer) Destroy()             {}
 
 func (r *commentLinkRenderer) Refresh() {
-	if r.link.link != nil {
-		r.link.link.Refresh()
+	if r.text == nil || r.link == nil {
+		return
 	}
+	if r.text.Text != r.link.raw {
+		r.text.Text = r.link.raw
+	}
+	r.text.TextSize = headerTextSize()
+	r.text.TextStyle = fyne.TextStyle{}
+	r.text.Alignment = fyne.TextAlignLeading
+	if fyne.CurrentApp() != nil {
+		r.text.Color = theme.Color(theme.ColorNamePrimary)
+	} else {
+		r.text.Color = headerTextColor()
+	}
+	r.text.Refresh()
 }
 
 func (r *commentLinkRenderer) Objects() []fyne.CanvasObject {
-	if r.link.link == nil {
+	if r.text == nil {
 		return nil
 	}
-	return []fyne.CanvasObject{r.link.link}
+	return []fyne.CanvasObject{r.text}
 }

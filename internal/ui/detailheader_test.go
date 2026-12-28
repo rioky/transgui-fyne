@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"net/url"
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
@@ -128,5 +130,39 @@ func TestTrackerCellTextAnnounceState(t *testing.T) {
 	longURL := "https://tracker.example.com/announce?passkey=0123456789abcdef0123456789abcdef&x=1"
 	if got := trackerCellText(model.Tracker{AnnounceURL: longURL}, 0); got != longURL {
 		t.Fatalf("announce URL = %q, want full %q", got, longURL)
+	}
+}
+
+func TestCommentLinkRendererDrawsOwnText(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+
+	raw := "https://example.com/comment"
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("url.Parse(%q): %v", raw, err)
+	}
+	link := newCommentLink(raw, parsed, nil)
+
+	var _ fyne.Tappable = link
+	var _ fyne.SecondaryTappable = link
+
+	r := link.CreateRenderer()
+	r.Refresh()
+	// Wide layout so truncateToWidth leaves the short URL intact;
+	// also exercises the Layout path (driver is available via
+	// test.NewApp).
+	r.Layout(fyne.NewSize(4096, 32))
+
+	objects := r.Objects()
+	if len(objects) != 1 {
+		t.Fatalf("commentLink renderer Objects() = %v, want exactly one object", objects)
+	}
+	text, ok := objects[0].(*canvas.Text)
+	if !ok {
+		t.Fatalf("commentLink renderer object = %T, want *canvas.Text", objects[0])
+	}
+	if text.Text != raw {
+		t.Fatalf("commentLink text = %q, want raw URL %q", text.Text, raw)
 	}
 }
