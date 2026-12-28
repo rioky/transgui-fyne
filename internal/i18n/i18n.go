@@ -273,6 +273,8 @@ const (
 	KeyGenDownSpeed          = "gen.down_speed"
 	KeyGenUpSpeed            = "gen.up_speed"
 	KeyGenETA                = "gen.eta"
+	KeyGenETAIdle            = "gen.eta_idle"
+	KeyGenPrimaryMimeType    = "gen.primary_mime_type"
 	KeyGenRatio              = "gen.ratio"
 	KeyGenDownloadLimit      = "gen.download_limit"
 	KeyGenUploadLimit        = "gen.upload_limit"
@@ -578,6 +580,8 @@ var translations = map[string]map[string]string{
 		KeyGenDownSpeed:                 "Down speed",
 		KeyGenUpSpeed:                   "Up speed",
 		KeyGenETA:                       "ETA",
+		KeyGenETAIdle:                   "Idle ETA",
+		KeyGenPrimaryMimeType:           "Primary MIME type",
 		KeyGenRatio:                     "Ratio",
 		KeyGenDownloadLimit:             "Download limit",
 		KeyGenUploadLimit:               "Upload limit",
@@ -880,6 +884,8 @@ var translations = map[string]map[string]string{
 		KeyGenDownSpeed:                 "Скорость загрузки",
 		KeyGenUpSpeed:                   "Скорость отдачи",
 		KeyGenETA:                       "ETA",
+		KeyGenETAIdle:                   "ETA бездействия",
+		KeyGenPrimaryMimeType:           "Основной MIME-тип",
 		KeyGenRatio:                     "Коэффициент",
 		KeyGenDownloadLimit:             "Лимит загрузки",
 		KeyGenUploadLimit:               "Лимит отдачи",

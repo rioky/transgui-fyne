@@ -79,6 +79,8 @@ type Torrent struct {
 	Seeders                   int
 	Leechers                 int
 	ETA                      int64 // seconds, -1/-2 = unknown (Transmission convention)
+	ETAIdle                  int64 // seconds until idle-seeding limit fires, -1 = not applicable (transmission-lt)
+	PrimaryMimeType          string // guessed MIME type of first non-pad file, "" = unknown (transmission-lt)
 	UploadRatio              float64
 	AddedDate                int64 // unix seconds
 	DoneDate                 int64

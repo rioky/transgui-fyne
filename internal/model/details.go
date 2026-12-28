@@ -88,6 +88,8 @@ type GeneralInfo struct {
 	Group               string
 	NextAnnounceTime    int64
 	ETA                 int64
+	ETAIdle             *int64 // seconds until idle-seeding limit fires, -1 = not applicable; nil = field absent (transmission-lt)
+	PrimaryMimeType     string // guessed MIME type of first non-pad file, "" = unknown (transmission-lt)
 	PeersSendingToUs    int
 	PeersGettingFromUs  int
 	Seeders             int

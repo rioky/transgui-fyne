@@ -686,6 +686,12 @@ func generalInfoText(g *model.GeneralInfo) string {
 	if g.Comment != "" {
 		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenComment), truncate(g.Comment, 200))
 	}
+	if g.PrimaryMimeType != "" {
+		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenPrimaryMimeType), g.PrimaryMimeType)
+	}
+	if g.ETAIdle != nil && *g.ETAIdle >= 0 {
+		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenETAIdle), formatETA(*g.ETAIdle))
+	}
 	return b.String()
 }
 
@@ -710,13 +716,15 @@ func orDash(s string) string {
 	return s
 }
 
-// transferPairs returns the 15 Transfer-section pairs (multiple of 3,
-// for a GridWithColumns(6) = 3 pairs per row).
+// transferPairs returns the 15 base Transfer-section pairs (multiple
+// of 3, for a GridWithColumns(6) = 3 pairs per row), plus an Idle ETA
+// pair when ETAIdle is present and >= 0 (transmission-lt eta_idle;
+// -1 = not applicable).
 func transferPairs(g *model.GeneralInfo) []generalPair {
 	if g == nil {
 		return nil
 	}
-	return []generalPair{
+	pairs := []generalPair{
 		{i18n.T(i18n.KeyGenStatus), i18n.StatusName(int(g.Status))},
 		{i18n.T(i18n.KeyGenProgress), fmt.Sprintf("%.1f%%", g.Progress()*100)},
 		{i18n.T(i18n.KeyGenDownSpeed), formatSpeed(g.RateDownload)},
@@ -733,10 +741,16 @@ func transferPairs(g *model.GeneralInfo) []generalPair {
 		{i18n.T(i18n.KeyGenSecondsDownloading), fmt.Sprintf("%d", g.SecondsDownloading)},
 		{i18n.T(i18n.KeyGenSecondsSeeding), fmt.Sprintf("%d", g.SecondsSeeding)},
 	}
+	if g.ETAIdle != nil && *g.ETAIdle >= 0 {
+		pairs = append(pairs, generalPair{i18n.T(i18n.KeyGenETAIdle), formatETA(*g.ETAIdle)})
+	}
+	return pairs
 }
 
-// torrentPairs returns the 20 Torrent-section pairs (multiple of 2,
-// for a GridWithColumns(4) = 2 pairs per row; also a multiple of 4).
+// torrentPairs returns the 20 base Torrent-section pairs (multiple of 2,
+// for a GridWithColumns(4) = 2 pairs per row; also a multiple of 4),
+// plus a Primary MIME type pair when one is reported (transmission-lt
+// primary_mime_type; "" = unknown).
 func torrentPairs(g *model.GeneralInfo) []generalPair {
 	if g == nil {
 		return nil
@@ -749,7 +763,7 @@ func torrentPairs(g *model.GeneralInfo) []generalPair {
 	if len(g.Labels) > 0 {
 		labels = strings.Join(g.Labels, ", ")
 	}
-	return []generalPair{
+	pairs := []generalPair{
 		{i18n.T(i18n.KeyGenName), orDash(truncate(g.Name, 200))},
 		{i18n.T(i18n.KeyGenID), fmt.Sprintf("%d", g.ID)},
 		{i18n.T(i18n.KeyGenSize), formatBytes(g.TotalSize)},
@@ -771,6 +785,10 @@ func torrentPairs(g *model.GeneralInfo) []generalPair {
 		{i18n.T(i18n.KeyGenPrivate), private},
 		{i18n.T(i18n.KeyGenPriority), priorityName(g.BandwidthPriority)},
 	}
+	if g.PrimaryMimeType != "" {
+		pairs = append(pairs, generalPair{i18n.T(i18n.KeyGenPrimaryMimeType), g.PrimaryMimeType})
+	}
+	return pairs
 }
 
 // addGeneralPairs appends label/value widget pairs to grid, in order.

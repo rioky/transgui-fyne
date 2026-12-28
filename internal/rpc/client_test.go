@@ -184,6 +184,76 @@ func TestTorrentGetTableRowsInTorrentsArray(t *testing.T) {
 	}
 }
 
+func TestTorrentGetObjectFormatLTFields(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method    string         `json:"method"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Method == "session-get" {
+			_, _ = w.Write([]byte(`{"arguments":{"rpc-version":14},"result":"success"}`))
+			return
+		}
+		fields, _ := req.Arguments["fields"].([]any)
+		for _, want := range []string{"eta_idle", "primary_mime_type"} {
+			found := false
+			for _, f := range fields {
+				if f == want {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("fields missing %s: %v", want, fields)
+			}
+		}
+		_, _ = w.Write([]byte(`{"arguments":{"torrents":[{"id":11,"name":"movie.mkv","status":6,"sizeWhenDone":1000,"leftUntilDone":0,"totalSize":1000,"eta":-1,"eta_idle":3725,"primary_mime_type":"video/x-matroska"}]},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+
+	c := NewClient(srv.URL, "", "")
+	torrents, err := c.TorrentGet(false)
+	if err != nil {
+		t.Fatalf("TorrentGet: %v", err)
+	}
+	if len(torrents) != 1 {
+		t.Fatalf("got %d torrents, want 1", len(torrents))
+	}
+	if torrents[0].ETAIdle != 3725 {
+		t.Fatalf("ETAIdle = %d, want 3725", torrents[0].ETAIdle)
+	}
+	if torrents[0].PrimaryMimeType != "video/x-matroska" {
+		t.Fatalf("PrimaryMimeType = %q, want %q", torrents[0].PrimaryMimeType, "video/x-matroska")
+	}
+}
+
+func TestTorrentGetTableFormatLTFields(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method    string         `json:"method"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Method == "session-get" {
+			_, _ = w.Write([]byte(`{"arguments":{"rpc-version":16},"result":"success"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"arguments":{"table":{"fields":["id","name","eta_idle","primary_mime_type"],"rows":[["id","name","eta_idle","primary_mime_type"],[12,"song.mp3",-1,"audio/mpeg"]]}},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+
+	c := NewClient(srv.URL, "", "")
+	torrents, err := c.TorrentGet(false)
+	if err != nil {
+		t.Fatalf("TorrentGet table: %v", err)
+	}
+	if len(torrents) != 1 || torrents[0].ETAIdle != -1 || torrents[0].PrimaryMimeType != "audio/mpeg" {
+		t.Fatalf("unexpected table torrents: %+v", torrents)
+	}
+}
+
 func TestParseTorrentGetResponseEmpty(t *testing.T) {
 	if _, err := parseTorrentGetResponse([]byte(`{"torrents":[]}`), baseTorrentFields); err != nil {
 		t.Fatalf("empty torrents should not error: %v", err)

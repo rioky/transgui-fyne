@@ -250,7 +250,7 @@ var generalInfoFields = []string{
 	"uploadLimit", "uploadLimited", "seedRatioLimit", "seedRatioMode",
 	"seedIdleLimit", "seedIdleMode", "honorsSessionLimits",
 	"sequentialDownload", "peerLimit", "peer-limit", "group",
-	"maxConnectedPeers", "nextAnnounceTime", "eta",
+	"maxConnectedPeers", "nextAnnounceTime", "eta", "eta_idle", "primary_mime_type",
 	"peersSendingToUs", "peersGettingFromUs", "seeders", "leechers",
 	"uploadRatio", "addedDate", "doneDate", "activityDate",
 	"downloadDir", "bandwidthPriority", "isPrivate", "labels",
@@ -297,6 +297,8 @@ func (c *Client) GetGeneralInfo(id int64) (*model.GeneralInfo, error) {
 		MaxConnectedPeers   int      `json:"maxConnectedPeers"`
 		NextAnnounceTime    int64    `json:"nextAnnounceTime"`
 		ETA                 int64    `json:"eta"`
+		ETAIdle             *int64   `json:"eta_idle"`
+		PrimaryMimeType     string   `json:"primary_mime_type"`
 		PeersSendingToUs    int      `json:"peersSendingToUs"`
 		PeersGettingFromUs  int      `json:"peersGettingFromUs"`
 		Seeders             int      `json:"seeders"`
@@ -323,6 +325,12 @@ func (c *Client) GetGeneralInfo(id int64) (*model.GeneralInfo, error) {
 	}
 	if r.PeerLimit == 65535 {
 		r.PeerLimit = -1
+	}
+	// eta_idle is -1 unless an idle-seeding limit applies; a daemon
+	// that omits the field should read as -1 (unknown), not 0.
+	if r.ETAIdle == nil {
+		v := int64(-1)
+		r.ETAIdle = &v
 	}
 	return &model.GeneralInfo{
 		ID:                  r.ID,
@@ -357,6 +365,8 @@ func (c *Client) GetGeneralInfo(id int64) (*model.GeneralInfo, error) {
 		MaxConnectedPeers:   r.MaxConnectedPeers,
 		NextAnnounceTime:    r.NextAnnounceTime,
 		ETA:                 r.ETA,
+		ETAIdle:             r.ETAIdle,
+		PrimaryMimeType:     r.PrimaryMimeType,
 		PeersSendingToUs:    r.PeersSendingToUs,
 		PeersGettingFromUs:  r.PeersGettingFromUs,
 		Seeders:             r.Seeders,

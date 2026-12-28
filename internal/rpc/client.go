@@ -27,7 +27,7 @@ var baseTorrentFields = []string{
 	"rateDownload", "rateUpload", "metadataPercentComplete",
 	"totalSize", "downloadedEver", "uploadedEver",
 	"peersSendingToUs", "peersGettingFromUs",
-	"seeders", "leechers", "eta", "uploadRatio",
+	"seeders", "leechers", "eta", "eta_idle", "primary_mime_type", "uploadRatio",
 	"addedDate", "doneDate", "activityDate",
 	"bandwidthPriority", "queuePosition", "isPrivate", "labels",
 }
@@ -325,6 +325,8 @@ type rawTorrent struct {
 	Seeders                 int              `json:"seeders"`
 	Leechers                int              `json:"leechers"`
 	ETA                     int64            `json:"eta"`
+	ETAIdle                 int64            `json:"eta_idle"`
+	PrimaryMimeType         string           `json:"primary_mime_type"`
 	UploadRatio             float64          `json:"uploadRatio"`
 	AddedDate               int64            `json:"addedDate"`
 	DoneDate                int64            `json:"doneDate"`
@@ -540,6 +542,8 @@ func rawToModel(r rawTorrent) model.Torrent {
 		Seeders:                 r.Seeders,
 		Leechers:                r.Leechers,
 		ETA:                     r.ETA,
+		ETAIdle:                 r.ETAIdle,
+		PrimaryMimeType:         r.PrimaryMimeType,
 		UploadRatio:             r.UploadRatio,
 		AddedDate:               r.AddedDate,
 		DoneDate:                r.DoneDate,
@@ -603,6 +607,10 @@ func torrentFromTableRow(fields []string, row []json.RawMessage) (model.Torrent,
 			t.Leechers = asInt(v)
 		case "eta":
 			t.ETA = asInt64(v)
+		case "eta_idle":
+			t.ETAIdle = asInt64(v)
+		case "primary_mime_type":
+			t.PrimaryMimeType = asString(v)
 		case "uploadRatio":
 			t.UploadRatio = asFloat(v)
 		case "addedDate":
