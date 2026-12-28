@@ -44,6 +44,11 @@ const (
 	// (SPEC section 6: 15-30s in background). Users can still change it
 	// via Connection settings.
 	mobileDefaultInterval = 20
+	// reconnectBackoffInterval is the wait between retries once two
+	// consecutive polls have failed, matching the original Lazarus
+	// app. Fewer failures keep the configured poll interval.
+	reconnectBackoffInterval  = 30 * time.Second
+	reconnectBackoffThreshold = 2
 )
 
 // isMobileDevice reports whether the app is running on a phone/tablet.
@@ -197,10 +202,14 @@ type controller struct {
 	mobileSortSelect     *widget.Select // Android only: no column headers to sort by
 	mobileSortDesc       *widget.Check  // Android only: descending toggle for mobileSortSelect
 	pollCount            int
-	wantFullFetch        atomic.Bool
-	locationFetchFailed  bool
-	serverVersion        string
-	serverRPCVersion     int
+	// pollFailures counts consecutive failed polls (reset on success
+	// and on profile switch). Atomic because pollOnce runs on the
+	// pollLoop goroutine while applyProfile runs on the UI goroutine.
+	pollFailures        atomic.Int32
+	wantFullFetch       atomic.Bool
+	locationFetchFailed bool
+	serverVersion       string
+	serverRPCVersion    int
 
 	// Mobile UI (see mobile.go).
 	mobileList      *widget.List
@@ -447,6 +456,7 @@ func (c *controller) applyProfile(prof ServerProfile) {
 	c.serverDownloadDir = ""
 	c.locationFetchFailed = false
 	c.pollCount = 0
+	c.pollFailures.Store(0)
 	c.mobileConnected = false
 	c.mobileFreeSpace = ""
 
@@ -1071,6 +1081,24 @@ func (c *controller) requestRefresh() {
 	}
 }
 
+// nextPollInterval returns how long pollLoop waits after a poll: the
+// configured interval, or reconnectBackoffInterval once
+// reconnectBackoffThreshold consecutive polls have failed (as in the
+// original Lazarus app). A successful poll resets pollFailures, so
+// the configured interval resumes immediately.
+func (c *controller) nextPollInterval() time.Duration {
+	c.mu.Lock()
+	interval := c.interval
+	c.mu.Unlock()
+	if interval <= 0 {
+		interval = defaultInterval * time.Second
+	}
+	if c.pollFailures.Load() >= reconnectBackoffThreshold {
+		return reconnectBackoffInterval
+	}
+	return interval
+}
+
 func (c *controller) pollLoop() {
 	for {
 		select {
@@ -1081,17 +1109,14 @@ func (c *controller) pollLoop() {
 		if !c.isPaused() {
 			c.pollOnce()
 		}
-		c.mu.Lock()
-		interval := c.interval
-		c.mu.Unlock()
-		if interval <= 0 {
-			interval = defaultInterval * time.Second
-		}
+		// The trigger/stop cases wake immediately regardless of the
+		// wait length, so a manual refresh is never delayed by the
+		// reconnect backoff.
 		select {
 		case <-c.stop:
 			return
 		case <-c.trigger:
-		case <-time.After(interval):
+		case <-time.After(c.nextPollInterval()):
 		}
 		// Background (paused) on mobile: hold off polling until the
 		// app returns to the foreground. A trigger during the pause is
@@ -1195,9 +1220,11 @@ func (c *controller) pollOnce() {
 		return // settings changed mid-poll; discard stale response
 	}
 	if err != nil {
+		c.pollFailures.Add(1)
 		c.onPollError(err)
 		return
 	}
+	c.pollFailures.Store(0)
 	c.mobileConnected = true
 	c.pollCount++
 	// Capture previous state before ApplySnapshot overwrites it, so
