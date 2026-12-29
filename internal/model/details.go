@@ -51,6 +51,18 @@ type Tracker struct {
 	IsEnabled             bool
 }
 
+// BandwidthGroup is one entry from the group-get RPC method: a
+// named set of download/upload limits shared by member torrents.
+// Limits are KiB/s; -1 (or 0 from upstream) means unset.
+type BandwidthGroup struct {
+	Name                   string
+	SpeedLimitDown         int64
+	SpeedLimitDownEnabled  bool
+	SpeedLimitUp           int64
+	SpeedLimitUpEnabled    bool
+	HonorsSessionLimits    bool
+}
+
 // GeneralInfo is the detail information for one torrent (subset of
 // torrent-get fields useful for the General tab).
 type GeneralInfo struct {

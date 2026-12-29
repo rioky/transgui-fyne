@@ -29,7 +29,7 @@ var baseTorrentFields = []string{
 	"peersSendingToUs", "peersGettingFromUs",
 	"seeders", "leechers", "eta", "eta_idle", "primary_mime_type", "uploadRatio",
 	"addedDate", "doneDate", "activityDate",
-	"bandwidthPriority", "queuePosition", "isPrivate", "labels",
+	"bandwidthPriority", "queuePosition", "isPrivate", "labels", "group",
 }
 
 var fullTorrentFields = append(append([]string{}, baseTorrentFields...),
@@ -353,6 +353,7 @@ type rawTorrent struct {
 	IsPrivate               bool             `json:"isPrivate"`
 	Labels                  []string         `json:"labels"`
 	DownloadDir             string           `json:"downloadDir"`
+	Group                   string           `json:"group"`
 }
 
 // rawTrackerStat mirrors one trackerStats entry. Transmission 4.x
@@ -570,6 +571,7 @@ func rawToModel(r rawTorrent) model.Torrent {
 		IsPrivate:               r.IsPrivate,
 		Labels:                  r.Labels,
 		DownloadDir:             r.DownloadDir,
+		Group:                   r.Group,
 	}
 	for _, ts := range r.TrackerStats {
 		t.TrackerStats = append(t.TrackerStats, convertTrackerStat(ts))
@@ -646,6 +648,8 @@ func torrentFromTableRow(fields []string, row []json.RawMessage) (model.Torrent,
 			t.Labels = asStringSlice(v)
 		case "downloadDir":
 			t.DownloadDir = asString(v)
+		case "group":
+			t.Group = asString(v)
 		case "trackerStats":
 			var stats []rawTrackerStat
 			if err := json.Unmarshal(v, &stats); err == nil {

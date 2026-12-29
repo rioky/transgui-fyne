@@ -102,6 +102,12 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	})
 	c.mobileLocationSelect.SetSelected(i18n.T(i18n.KeyLabelAllLocations))
 
+	c.mobileGroupSelect = widget.NewSelect([]string{i18n.T(i18n.KeyLabelAllGroups)}, func(s string) {
+		c.store.SetGroup(groupFromOption(s))
+		c.refreshMobileListTop()
+	})
+	c.mobileGroupSelect.SetSelected(i18n.T(i18n.KeyLabelAllGroups))
+
 	// Android cards have no column headers, so sorting lives in the
 	// filter block: a field select plus a Descending toggle. Handlers
 	// are assigned after the initial values so SetSelected/SetChecked
@@ -196,6 +202,7 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 	c.filtersPanel = container.NewVBox(
 		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelFilter)+":"), c.mobileFilterSelect),
 		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelLocation)+":"), c.mobileLocationSelect),
+		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelGroup)+":"), c.mobileGroupSelect),
 		container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyLabelSort)+":"), c.mobileSortSelect),
 		c.mobileSortDesc,
 		search,

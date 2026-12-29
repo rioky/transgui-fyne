@@ -80,10 +80,22 @@ type Diff struct {
 // means "all locations".
 const LocationUnknown = "\x00unknown"
 
+// GroupNone is the special group filter value matching torrents with
+// no group (empty group name). It is distinct from "" which means
+// "all groups".
+const GroupNone = "\x00none"
+
 // LocationCount is one distinct downloadDir and how many torrents use it.
 // Dir may be empty for torrents whose downloadDir is not yet known.
 type LocationCount struct {
 	Dir   string
+	Count int
+}
+
+// GroupCount is one distinct bandwidth-group name and how many torrents
+// use it. Name may be empty for torrents with no group.
+type GroupCount struct {
+	Name  string
 	Count int
 }
 
@@ -95,6 +107,7 @@ type Store struct {
 	order             []int64 // ids in last snapshot order
 	filter            Filter
 	location          string // "" = all locations, LocationUnknown, or a downloadDir
+	group             string // "" = all groups, GroupNone, or a group name
 	downloadDirsKnown bool
 	query             string
 	sortField         SortField
@@ -122,6 +135,7 @@ func (s *Store) Reset() {
 	s.order = nil
 	s.filter = FilterAll
 	s.location = ""
+	s.group = ""
 	s.downloadDirsKnown = false
 	s.query = ""
 	s.refreshViewLocked()
@@ -170,6 +184,53 @@ func (s *Store) Location() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.location
+}
+
+// SetGroup sets the bandwidth-group filter ("" = all, GroupNone, or a
+// group name) and recomputes the view. It combines with the status
+// filter, location filter and query.
+func (s *Store) SetGroup(g string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.group == g {
+		return
+	}
+	s.group = g
+	s.refreshViewLocked()
+}
+
+// Group returns the current group filter ("" = all).
+func (s *Store) Group() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.group
+}
+
+// GroupCounts returns distinct group names with counts, sorted with
+// the empty (no group) name first, then alphabetically.
+func (s *Store) GroupCounts() []GroupCount {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	byGroup := make(map[string]int)
+	for _, id := range s.order {
+		if t, ok := s.byID[id]; ok {
+			byGroup[t.Group]++
+		}
+	}
+	out := make([]GroupCount, 0, len(byGroup))
+	for name, n := range byGroup {
+		out = append(out, GroupCount{Name: name, Count: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name == "" {
+			return true
+		}
+		if out[j].Name == "" {
+			return false
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }
 
 // DownloadDirsKnown reports whether a full-info fetch has populated
@@ -399,6 +460,13 @@ func (s *Store) refreshViewLocked() {
 				continue
 			}
 		} else if s.location != "" && t.DownloadDir != s.location {
+			continue
+		}
+		if s.group == GroupNone {
+			if t.Group != "" {
+				continue
+			}
+		} else if s.group != "" && t.Group != s.group {
 			continue
 		}
 		if s.query != "" && !strings.Contains(strings.ToLower(t.Name), strings.ToLower(s.query)) {

@@ -54,23 +54,29 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 		search,
 	)
 
-	// Shared scroll content: Status section (header + status rows)
-	// followed by the Location section (header + sidebarLocationBox).
-	// Both sections scroll together, like the original app.
+	// Shared scroll content: Status, Location and Group sections
+	// (header + rows). All sections scroll together, like the
+	// original app, and each header collapses its rows on tap.
 	c.sidebarFilterButtons = make(map[model.Filter]*sidebarStatusRow)
-	sharedObjects := make([]fyne.CanvasObject, 0, len(sidebarFiltersOrder)+3)
-	sharedObjects = append(sharedObjects, newSidebarSectionHeader(c, i18n.T(i18n.KeyLabelStatus)+":"))
+	statusBody := container.NewVBox()
 	for _, f := range sidebarFiltersOrder {
 		row := newSidebarStatusRow(c, f, filterStatusIcon(f))
 		c.sidebarFilterButtons[f] = row
-		sharedObjects = append(sharedObjects, row)
+		statusBody.Add(row)
 	}
+	statusHeader := newSidebarSectionHeader(c, i18n.T(i18n.KeyLabelStatus)+":")
+	statusHeader.onTap = func() { c.toggleSidebarSection(statusBody) }
 	c.sidebarLocationBox = container.NewVBox()
-	sharedObjects = append(sharedObjects,
-		newSidebarSectionHeader(c, i18n.T(i18n.KeyLabelLocation)+":"),
-		c.sidebarLocationBox,
+	locationHeader := newSidebarSectionHeader(c, i18n.T(i18n.KeyLabelLocation)+":")
+	locationHeader.onTap = func() { c.toggleSidebarSection(c.sidebarLocationBox) }
+	c.sidebarGroupBox = container.NewVBox()
+	groupHeader := newSidebarSectionHeader(c, i18n.T(i18n.KeyLabelGroup)+":")
+	groupHeader.onTap = func() { c.toggleSidebarSection(c.sidebarGroupBox) }
+	c.sidebarScrollContent = container.NewVBox(
+		statusHeader, statusBody,
+		locationHeader, c.sidebarLocationBox,
+		groupHeader, c.sidebarGroupBox,
 	)
-	c.sidebarScrollContent = container.NewVBox(sharedObjects...)
 	// Single ScrollBoth container: the wheel scrolls vertically.
 	// A spacer at the end of the location box keeps the shared
 	// content just taller than the viewport (see sidebarSpacer),
@@ -80,6 +86,7 @@ func (c *controller) buildFilterSidebar() fyne.CanvasObject {
 	// the horizontal scrollbar / Shift+wheel.
 	c.sidebarLocationScroll = container.NewScroll(c.sidebarScrollContent)
 	c.rebuildSidebarLocations()
+	c.rebuildSidebarGroups()
 
 	return container.NewBorder(
 		topSection,
@@ -122,18 +129,22 @@ func sidebarSectionHeaderTextColor() color.Color {
 	return color.White
 }
 
-// sidebarSectionHeader is a static, highlighted section header for
-// the desktop sidebar (Filter / Status / Location): bold canvas.Text
-// on a theme primary background rectangle, distinct from the
-// background-coloured rows below it. Its height follows
-// controller.rowHeight (minimum 24).
+// sidebarSectionHeader is a highlighted section header for the
+// desktop sidebar (Filter / Status / Location / Group): bold
+// canvas.Text on a theme primary background rectangle, distinct
+// from the background-coloured rows below it. Its height follows
+// controller.rowHeight (minimum 24). When onTap is set the header
+// is tappable and collapses/expands its section body.
 type sidebarSectionHeader struct {
 	widget.BaseWidget
 	ctrl    *controller
 	text    string
 	bg      *canvas.Rectangle
 	textObj *canvas.Text
+	onTap   func()
 }
+
+var _ fyne.Tappable = (*sidebarSectionHeader)(nil)
 
 func newSidebarSectionHeader(ctrl *controller, text string) *sidebarSectionHeader {
 	h := &sidebarSectionHeader{ctrl: ctrl, text: text}
@@ -144,6 +155,32 @@ func newSidebarSectionHeader(ctrl *controller, text string) *sidebarSectionHeade
 	h.textObj.Alignment = fyne.TextAlignLeading
 	h.ExtendBaseWidget(h)
 	return h
+}
+
+func (h *sidebarSectionHeader) Tapped(*fyne.PointEvent) {
+	if h.onTap != nil {
+		h.onTap()
+	}
+}
+
+// toggleSidebarSection collapses or expands a sidebar section body
+// (Status / Location / Group rows), then rebuilds the location
+// list so the trailing spacer is sized against the new content
+// height.
+func (c *controller) toggleSidebarSection(body fyne.CanvasObject) {
+	if body == nil {
+		return
+	}
+	if !body.Visible() {
+		body.Show()
+	} else {
+		body.Hide()
+	}
+	c.sidebarLocationsSig = ""
+	c.rebuildSidebarLocations()
+	if c.sidebarScrollContent != nil {
+		c.sidebarScrollContent.Refresh()
+	}
 }
 
 func (h *sidebarSectionHeader) CreateRenderer() fyne.WidgetRenderer {
@@ -518,6 +555,185 @@ func (r *sidebarLocationRowRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.row.bg, r.row.textObj}
 }
 
+// sidebarGroupRow is a left-aligned, tappable group-filter row,
+// mirroring sidebarLocationRow: a 20x20 storage icon at x=4 and
+// left-aligned text at x=28; the selected row uses the theme
+// selection colour as its background.
+type sidebarGroupRow struct {
+	widget.BaseWidget
+	ctrl     *controller
+	text     string
+	group    string // "" = all groups, model.GroupNone, or a group name
+	selected bool
+	bg       *canvas.Rectangle
+	icon     *widget.Icon
+	textObj  *canvas.Text
+}
+
+var _ fyne.Tappable = (*sidebarGroupRow)(nil)
+
+func newSidebarGroupRow(ctrl *controller, text, group string, selected bool) *sidebarGroupRow {
+	r := &sidebarGroupRow{ctrl: ctrl, text: text, group: group, selected: selected}
+	r.bg = canvas.NewRectangle(theme.Color(theme.ColorNameBackground))
+	r.icon = widget.NewIcon(theme.StorageIcon())
+	r.textObj = canvas.NewText(text, headerTextColor())
+	r.textObj.TextSize = headerTextSize()
+	r.textObj.Alignment = fyne.TextAlignLeading
+	r.ExtendBaseWidget(r)
+	return r
+}
+
+func (r *sidebarGroupRow) Tapped(*fyne.PointEvent) {
+	if r.ctrl == nil || r.ctrl.store == nil {
+		return
+	}
+	r.ctrl.store.SetGroup(r.group)
+	r.ctrl.clearMultiSelection()
+	r.ctrl.resetTableScroll()
+	if r.ctrl.table != nil {
+		r.ctrl.table.Refresh()
+	}
+	r.ctrl.rebuildSidebarGroups()
+}
+
+func (r *sidebarGroupRow) CreateRenderer() fyne.WidgetRenderer {
+	return &sidebarGroupRowRenderer{row: r}
+}
+
+type sidebarGroupRowRenderer struct {
+	row *sidebarGroupRow
+}
+
+func (r *sidebarGroupRowRenderer) Layout(size fyne.Size) {
+	r.row.bg.Resize(size)
+	r.row.bg.Move(fyne.NewPos(0, 0))
+	if r.row.icon != nil {
+		const iconSize = float32(20)
+		y := (size.Height - iconSize) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.row.icon.Resize(fyne.NewSquareSize(iconSize))
+		r.row.icon.Move(fyne.NewPos(4, y))
+	}
+	const textX = float32(28)
+	textH := headerTextHeight(r.row.textObj)
+	if textH > size.Height {
+		textH = size.Height
+	}
+	if textH < 0 {
+		textH = 0
+	}
+	width := size.Width - textX
+	if width < 0 {
+		width = 0
+	}
+	y := (size.Height - textH) / 2
+	if y < 0 {
+		y = 0
+	}
+	r.row.textObj.Resize(fyne.NewSize(width, textH))
+	r.row.textObj.Move(fyne.NewPos(textX, y))
+}
+
+func (r *sidebarGroupRowRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(0, sidebarRowHeight(r.row.ctrl))
+}
+func (r *sidebarGroupRowRenderer) Paint(size fyne.Size) {}
+func (r *sidebarGroupRowRenderer) Destroy()             {}
+
+func (r *sidebarGroupRowRenderer) Refresh() {
+	if r.row.selected {
+		if fyne.CurrentApp() != nil {
+			r.row.bg.FillColor = theme.Color(theme.ColorNameSelection)
+		}
+	} else {
+		r.row.bg.FillColor = theme.Color(theme.ColorNameBackground)
+	}
+	if r.row.textObj != nil {
+		r.row.textObj.Text = r.row.text
+		r.row.textObj.TextSize = headerTextSize()
+		r.row.textObj.Color = headerTextColor()
+		r.row.textObj.Refresh()
+	}
+	if r.row.icon != nil {
+		r.row.icon.Refresh()
+	}
+	r.row.bg.Refresh()
+}
+
+func (r *sidebarGroupRowRenderer) Objects() []fyne.CanvasObject {
+	if r.row.icon != nil {
+		return []fyne.CanvasObject{r.row.bg, r.row.icon, r.row.textObj}
+	}
+	return []fyne.CanvasObject{r.row.bg, r.row.textObj}
+}
+
+// sidebarGroupButtonTexts returns the texts of the current group
+// rows, in order ("All groups" first), for tests / inspection.
+func (c *controller) sidebarGroupButtonTexts() []string {
+	texts := make([]string, 0, len(c.sidebarGroupButtons))
+	for _, row := range c.sidebarGroupButtons {
+		texts = append(texts, row.text)
+	}
+	return texts
+}
+
+// sidebarGroupsSignature captures everything the group button list
+// depends on: the current group filter (highlight) and the group
+// counts. Rebuilding the list every poll tore down and recreated
+// every row widget even when nothing changed, so refreshFilterSidebar
+// skips the rebuild while the signature holds.
+func (c *controller) sidebarGroupsSignature() string {
+	if c.store == nil {
+		return "nostore"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "group=%q", c.store.Group())
+	for _, gc := range c.store.GroupCounts() {
+		fmt.Fprintf(&b, "|%q:%d", gc.Name, gc.Count)
+	}
+	return b.String()
+}
+
+// rebuildSidebarGroups clears the group VBox and re-adds a row for
+// "All groups" plus one per distinct group from store.GroupCounts()
+// (empty group shown as No group). The currently selected group is
+// highlighted.
+func (c *controller) rebuildSidebarGroups() {
+	if c.sidebarGroupBox == nil {
+		return
+	}
+	if sig := c.sidebarGroupsSignature(); sig == c.sidebarGroupsSig {
+		return
+	} else {
+		c.sidebarGroupsSig = sig
+	}
+	c.sidebarGroupBox.RemoveAll()
+	c.sidebarGroupButtons = nil
+	current := ""
+	if c.store != nil {
+		current = c.store.Group()
+	}
+	addRow := func(text, group string) {
+		row := newSidebarGroupRow(c, text, group, group == current)
+		c.sidebarGroupButtons = append(c.sidebarGroupButtons, row)
+		c.sidebarGroupBox.Add(row)
+	}
+	addRow(i18n.T(i18n.KeyLabelAllGroups), "")
+	if c.store != nil {
+		for _, gc := range c.store.GroupCounts() {
+			group := gc.Name
+			if group == "" {
+				addRow(fmt.Sprintf("%s (%d)", i18n.T(i18n.KeyLabelNoGroup), gc.Count), model.GroupNone)
+			} else {
+				addRow(fmt.Sprintf("%s (%d)", group, gc.Count), group)
+			}
+		}
+	}
+	c.sidebarGroupBox.Refresh()
+}
+
 // sidebarSpacer is an invisible object appended at the end of the
 // location box. Its height is dynamic: just enough that the scroll
 // content is one pixel taller than the viewport, so the wheel
@@ -696,6 +912,23 @@ func (c *controller) refreshFilterSidebar() {
 		}
 	}
 	c.rebuildSidebarLocations()
+	// If the selected group is no longer present, reset to
+	// "All groups" before rebuilding the buttons.
+	if c.store != nil {
+		if current := c.store.Group(); current != "" {
+			found := current == model.GroupNone
+			for _, gc := range c.store.GroupCounts() {
+				if gc.Name == current {
+					found = true
+					break
+				}
+			}
+			if !found {
+				c.store.SetGroup("")
+			}
+		}
+	}
+	c.rebuildSidebarGroups()
 }
 
 // sidebarSearchEntry returns the sidebar search entry for tests /

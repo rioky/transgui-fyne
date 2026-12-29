@@ -165,6 +165,10 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 			if it == item {
 				c.detailsTab = i
 				switch i {
+				case 1:
+					// Groups may have changed on the daemon since
+					// the pane was built; reload the list.
+					c.refreshGroups()
 				case 2:
 					if c.peerTable != nil {
 						c.peerTable.Refresh()

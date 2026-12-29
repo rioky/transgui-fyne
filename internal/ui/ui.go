@@ -39,6 +39,8 @@ const (
 	prefShowFilters    = "ui.showFilters"
 	prefFontScale      = "ui.fontScale"
 	prefDetailsOffset  = "ui.detailsOffset" // VSplit fraction for the details pane (1.0 = pane at min size)
+	prefWindowWidth    = "ui.windowWidth"    // desktop window width in px, restored on startup
+	prefWindowHeight   = "ui.windowHeight"   // desktop window height in px, restored on startup
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
 	// background polling is cheaper / less chatty than on desktop
@@ -147,7 +149,9 @@ func Run() {
 	} else {
 		w.SetContent(c.build())
 		w.SetOnDropped(c.onFilesDropped) // drag&drop .torrent files into the window
-		w.Resize(fyne.NewSize(1200, 800))
+		// Restore the last window size (saved on close); 1200x800
+		// when nothing was saved yet.
+		w.Resize(fyne.NewSize(float32(c.windowWidth), float32(c.windowHeight)))
 	}
 	w.ShowAndRun()
 }
@@ -196,6 +200,16 @@ type controller struct {
 	sidebarLocationScroll  *container.Scroll                  // Shared Scroll around the status+location sections (spacer sizing)
 	sidebarLocationButtons []*sidebarLocationRow              // current desktop sidebar location rows
 	sidebarLocationsSig    string                             // last rebuilt location list signature
+	sidebarGroupBox        *fyne.Container                    // VBox of desktop sidebar group rows
+	sidebarGroupButtons    []*sidebarGroupRow                 // current desktop sidebar group rows
+	sidebarGroupsSig       string                             // last rebuilt group list signature
+	windowWidth            int                                // restored desktop window width (1200 default)
+	windowHeight           int                                // restored desktop window height (800 default)
+	rootContent            fyne.CanvasObject                  // desktop root content; Size() is the window size on save
+	// Bandwidth groups (group-get cache, see generaledit.go).
+	groups            []model.BandwidthGroup
+	selectedGroup     string // group shown in the Groups editor ("" = none selected)
+	suppressGroupEdit bool
 	detailsTab             int                                // active details tab: 0 General, 1 Settings, 2 Peers, 3 Files, 4 Trackers
 	detailsTabs            *container.AppTabs                 // desktop details tabs (nil on mobile)
 	detailsPane            fyne.CanvasObject                  // desktop details pane (header + tabs); hidden with no selection
@@ -231,6 +245,7 @@ type controller struct {
 	locationSelect       *widget.Select
 	mobileFilterSelect   *widget.Select
 	mobileLocationSelect *widget.Select
+	mobileGroupSelect    *widget.Select
 	mobileSortSelect     *widget.Select // Android only: no column headers to sort by
 	mobileSortDesc       *widget.Check  // Android only: descending toggle for mobileSortSelect
 	pollCount            int
@@ -291,10 +306,19 @@ type controller struct {
 	genPeerLimitEntry       *widget.Entry
 	genHonorsSessionLimits  *widget.Check
 	genSequentialDownload   *widget.Check
-	genGroupEntry           *widget.Entry
+	genGroupSelect          *widget.Select // torrent group: "(No group)" sentinel + known group names
 	genLabelsEntry          *widget.Entry
 	suppressGeneralEdit     bool
 	generalEditControls     []fyne.CanvasObject
+	// Groups editor (Settings tab, below the torrent editor).
+	groupSelect        *widget.Select
+	groupDownEntry     *widget.Entry
+	groupDownEnabled   *widget.Check
+	groupUpEntry       *widget.Entry
+	groupUpEnabled     *widget.Check
+	groupHonors        *widget.Check
+	groupNewNameEntry  *widget.Entry
+	groupCreateBtn     *widget.Button
 	peerTable               *widget.Table
 	fileTable               *widget.Table
 	fileTreeHolder          *fyne.Container // wraps fileTable so it can be rebuilt on file load
@@ -395,6 +419,18 @@ func (c *controller) loadSettings() {
 		c.rowHeight = 32
 	}
 	c.showFilters = p.BoolWithFallback(prefShowFilters, defaultShowFilters(c.isMobile))
+	// Restore the desktop window size; Fyne's Window has no size
+	// getter, so the size is saved from the root content's Size()
+	// on close (saveWindowSize). Implausible values fall back to
+	// the default 1200x800.
+	c.windowWidth = p.IntWithFallback(prefWindowWidth, 1200)
+	if c.windowWidth < 400 {
+		c.windowWidth = 1200
+	}
+	c.windowHeight = p.IntWithFallback(prefWindowHeight, 800)
+	if c.windowHeight < 300 {
+		c.windowHeight = 800
+	}
 }
 
 // clearDetailsPane drops the selected torrent's cached detail data
@@ -618,10 +654,25 @@ func (c *controller) build() fyne.CanvasObject {
 	c.detailsSplit.Refresh()
 
 	go c.pollLoop()
-	return container.NewBorder(
+	c.rootContent = container.NewBorder(
 		toolbar,
 		statusBar, nil, nil,
 		c.detailsSplit)
+	return c.rootContent
+}
+
+// saveWindowSize persists the current window size from the root
+// content's Size() (Fyne's Window interface has no size getter).
+// Called on window close / tray quit, like saveDetailsOffset.
+func (c *controller) saveWindowSize() {
+	if c.rootContent == nil || c.app == nil {
+		return
+	}
+	size := c.rootContent.Size()
+	if size.Width >= 200 && size.Height >= 200 {
+		c.app.Preferences().SetInt(prefWindowWidth, int(size.Width))
+		c.app.Preferences().SetInt(prefWindowHeight, int(size.Height))
+	}
 }
 
 // defaultDetailsOffset is the VSplit fraction for the details pane:
@@ -1544,6 +1595,9 @@ func (c *controller) refreshFilterSelects() {
 	if c.mobileLocationSelect != nil {
 		c.refreshLocationSelect(c.mobileLocationSelect, locOpts)
 	}
+	if c.mobileGroupSelect != nil {
+		c.refreshGroupSelect(c.mobileGroupSelect, groupOptions(c.store.GroupCounts()))
+	}
 	if !c.isMobile {
 		c.refreshFilterSidebar()
 	}
@@ -1692,6 +1746,58 @@ func filterForOption(s string) model.Filter {
 		base = s[:i]
 	}
 	return filterFor(base)
+}
+
+// groupOptions returns "All groups" plus one option per distinct
+// group with its count; the empty group is shown as No group.
+func groupOptions(counts []model.GroupCount) []string {
+	opts := []string{i18n.T(i18n.KeyLabelAllGroups)}
+	for _, gc := range counts {
+		if gc.Name == "" {
+			opts = append(opts, fmt.Sprintf("%s (%d)", i18n.T(i18n.KeyLabelNoGroup), gc.Count))
+		} else {
+			opts = append(opts, fmt.Sprintf("%s (%d)", gc.Name, gc.Count))
+		}
+	}
+	return opts
+}
+
+// groupFromOption maps a group option back to a store group value:
+// "" for all, model.GroupNone for No group, or the group name.
+func groupFromOption(s string) string {
+	if strings.HasPrefix(s, i18n.T(i18n.KeyLabelAllGroups)) || strings.HasPrefix(s, "All groups") {
+		return ""
+	}
+	if strings.HasPrefix(s, i18n.T(i18n.KeyLabelNoGroup)+" (") || strings.HasPrefix(s, "No group (") {
+		return model.GroupNone
+	}
+	if i := strings.LastIndex(s, " ("); i > 0 && strings.HasSuffix(s, ")") {
+		return s[:i]
+	}
+	return s
+}
+
+// refreshGroupSelect sets group options, resetting to "All groups"
+// if the current group is no longer present.
+func (c *controller) refreshGroupSelect(sel *widget.Select, opts []string) {
+	if sel == nil {
+		return
+	}
+	current := c.store.Group()
+	want := i18n.T(i18n.KeyLabelAllGroups)
+	if current != "" {
+		for _, o := range opts {
+			if groupFromOption(o) == current {
+				want = o
+				break
+			}
+		}
+		if want == i18n.T(i18n.KeyLabelAllGroups) && current != "" {
+			c.store.SetGroup("")
+		}
+	}
+	sel.SetOptions(opts)
+	sel.SetSelected(want)
 }
 
 // locationOptions returns "All locations" plus one option per distinct

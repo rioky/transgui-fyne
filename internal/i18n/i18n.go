@@ -97,6 +97,13 @@ const (
 	KeyLabelRefreshInterval        = "label.refresh_interval"
 	KeyLabelAllLocations           = "label.all_locations"
 	KeyLabelUnknownLocation        = "label.unknown_location"
+	KeyLabelAllGroups              = "label.all_groups"
+	KeyLabelNoGroup                = "label.no_group"
+	KeyLabelGroups                 = "label.groups"
+	KeyLabelGroupName              = "label.group_name"
+	KeyLabelCreate                 = "label.create"
+	KeyLabelGroupDownLimit          = "label.group_down_limit"
+	KeyLabelGroupUpLimit            = "label.group_up_limit"
 	KeyLabelAddByMagnet            = "label.add_by_magnet"
 	KeyLabelChooseTorrentFile      = "label.choose_torrent_file"
 	KeyLabelNoFileSelected         = "label.no_file_selected"
@@ -421,6 +428,13 @@ var translations = map[string]map[string]string{
 		KeyLabelRefreshInterval:         "Refresh interval (seconds)",
 		KeyLabelAllLocations:            "All locations",
 		KeyLabelUnknownLocation:         "Unknown",
+		KeyLabelAllGroups:                "All groups",
+		KeyLabelNoGroup:                  "No group",
+		KeyLabelGroups:                   "Groups",
+		KeyLabelGroupName:                "New group name",
+		KeyLabelCreate:                   "Create",
+		KeyLabelGroupDownLimit:           "Group download limit (KiB/s, -1 = unset)",
+		KeyLabelGroupUpLimit:             "Group upload limit (KiB/s, -1 = unset)",
 		KeyLabelAddByMagnet:             "Add by magnet URL or by .torrent file (magnet takes precedence if both are set).",
 		KeyLabelChooseTorrentFile:       "Choose .torrent file…",
 		KeyLabelNoFileSelected:          "No .torrent file selected.",
@@ -733,6 +747,13 @@ var translations = map[string]map[string]string{
 		KeyLabelRefreshInterval:         "Интервал обновления (секунды)",
 		KeyLabelAllLocations:            "Все расположения",
 		KeyLabelUnknownLocation:         "Неизвестно",
+		KeyLabelAllGroups:                "Все группы",
+		KeyLabelNoGroup:                  "Без группы",
+		KeyLabelGroups:                   "Группы",
+		KeyLabelGroupName:                "Имя новой группы",
+		KeyLabelCreate:                   "Создать",
+		KeyLabelGroupDownLimit:           "Лимит загрузки группы (КиБ/с, -1 = без лимита)",
+		KeyLabelGroupUpLimit:             "Лимит отдачи группы (КиБ/с, -1 = без лимита)",
 		KeyLabelAddByMagnet:             "Добавление по magnet-URL или по файлу .torrent (magnet имеет приоритет, если заданы оба).",
 		KeyLabelChooseTorrentFile:       "Выбрать файл .torrent…",
 		KeyLabelNoFileSelected:          "Файл .torrent не выбран.",

@@ -311,8 +311,9 @@ func TestSidebarFilterHeaderSearchAndSharedScroll(t *testing.T) {
 	if top.Objects[1] != fyne.CanvasObject(c.sidebarSearch) {
 		t.Fatalf("top section second object = %T, want search entry immediately after Filter header", top.Objects[1])
 	}
-	// Status and Location share one Scroll: the shared content is
-	// [Status header, status rows..., Location header, location box].
+	// Status, Location and Group share one Scroll: the shared
+	// content is [Status header, status body, Location header,
+	// location box, Group header, group box].
 	if c.sidebarLocationScroll == nil || c.sidebarScrollContent == nil {
 		t.Fatal("shared sidebar scroll / content not built")
 	}
@@ -320,24 +321,33 @@ func TestSidebarFilterHeaderSearchAndSharedScroll(t *testing.T) {
 		t.Fatal("sidebarLocationScroll.Content should be the shared scroll content")
 	}
 	shared := c.sidebarScrollContent.Objects
-	if len(shared) != len(sidebarFiltersOrder)+3 {
-		t.Fatalf("shared scroll objects = %d, want %d (2 headers + %d status rows + location box)",
-			len(shared), len(sidebarFiltersOrder)+3, len(sidebarFiltersOrder))
+	if len(shared) != 6 {
+		t.Fatalf("shared scroll objects = %d, want 6 (3 headers + status/location/group boxes)", len(shared))
 	}
 	if h, ok := shared[0].(*sidebarSectionHeader); !ok || h.text != "Status:" {
 		t.Fatalf("shared scroll first object = %T, want Status: section header", shared[0])
 	}
+	statusBody, ok := shared[1].(*fyne.Container)
+	if !ok || len(statusBody.Objects) != len(sidebarFiltersOrder) {
+		t.Fatalf("status body = %T with %d objects, want %d status rows", shared[1], len(statusBody.Objects), len(sidebarFiltersOrder))
+	}
 	for i, f := range sidebarFiltersOrder {
-		row, ok := shared[1+i].(*sidebarStatusRow)
+		row, ok := statusBody.Objects[i].(*sidebarStatusRow)
 		if !ok || row != c.sidebarFilterButtons[f] {
-			t.Fatalf("shared scroll object %d = %T, want status row for %v", 1+i, shared[1+i], f)
+			t.Fatalf("status body object %d = %T, want status row for %v", i, statusBody.Objects[i], f)
 		}
 	}
-	if h, ok := shared[1+len(sidebarFiltersOrder)].(*sidebarSectionHeader); !ok || h.text != "Location:" {
-		t.Fatalf("shared scroll location header = %T, want Location: section header", shared[1+len(sidebarFiltersOrder)])
+	if h, ok := shared[2].(*sidebarSectionHeader); !ok || h.text != "Location:" {
+		t.Fatalf("shared scroll location header = %T, want Location: section header", shared[2])
 	}
-	if shared[len(shared)-1] != fyne.CanvasObject(c.sidebarLocationBox) {
-		t.Fatalf("shared scroll last object = %T, want sidebarLocationBox", shared[len(shared)-1])
+	if shared[3] != fyne.CanvasObject(c.sidebarLocationBox) {
+		t.Fatalf("shared scroll location object = %T, want sidebarLocationBox", shared[3])
+	}
+	if h, ok := shared[4].(*sidebarSectionHeader); !ok || h.text != "Group:" {
+		t.Fatalf("shared scroll group header = %T, want Group: section header", shared[4])
+	}
+	if shared[5] != fyne.CanvasObject(c.sidebarGroupBox) {
+		t.Fatalf("shared scroll last object = %T, want sidebarGroupBox", shared[5])
 	}
 	// The location box still holds the location rows plus the spacer.
 	if len(c.sidebarLocationBox.Objects) != 3 {

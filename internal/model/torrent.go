@@ -96,6 +96,7 @@ type Torrent struct {
 	IsPrivate                bool
 	Labels                   []string
 	DownloadDir              string
+	Group                    string // bandwidth-group name from torrent-get "group"; "" = none
 }
 
 // Progress returns completion as a fraction in [0,1]. While checking it

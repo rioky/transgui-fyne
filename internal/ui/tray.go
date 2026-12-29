@@ -77,6 +77,7 @@ func (c *controller) setupTray() bool {
 			return
 		}
 		c.saveDetailsOffset()
+		c.saveWindowSize()
 		// Hide to tray; the app keeps running and polling. The tray
 		// menu (and a left-tap on the tray icon via
 		// SetSystemTrayWindow) restores the window.
@@ -101,6 +102,7 @@ func (c *controller) setupTray() bool {
 // and delete its icon.
 func (c *controller) quitFromTray() {
 	c.saveDetailsOffset()
+	c.saveWindowSize()
 	c.quitting = true
 	c.clearTray()
 	deleteWindowsTrayIcon()

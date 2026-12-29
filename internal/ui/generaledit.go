@@ -16,12 +16,13 @@ import (
 
 // buildGeneralEditor builds the editable per-torrent controls shown
 // in the details pane's Settings tab (separate from the read-only
-// General info). On mobile the layout is a label-above-field VBox
-// at full width (the makeForm pattern). On desktop the same
-// label-above-field stacking is used, but the panel is capped at
-// 560px (cappedWidthLayout) and the seed-ratio / seed-idle
-// value+mode pairs sit side by side, since most fields need far
-// less than the full window width.
+// General info), followed by the bandwidth-groups editor. On mobile
+// the layout is a label-above-field VBox at full width (the
+// makeForm pattern). On desktop the fields sit in a two-column
+// grid, like the General tab's tables — speeds in one row, seeding
+// limits in the next, their modes in the next — inside a panel
+// capped at 560px, since most fields need far less than the full
+// window width.
 //
 // Text entries apply on Enter (OnSubmitted); checks and selects apply
 // immediately on change, like the priority select. Every change goes
@@ -64,8 +65,12 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 		c.applyGeneralFields(map[string]any{"sequential-download": checked})
 	})
 
-	c.genGroupEntry = widget.NewEntry()
-	c.genGroupEntry.OnSubmitted = c.onGroupSubmitted
+	// Torrent group: a Select over the known groups (group-get),
+	// with the No-group sentinel clearing the field. The options
+	// are refreshed by refreshGroups; until then only the sentinel
+	// is offered.
+	c.genGroupSelect = widget.NewSelect(c.torrentGroupOptions(""), c.onGroupSelectChanged)
+	c.genGroupSelect.SetSelected(i18n.T(i18n.KeyLabelNoGroup))
 
 	c.genLabelsEntry = widget.NewEntry()
 	c.genLabelsEntry.OnSubmitted = c.onLabelsSubmitted
@@ -76,7 +81,7 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 		c.genSeedRatioEntry, c.genSeedRatioMode,
 		c.genSeedIdleEntry, c.genSeedIdleMode,
 		c.genPeerLimitEntry, c.genHonorsSessionLimits,
-		c.genSequentialDownload, c.genGroupEntry, c.genLabelsEntry,
+		c.genSequentialDownload, c.genGroupSelect, c.genLabelsEntry,
 	}
 
 	// Label above each field; checks carry their own label text.
@@ -93,30 +98,30 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 			labeled(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
 			c.genHonorsSessionLimits,
 			c.genSequentialDownload,
-			labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupEntry),
+			labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupSelect),
 			labeled(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
 		)
-		return container.NewVBox(header, panel)
+		return container.NewVBox(header, panel, c.buildGroupEditor())
 	}
-	// Desktop: value+mode pairs side by side in a two-column grid
-	// and the two boolean checks on one row, inside a panel capped
-	// at 560px so fields do not stretch across the whole window.
+	// Desktop: a two-column grid (speeds, seeding limits, modes,
+	// peer limit + group), the boolean checks on one row and labels
+	// full-width, inside a panel capped at 560px.
 	desktopPanel := container.NewVBox(
-		labeled(i18n.T(i18n.KeyLabelDownloadLimitKiB), downloadRow),
-		labeled(i18n.T(i18n.KeyLabelUploadLimitKiB), uploadRow),
 		container.NewGridWithColumns(2,
+			labeled(i18n.T(i18n.KeyLabelDownloadLimitKiB), downloadRow),
+			labeled(i18n.T(i18n.KeyLabelUploadLimitKiB), uploadRow),
 			labeled(i18n.T(i18n.KeyLabelSeedRatioLimitEdit), c.genSeedRatioEntry),
-			labeled(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
 			labeled(i18n.T(i18n.KeyLabelIdleSeedingLimit), c.genSeedIdleEntry),
+			labeled(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
 			labeled(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
+			labeled(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
+			labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupSelect),
 		),
-		labeled(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
 		container.NewHBox(c.genHonorsSessionLimits, c.genSequentialDownload),
-		labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupEntry),
 		labeled(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
 	)
 	panel := fyne.NewContainerWithLayout(cappedWidthLayout{maxWidth: desktopSettingsMaxWidth}, desktopPanel)
-	return container.NewVBox(header, panel)
+	return container.NewVBox(header, panel, c.buildGroupEditor())
 }
 
 // desktopSettingsMaxWidth caps the desktop Settings panel width:
@@ -268,8 +273,8 @@ func (c *controller) populateGeneralEditor(g *model.GeneralInfo) {
 	if c.genSequentialDownload != nil {
 		c.genSequentialDownload.SetChecked(g.SequentialDownload)
 	}
-	if c.genGroupEntry != nil {
-		c.genGroupEntry.SetText(g.Group)
+	if c.genGroupSelect != nil {
+		c.refreshTorrentGroupOptions(g.Group)
 	}
 	if c.genLabelsEntry != nil {
 		c.genLabelsEntry.SetText(strings.Join(g.Labels, ", "))
@@ -383,11 +388,54 @@ func (c *controller) onPeerLimitSubmitted(text string) {
 	c.applyGeneralFields(map[string]any{"peer-limit": v})
 }
 
-func (c *controller) onGroupSubmitted(text string) {
+func (c *controller) onGroupSelectChanged(name string) {
 	if c.suppressGeneralEdit || !c.hasSelection {
 		return
 	}
-	c.applyGeneralFields(map[string]any{"group": strings.TrimSpace(text)})
+	group := ""
+	if name != i18n.T(i18n.KeyLabelNoGroup) && name != "No group" {
+		group = name
+	}
+	c.applyGeneralFields(map[string]any{"group": group})
+}
+
+// torrentGroupOptions returns the group Select options: the
+// No-group sentinel first, then every known group (c.groups),
+// plus extra when it is a non-empty group not yet in the cache
+// (so prefill never loses the torrent's current group).
+func (c *controller) torrentGroupOptions(extra string) []string {
+	opts := []string{i18n.T(i18n.KeyLabelNoGroup)}
+	seen := map[string]bool{i18n.T(i18n.KeyLabelNoGroup): true}
+	add := func(name string) {
+		if name != "" && !seen[name] {
+			seen[name] = true
+			opts = append(opts, name)
+		}
+	}
+	for _, g := range c.groups {
+		add(g.Name)
+	}
+	add(extra)
+	return opts
+}
+
+// refreshTorrentGroupOptions rebuilds the torrent group Select
+// options from the cached groups, keeping the current selection
+// (or extra, the torrent's group from a fresh details load).
+func (c *controller) refreshTorrentGroupOptions(extra string) {
+	if c.genGroupSelect == nil {
+		return
+	}
+	current := c.genGroupSelect.Selected
+	if extra != "" {
+		current = extra
+	}
+	c.genGroupSelect.SetOptions(c.torrentGroupOptions(current))
+	if current == "" || current == i18n.T(i18n.KeyLabelNoGroup) {
+		c.genGroupSelect.SetSelected(i18n.T(i18n.KeyLabelNoGroup))
+		return
+	}
+	c.genGroupSelect.SetSelected(current)
 }
 
 func (c *controller) onLabelsSubmitted(text string) {
@@ -404,4 +452,222 @@ func (c *controller) onLabelsSubmitted(text string) {
 		labels = []string{}
 	}
 	c.applyGeneralFields(map[string]any{"labels": labels})
+}
+
+// buildGroupEditor builds the bandwidth-groups editor below the
+// torrent editor in the Settings tab: a Select over the groups
+// from group-get, the selected group's download/upload limits
+// (entry + enabled check, KiB/s) and honors-session-limits, and a
+// name + Create row for new groups. group-set is an upsert — there
+// is no delete in the RPC. On desktop the limit rows sit in a
+// two-column grid inside the same 560px-capped panel; mobile keeps
+// the label-above-field VBox.
+func (c *controller) buildGroupEditor() fyne.CanvasObject {
+	header := newGeneralSectionHeader(i18n.T(i18n.KeyLabelGroups))
+
+	c.groupSelect = widget.NewSelect(nil, func(name string) {
+		if c.suppressGroupEdit {
+			return
+		}
+		c.selectedGroup = name
+		c.populateGroupEditor(c.findGroup(name))
+	})
+	c.groupDownEntry = widget.NewEntry()
+	c.groupDownEntry.OnSubmitted = c.onGroupDownSubmitted
+	c.groupDownEnabled = widget.NewCheck(i18n.T(i18n.KeyLabelSpeedLimitDownEnabled), func(checked bool) {
+		c.applyGroupFields(map[string]any{"speed-limit-down-enabled": checked})
+	})
+	downRow := container.NewBorder(nil, nil, nil, c.groupDownEnabled, c.groupDownEntry)
+	c.groupUpEntry = widget.NewEntry()
+	c.groupUpEntry.OnSubmitted = c.onGroupUpSubmitted
+	c.groupUpEnabled = widget.NewCheck(i18n.T(i18n.KeyLabelSpeedLimitUpEnabled), func(checked bool) {
+		c.applyGroupFields(map[string]any{"speed-limit-up-enabled": checked})
+	})
+	upRow := container.NewBorder(nil, nil, nil, c.groupUpEnabled, c.groupUpEntry)
+	c.groupHonors = widget.NewCheck(i18n.T(i18n.KeyLabelHonorsSessionLimits), func(checked bool) {
+		c.applyGroupFields(map[string]any{"honors-session-limits": checked})
+	})
+	c.groupNewNameEntry = widget.NewEntry()
+	c.groupNewNameEntry.SetPlaceHolder(i18n.T(i18n.KeyLabelGroupName))
+	c.groupCreateBtn = widget.NewButton(i18n.T(i18n.KeyLabelCreate), c.createGroup)
+	createRow := container.NewBorder(nil, nil, nil, c.groupCreateBtn, c.groupNewNameEntry)
+
+	if c.isMobile {
+		panel := container.NewVBox(
+			labeled(i18n.T(i18n.KeyLabelGroups), c.groupSelect),
+			labeled(i18n.T(i18n.KeyLabelGroupDownLimit), downRow),
+			labeled(i18n.T(i18n.KeyLabelGroupUpLimit), upRow),
+			c.groupHonors,
+			labeled(i18n.T(i18n.KeyLabelGroupName), createRow),
+		)
+		c.refreshGroups()
+		return container.NewVBox(header, panel)
+	}
+	desktopPanel := container.NewVBox(
+		labeled(i18n.T(i18n.KeyLabelGroups), c.groupSelect),
+		container.NewGridWithColumns(2,
+			labeled(i18n.T(i18n.KeyLabelGroupDownLimit), downRow),
+			labeled(i18n.T(i18n.KeyLabelGroupUpLimit), upRow),
+		),
+		c.groupHonors,
+		labeled(i18n.T(i18n.KeyLabelGroupName), createRow),
+	)
+	panel := fyne.NewContainerWithLayout(cappedWidthLayout{maxWidth: desktopSettingsMaxWidth}, desktopPanel)
+	c.refreshGroups()
+	return container.NewVBox(header, panel)
+}
+
+// findGroup returns the cached group with the given name, or nil.
+func (c *controller) findGroup(name string) *model.BandwidthGroup {
+	for i := range c.groups {
+		if c.groups[i].Name == name {
+			return &c.groups[i]
+		}
+	}
+	return nil
+}
+
+// refreshGroups reloads the group list (group-get) and repopulates
+// both the Groups editor and the torrent group Select, preserving
+// the currently selected group. No-op before a client exists.
+func (c *controller) refreshGroups() {
+	client := c.currentClient()
+	if client == nil || c.groupSelect == nil {
+		return
+	}
+	go func() {
+		groups, err := client.GroupGet()
+		fyne.Do(func() {
+			if err != nil {
+				if c.detailsStatus != nil {
+					c.detailsStatus.SetText(fmt.Sprintf("Groups: %v", err))
+				}
+				return
+			}
+			c.groups = groups
+			// Drop a selection the daemon no longer reports.
+			if c.selectedGroup != "" && c.findGroup(c.selectedGroup) == nil {
+				c.selectedGroup = ""
+			}
+			c.groupSelect.SetOptions(groupNames(c.groups))
+			if c.selectedGroup != "" {
+				c.populateGroupEditor(c.findGroup(c.selectedGroup))
+			} else {
+				c.suppressGroupEdit = true
+				c.groupSelect.ClearSelected()
+				c.populateGroupEditor(nil)
+				c.suppressGroupEdit = false
+			}
+			if c.genGroupSelect != nil {
+				c.refreshTorrentGroupOptions("")
+			}
+		})
+	}()
+}
+
+// groupNames returns the cached group names in cache order.
+func groupNames(groups []model.BandwidthGroup) []string {
+	names := make([]string, 0, len(groups))
+	for _, g := range groups {
+		names = append(names, g.Name)
+	}
+	return names
+}
+
+// populateGroupEditor prefills the Groups editor from g (nil clears
+// it), keeping the OnChanged callbacks quiet.
+func (c *controller) populateGroupEditor(g *model.BandwidthGroup) {
+	if c.groupDownEntry == nil {
+		return
+	}
+	c.suppressGroupEdit = true
+	defer func() { c.suppressGroupEdit = false }()
+	if g == nil {
+		c.groupDownEntry.SetText("")
+		c.groupDownEnabled.SetChecked(false)
+		c.groupUpEntry.SetText("")
+		c.groupUpEnabled.SetChecked(false)
+		c.groupHonors.SetChecked(false)
+		return
+	}
+	c.groupDownEntry.SetText(strconv.FormatInt(g.SpeedLimitDown, 10))
+	c.groupDownEnabled.SetChecked(g.SpeedLimitDownEnabled)
+	c.groupUpEntry.SetText(strconv.FormatInt(g.SpeedLimitUp, 10))
+	c.groupUpEnabled.SetChecked(g.SpeedLimitUpEnabled)
+	c.groupHonors.SetChecked(g.HonorsSessionLimits)
+}
+
+// applyGroupFields sends one group-set for the selected group and
+// reloads the group list so the editor shows the daemon's values.
+func (c *controller) applyGroupFields(fields map[string]any) {
+	if c.suppressGroupEdit || c.selectedGroup == "" || len(fields) == 0 {
+		return
+	}
+	name := c.selectedGroup
+	go func() {
+		err := c.currentClient().GroupSet(name, fields)
+		fyne.Do(func() {
+			if err != nil {
+				if c.detailsStatus != nil {
+					c.detailsStatus.SetText(fmt.Sprintf("Group set failed: %v", err))
+				}
+				if c.window != nil {
+					dialog.ShowError(err, c.window)
+				}
+				c.populateGroupEditor(c.findGroup(name))
+				return
+			}
+			c.refreshGroups()
+		})
+	}()
+}
+
+func (c *controller) onGroupDownSubmitted(text string) {
+	v, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+	if err != nil || v < -1 {
+		if c.window != nil {
+			dialog.ShowError(fmt.Errorf("speed-limit-down: %q", strings.TrimSpace(text)), c.window)
+		}
+		c.populateGroupEditor(c.findGroup(c.selectedGroup))
+		return
+	}
+	c.applyGroupFields(map[string]any{"speed-limit-down": v})
+}
+
+func (c *controller) onGroupUpSubmitted(text string) {
+	v, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+	if err != nil || v < -1 {
+		if c.window != nil {
+			dialog.ShowError(fmt.Errorf("speed-limit-up: %q", strings.TrimSpace(text)), c.window)
+		}
+		c.populateGroupEditor(c.findGroup(c.selectedGroup))
+		return
+	}
+	c.applyGroupFields(map[string]any{"speed-limit-up": v})
+}
+
+// createGroup upserts the named group (a fresh group-set with no
+// fields) and selects it once the list reloads.
+func (c *controller) createGroup() {
+	name := strings.TrimSpace(c.groupNewNameEntry.Text)
+	if name == "" || c.groupNewNameEntry == nil {
+		return
+	}
+	go func() {
+		err := c.currentClient().GroupSet(name, nil)
+		fyne.Do(func() {
+			if err != nil {
+				if c.detailsStatus != nil {
+					c.detailsStatus.SetText(fmt.Sprintf("Group create failed: %v", err))
+				}
+				if c.window != nil {
+					dialog.ShowError(err, c.window)
+				}
+				return
+			}
+			c.selectedGroup = name
+			c.groupNewNameEntry.SetText("")
+			c.refreshGroups()
+		})
+	}()
 }

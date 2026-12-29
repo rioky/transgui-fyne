@@ -55,8 +55,8 @@ func TestPopulateGeneralEditorPrefillsFromGeneralInfo(t *testing.T) {
 	if c.genPeerLimitEntry.Text != "-1" || !c.genHonorsSessionLimits.Checked || !c.genSequentialDownload.Checked {
 		t.Fatalf("peer/session/sequential prefill wrong: %q %v %v", c.genPeerLimitEntry.Text, c.genHonorsSessionLimits.Checked, c.genSequentialDownload.Checked)
 	}
-	if c.genGroupEntry.Text != "movies" || c.genLabelsEntry.Text != "tv, hd" {
-		t.Fatalf("group/labels prefill wrong: %q %q", c.genGroupEntry.Text, c.genLabelsEntry.Text)
+	if c.genGroupSelect.Selected != "movies" || c.genLabelsEntry.Text != "tv, hd" {
+		t.Fatalf("group/labels prefill wrong: %q %q", c.genGroupSelect.Selected, c.genLabelsEntry.Text)
 	}
 	// Prefill must not leak a pending apply: suppress flag restored.
 	if c.suppressGeneralEdit {
