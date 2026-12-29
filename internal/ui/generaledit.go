@@ -16,13 +16,15 @@ import (
 
 // buildGeneralEditor builds the editable per-torrent controls shown
 // in the details pane's Settings tab (separate from the read-only
-// General info), followed by the bandwidth-groups editor. On mobile
-// the layout is a label-above-field VBox at full width (the
-// makeForm pattern). On desktop the fields sit in a two-column
-// grid, like the General tab's tables — speeds in one row, seeding
-// limits in the next, their modes in the next — inside a panel
-// capped at 560px, since most fields need far less than the full
-// window width.
+// General info). The bandwidth-groups editor is server-wide, not
+// per-torrent, so it lives in the Server settings tab instead
+// (buildGroupEditor). On mobile the layout is a label-above-field
+// VBox at full width (the makeForm pattern). On desktop the fields
+// sit in a four-column grid, like the General tab's tables —
+// speed limits and their enabled checks in one row, seeding
+// limits, peer limit and group in the next, modes and the
+// remaining checks in the next — inside a panel capped at 880px,
+// since most fields need far less than the full window width.
 //
 // Text entries apply on Enter (OnSubmitted); checks and selects apply
 // immediately on change, like the priority select. Every change goes
@@ -101,33 +103,39 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 			labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupSelect),
 			labeled(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
 		)
-		return container.NewVBox(header, panel, c.buildGroupEditor())
+		return container.NewVBox(header, panel)
 	}
-	// Desktop: a two-column grid (speeds, seeding limits, modes,
-	// peer limit + group), the boolean checks on one row and labels
-	// full-width, inside a panel capped at 560px.
+	// Desktop: a four-column grid — speed limits and their enabled
+	// checks, seeding limits, peer limit and group, then modes and
+	// the remaining checks — with labels full-width below, inside a
+	// panel capped at 880px. Checks carry their own label text, so
+	// they are grid cells directly rather than labeled wrappers.
 	desktopPanel := container.NewVBox(
-		container.NewGridWithColumns(2,
-			labeled(i18n.T(i18n.KeyLabelDownloadLimitKiB), downloadRow),
-			labeled(i18n.T(i18n.KeyLabelUploadLimitKiB), uploadRow),
+		container.NewGridWithColumns(4,
+			labeled(i18n.T(i18n.KeyLabelDownloadLimitKiB), c.genDownloadLimitEntry),
+			c.genDownloadLimitEnabled,
+			labeled(i18n.T(i18n.KeyLabelUploadLimitKiB), c.genUploadLimitEntry),
+			c.genUploadLimitEnabled,
 			labeled(i18n.T(i18n.KeyLabelSeedRatioLimitEdit), c.genSeedRatioEntry),
 			labeled(i18n.T(i18n.KeyLabelIdleSeedingLimit), c.genSeedIdleEntry),
-			labeled(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
-			labeled(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
 			labeled(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
 			labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupSelect),
+			labeled(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
+			labeled(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
+			c.genHonorsSessionLimits,
+			c.genSequentialDownload,
 		),
-		container.NewHBox(c.genHonorsSessionLimits, c.genSequentialDownload),
 		labeled(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
 	)
 	panel := fyne.NewContainerWithLayout(cappedWidthLayout{maxWidth: desktopSettingsMaxWidth}, desktopPanel)
-	return container.NewVBox(header, panel, c.buildGroupEditor())
+	return container.NewVBox(header, panel)
 }
 
 // desktopSettingsMaxWidth caps the desktop Settings panel width:
-// numeric entries, mode selects and checks need far less than the
-// full window width, and the panel is left-aligned under the header.
-const desktopSettingsMaxWidth = 560
+// the four-column grid needs ~880px for its widest cells (an entry
+// beside a labelled check), and the panel is left-aligned under
+// the header instead of stretching across the whole window.
+const desktopSettingsMaxWidth = 880
 
 // cappedWidthLayout sizes its single child to at most maxWidth,
 // left-aligned, at the full height. Wider containers leave the
@@ -454,14 +462,14 @@ func (c *controller) onLabelsSubmitted(text string) {
 	c.applyGeneralFields(map[string]any{"labels": labels})
 }
 
-// buildGroupEditor builds the bandwidth-groups editor below the
-// torrent editor in the Settings tab: a Select over the groups
-// from group-get, the selected group's download/upload limits
-// (entry + enabled check, KiB/s) and honors-session-limits, and a
-// name + Create row for new groups. group-set is an upsert — there
-// is no delete in the RPC. On desktop the limit rows sit in a
-// two-column grid inside the same 560px-capped panel; mobile keeps
-// the label-above-field VBox.
+// buildGroupEditor builds the bandwidth-groups editor for the
+// Server settings tab (groups are server-wide, not per-torrent):
+// a Select over the groups from group-get, the selected group's
+// download/upload limits (entry + enabled check, KiB/s) and
+// honors-session-limits, and a name + Create row for new groups.
+// group-set is an upsert — there is no delete in the RPC. On
+// desktop the limits and their enabled checks sit in one row of a
+// four-column grid; mobile keeps the label-above-field VBox.
 func (c *controller) buildGroupEditor() fyne.CanvasObject {
 	header := newGeneralSectionHeader(i18n.T(i18n.KeyLabelGroups))
 
@@ -503,18 +511,23 @@ func (c *controller) buildGroupEditor() fyne.CanvasObject {
 		c.refreshGroups()
 		return container.NewVBox(header, panel)
 	}
+	// Desktop: limits and enabled checks in one four-column row
+	// (checks carry their own label text), then honors and the
+	// Create row. No width cap: the Server settings dialog is
+	// already sized for full-width forms.
 	desktopPanel := container.NewVBox(
 		labeled(i18n.T(i18n.KeyLabelGroups), c.groupSelect),
-		container.NewGridWithColumns(2,
-			labeled(i18n.T(i18n.KeyLabelGroupDownLimit), downRow),
-			labeled(i18n.T(i18n.KeyLabelGroupUpLimit), upRow),
+		container.NewGridWithColumns(4,
+			labeled(i18n.T(i18n.KeyLabelGroupDownLimit), c.groupDownEntry),
+			c.groupDownEnabled,
+			labeled(i18n.T(i18n.KeyLabelGroupUpLimit), c.groupUpEntry),
+			c.groupUpEnabled,
 		),
 		c.groupHonors,
 		labeled(i18n.T(i18n.KeyLabelGroupName), createRow),
 	)
-	panel := fyne.NewContainerWithLayout(cappedWidthLayout{maxWidth: desktopSettingsMaxWidth}, desktopPanel)
 	c.refreshGroups()
-	return container.NewVBox(header, panel)
+	return container.NewVBox(header, desktopPanel)
 }
 
 // findGroup returns the cached group with the given name, or nil.

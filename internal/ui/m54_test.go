@@ -55,8 +55,8 @@ func TestM54GroupEditorPopulate(t *testing.T) {
 	c := &controller{app: app}
 	editor := c.buildGeneralEditor()
 	vbox, ok := editor.(*fyne.Container)
-	if !ok || len(vbox.Objects) != 3 {
-		t.Fatalf("editor = %T with %d objects, want header+panel+groups", editor, len(vbox.Objects))
+	if !ok || len(vbox.Objects) != 2 {
+		t.Fatalf("editor = %T with %d objects, want header+panel", editor, len(vbox.Objects))
 	}
 	panel, ok := vbox.Objects[1].(*fyne.Container)
 	if !ok {
@@ -75,8 +75,17 @@ func TestM54GroupEditorPopulate(t *testing.T) {
 	if !ok || grid.Layout == nil {
 		t.Fatalf("first torrent panel object = %T, want grid container", child.Objects[0])
 	}
-	if len(child.Objects[0].(*fyne.Container).Objects) != 8 {
-		t.Fatalf("torrent grid has %d cells, want 8 (speeds, limits, modes, peer+group)", len(child.Objects[0].(*fyne.Container).Objects))
+	if len(child.Objects[0].(*fyne.Container).Objects) != 12 {
+		t.Fatalf("torrent grid has %d cells, want 12 (speeds, limits, peer+group, modes)", len(child.Objects[0].(*fyne.Container).Objects))
+	}
+	if grid, ok := child.Objects[0].(*fyne.Container); ok && grid.Layout == nil {
+		t.Fatal("torrent grid layout is nil")
+	}
+	// The groups editor now lives in the Server settings tab.
+	groupsEditor := c.buildGroupEditor()
+	gvbox, ok := groupsEditor.(*fyne.Container)
+	if !ok || len(gvbox.Objects) != 2 {
+		t.Fatalf("groups editor = %T with %d objects, want header+panel", groupsEditor, len(gvbox.Objects))
 	}
 	c.populateGroupEditor(&model.BandwidthGroup{
 		Name: "movies", SpeedLimitDown: 100, SpeedLimitDownEnabled: true,

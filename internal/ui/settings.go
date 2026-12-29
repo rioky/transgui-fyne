@@ -591,6 +591,9 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 		speedForm,
 		widget.NewLabel(i18n.T(i18n.KeyLabelQueuesSection)),
 		queueForm,
+		// Bandwidth groups are server-wide (group-get/group-set),
+		// so they are edited here, not per torrent.
+		c.buildGroupEditor(),
 		saveServerSettingsBtn,
 	)
 	refresh()

@@ -18,8 +18,8 @@ func TestM53DesktopSettingsPanelCapped(t *testing.T) {
 	desktop := &controller{app: app}
 	editor := desktop.buildGeneralEditor()
 	vbox, ok := editor.(*fyne.Container)
-	if !ok || len(vbox.Objects) != 3 {
-		t.Fatalf("desktop editor = %T with %d objects, want VBox(header, panel, groups)", editor, len(vbox.Objects))
+	if !ok || len(vbox.Objects) != 2 {
+		t.Fatalf("desktop editor = %T with %d objects, want VBox(header, panel)", editor, len(vbox.Objects))
 	}
 	panel, ok := vbox.Objects[1].(*fyne.Container)
 	if !ok {
@@ -35,8 +35,8 @@ func TestM53DesktopSettingsPanelCapped(t *testing.T) {
 	mobile := &controller{app: app, isMobile: true}
 	editor = mobile.buildGeneralEditor()
 	vbox, ok = editor.(*fyne.Container)
-	if !ok || len(vbox.Objects) != 3 {
-		t.Fatalf("mobile editor = %T with %d objects, want VBox(header, panel, groups)", editor, len(vbox.Objects))
+	if !ok || len(vbox.Objects) != 2 {
+		t.Fatalf("mobile editor = %T with %d objects, want VBox(header, panel)", editor, len(vbox.Objects))
 	}
 	if _, ok := vbox.Objects[1].(*fyne.Container).Layout.(cappedWidthLayout); ok {
 		t.Fatal("mobile panel layout is cappedWidthLayout, want plain VBox")
