@@ -352,6 +352,17 @@ const (
 	KeyLabelSequentialDownload   = "label.sequential_download"
 	KeyLabelGroup                = "label.group"
 	KeyLabelLabelsEdit           = "label.labels_edit"
+	// Short headings for the inline (label-left, field-right)
+	// desktop layout: the long forms above keep their units and
+	// sentinel notes for the stacked mobile layout, where the
+	// entry placeholder carries the same hint on desktop.
+	KeyLabelDownloadLimitShort   = "label.download_limit_short"
+	KeyLabelUploadLimitShort     = "label.upload_limit_short"
+	KeyLabelIdleSeedingShort     = "label.idle_seeding_short"
+	KeyLabelPeerLimitShort       = "label.peer_limit_short"
+	KeyLabelLabelsShort          = "label.labels_short"
+	KeyLabelGroupDownLimitShort  = "label.group_down_limit_short"
+	KeyLabelGroupUpLimitShort    = "label.group_up_limit_short"
 )
 
 var translations = map[string]map[string]string{
@@ -673,6 +684,13 @@ var translations = map[string]map[string]string{
 		KeyLabelSequentialDownload:      "Sequential download",
 		KeyLabelGroup:                   "Group",
 		KeyLabelLabelsEdit:              "Labels (comma-separated)",
+		KeyLabelDownloadLimitShort:      "Download limit",
+		KeyLabelUploadLimitShort:        "Upload limit",
+		KeyLabelIdleSeedingShort:        "Idle seeding limit",
+		KeyLabelPeerLimitShort:          "Peer limit",
+		KeyLabelLabelsShort:             "Labels",
+		KeyLabelGroupDownLimitShort:     "Group download limit",
+		KeyLabelGroupUpLimitShort:       "Group upload limit",
 	},
 	LangRussian: {
 		KeyStart:                        "Старт",
@@ -992,6 +1010,13 @@ var translations = map[string]map[string]string{
 		KeyLabelSequentialDownload:      "Последовательная загрузка",
 		KeyLabelGroup:                   "Группа",
 		KeyLabelLabelsEdit:              "Метки (через запятую)",
+		KeyLabelDownloadLimitShort:      "Лимит загрузки",
+		KeyLabelUploadLimitShort:        "Лимит отдачи",
+		KeyLabelIdleSeedingShort:        "Лимит бездействия",
+		KeyLabelPeerLimitShort:          "Лимит пиров",
+		KeyLabelLabelsShort:             "Метки",
+		KeyLabelGroupDownLimitShort:     "Лимит загрузки группы",
+		KeyLabelGroupUpLimitShort:       "Лимит отдачи группы",
 	},
 }
 

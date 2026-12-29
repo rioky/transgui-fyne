@@ -36,28 +36,33 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 	// Download limit: entry (centre, expands) + enabled check on its
 	// right, under a label above the row.
 	c.genDownloadLimitEntry = widget.NewEntry()
+	c.genDownloadLimitEntry.SetPlaceHolder("KiB/s")
 	c.genDownloadLimitEntry.OnSubmitted = c.onDownloadLimitSubmitted
 	c.genDownloadLimitEnabled = widget.NewCheck(i18n.T(i18n.KeyLabelDownloadLimitEnabled), c.onDownloadLimitEnabledChanged)
 	downloadRow := container.NewBorder(nil, nil, nil, c.genDownloadLimitEnabled, c.genDownloadLimitEntry)
 
 	c.genUploadLimitEntry = widget.NewEntry()
+	c.genUploadLimitEntry.SetPlaceHolder("KiB/s")
 	c.genUploadLimitEntry.OnSubmitted = c.onUploadLimitSubmitted
 	c.genUploadLimitEnabled = widget.NewCheck(i18n.T(i18n.KeyLabelUploadLimitEnabled), c.onUploadLimitEnabledChanged)
 	uploadRow := container.NewBorder(nil, nil, nil, c.genUploadLimitEnabled, c.genUploadLimitEntry)
 
 	c.genSeedRatioEntry = widget.NewEntry()
+	c.genSeedRatioEntry.SetPlaceHolder("-1 = unlimited")
 	c.genSeedRatioEntry.OnSubmitted = c.onSeedRatioSubmitted
 	c.genSeedRatioMode = widget.NewSelect(limitModeOptions(), func(name string) {
 		c.applyGeneralFields(map[string]any{"seed-ratio-mode": limitModeForName(name)})
 	})
 
 	c.genSeedIdleEntry = widget.NewEntry()
+	c.genSeedIdleEntry.SetPlaceHolder("minutes")
 	c.genSeedIdleEntry.OnSubmitted = c.onSeedIdleSubmitted
 	c.genSeedIdleMode = widget.NewSelect(limitModeOptions(), func(name string) {
 		c.applyGeneralFields(map[string]any{"seed-idle-mode": limitModeForName(name)})
 	})
 
 	c.genPeerLimitEntry = widget.NewEntry()
+	c.genPeerLimitEntry.SetPlaceHolder("-1 = session default")
 	c.genPeerLimitEntry.OnSubmitted = c.onPeerLimitSubmitted
 
 	c.genHonorsSessionLimits = widget.NewCheck(i18n.T(i18n.KeyLabelHonorsSessionLimits), func(checked bool) {
@@ -75,6 +80,7 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 	c.genGroupSelect.SetSelected(i18n.T(i18n.KeyLabelNoGroup))
 
 	c.genLabelsEntry = widget.NewEntry()
+	c.genLabelsEntry.SetPlaceHolder("comma-separated")
 	c.genLabelsEntry.OnSubmitted = c.onLabelsSubmitted
 
 	c.generalEditControls = []fyne.CanvasObject{
@@ -114,20 +120,20 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 	// so they are grid cells directly rather than labeled wrappers.
 	desktopPanel := container.NewVBox(
 		container.NewGridWithColumns(4,
-			labeledInline(i18n.T(i18n.KeyLabelDownloadLimitKiB), c.genDownloadLimitEntry),
+			labeledInline(i18n.T(i18n.KeyLabelDownloadLimitShort), c.genDownloadLimitEntry),
 			c.genDownloadLimitEnabled,
-			labeledInline(i18n.T(i18n.KeyLabelUploadLimitKiB), c.genUploadLimitEntry),
+			labeledInline(i18n.T(i18n.KeyLabelUploadLimitShort), c.genUploadLimitEntry),
 			c.genUploadLimitEnabled,
-			labeledInline(i18n.T(i18n.KeyLabelSeedRatioLimitEdit), c.genSeedRatioEntry),
-			labeledInline(i18n.T(i18n.KeyLabelIdleSeedingLimit), c.genSeedIdleEntry),
-			labeledInline(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
+			labeledInline(i18n.T(i18n.KeyLabelSeedRatioLimit), c.genSeedRatioEntry),
+			labeledInline(i18n.T(i18n.KeyLabelIdleSeedingShort), c.genSeedIdleEntry),
+			labeledInline(i18n.T(i18n.KeyLabelPeerLimitShort), c.genPeerLimitEntry),
 			labeledInline(i18n.T(i18n.KeyLabelGroup), c.genGroupSelect),
 			labeledInline(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
 			labeledInline(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
 			c.genHonorsSessionLimits,
 			c.genSequentialDownload,
 		),
-		labeledInline(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
+		labeledInline(i18n.T(i18n.KeyLabelLabelsShort), c.genLabelsEntry),
 	)
 	return container.NewVBox(header, desktopPanel)
 }
@@ -173,12 +179,13 @@ func labeled(label string, field fyne.CanvasObject) fyne.CanvasObject {
 
 // labeledInline puts a field's heading on the same line, to the
 // left of the field, which expands to the remaining cell width
-// (the desktop form pattern). The heading truncates with an
-// ellipsis in narrow cells instead of wrapping onto a second
-// line, keeping every label+field pair on one row.
+// (the desktop form pattern). The heading must report its full
+// text width: a Truncation setting would shrink its MinSize to
+// a single ellipsis glyph, leaving the heading at "..." and
+// giving the field almost the whole cell. Callers use the short
+// heading keys so the full text fits beside a small field.
 func labeledInline(label string, field fyne.CanvasObject) fyne.CanvasObject {
 	l := widget.NewLabel(label)
-	l.Truncation = fyne.TextTruncateEllipsis
 	return container.NewBorder(nil, nil, l, nil, field)
 }
 
@@ -487,12 +494,14 @@ func (c *controller) buildGroupEditor() fyne.CanvasObject {
 		c.populateGroupEditor(c.findGroup(name))
 	})
 	c.groupDownEntry = widget.NewEntry()
+	c.groupDownEntry.SetPlaceHolder("KiB/s, -1 = unset")
 	c.groupDownEntry.OnSubmitted = c.onGroupDownSubmitted
 	c.groupDownEnabled = widget.NewCheck(i18n.T(i18n.KeyLabelSpeedLimitDownEnabled), func(checked bool) {
 		c.applyGroupFields(map[string]any{"speed-limit-down-enabled": checked})
 	})
 	downRow := container.NewBorder(nil, nil, nil, c.groupDownEnabled, c.groupDownEntry)
 	c.groupUpEntry = widget.NewEntry()
+	c.groupUpEntry.SetPlaceHolder("KiB/s, -1 = unset")
 	c.groupUpEntry.OnSubmitted = c.onGroupUpSubmitted
 	c.groupUpEnabled = widget.NewCheck(i18n.T(i18n.KeyLabelSpeedLimitUpEnabled), func(checked bool) {
 		c.applyGroupFields(map[string]any{"speed-limit-up-enabled": checked})
@@ -525,9 +534,9 @@ func (c *controller) buildGroupEditor() fyne.CanvasObject {
 	desktopPanel := container.NewVBox(
 		labeledInline(i18n.T(i18n.KeyLabelGroups), c.groupSelect),
 		container.NewGridWithColumns(4,
-			labeledInline(i18n.T(i18n.KeyLabelGroupDownLimit), c.groupDownEntry),
+			labeledInline(i18n.T(i18n.KeyLabelGroupDownLimitShort), c.groupDownEntry),
 			c.groupDownEnabled,
-			labeledInline(i18n.T(i18n.KeyLabelGroupUpLimit), c.groupUpEntry),
+			labeledInline(i18n.T(i18n.KeyLabelGroupUpLimitShort), c.groupUpEntry),
 			c.groupUpEnabled,
 		),
 		c.groupHonors,

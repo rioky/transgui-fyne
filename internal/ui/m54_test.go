@@ -79,6 +79,29 @@ func TestM54GroupEditorPopulate(t *testing.T) {
 	if !ok || first.Layout == nil {
 		t.Fatalf("first grid cell = %T, want labeledInline Border", grid.Objects[0])
 	}
+	// Layout the editor at a 960px pane: the heading must keep its
+	// full width (not collapse to "...") and the entry must stay
+	// narrower than the cell, beside it.
+	editor.Resize(fyne.NewSize(960, 600))
+	var heading *widget.Label
+	var field *widget.Entry
+	for _, obj := range first.Objects {
+		switch w := obj.(type) {
+		case *widget.Label:
+			heading = w
+		case *widget.Entry:
+			field = w
+		}
+	}
+	if heading == nil || field == nil {
+		t.Fatalf("first grid cell objects = %v, want label + entry", first.Objects)
+	}
+	if heading.Size().Width < 80 {
+		t.Fatalf("download-limit heading width = %v, want full text width (>=80)", heading.Size().Width)
+	}
+	if field.Size().Width >= 200 {
+		t.Fatalf("download-limit entry width = %v, want a small field (<200)", field.Size().Width)
+	}
 	// The groups editor now lives in the Server settings tab.
 	groupsEditor := c.buildGroupEditor()
 	gvbox, ok := groupsEditor.(*fyne.Container)
