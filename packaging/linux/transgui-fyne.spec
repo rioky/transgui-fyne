@@ -5,7 +5,7 @@
 # The binary is built with -s -w, so there is no debug info to split.
 %global debug_package %{nil}
 Name:           transgui-fyne
-Version:        0.2.3
+Version:        0.2.4
 Release:        1%{?dist}
 Summary:        Go + Fyne rewrite of Transmission Remote GUI
 
@@ -70,6 +70,11 @@ install -Dm644 icon.png \
 %doc README.md
 
 %changelog
+* Tue Dec 29 2026 Reki <reki@nekolayer.net> - 0.2.4-1
+- Details pane height is now draggable (VSplit, persisted); the
+  per-torrent editor moved to its own Settings tab; the pane is
+  hidden when no torrent is selected.
+
 * Tue Dec 29 2026 Reki <reki@nekolayer.net> - 0.2.3-1
 - Android: taps on an already focused text field move the cursor
   instead of scrolling, and APKs now carry a real version number
