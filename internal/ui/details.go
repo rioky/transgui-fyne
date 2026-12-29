@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"net/url"
 	"strings"
+	"sync"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -204,89 +205,116 @@ func (c *controller) loadDetails(id int64) {
 			c.detailsStatus.SetText(fmt.Sprintf("Loading details for torrent %d…", id))
 		}
 	})
+	// Fetch all four in parallel and apply each result as soon as
+	// it lands: waiting for all four before applying anything made
+	// the visible tab wait for the slowest call (usually Files
+	// for a torrent with many files), and a stale load for the
+	// previous torrent still had to finish all four before it
+	// could be discarded. Each fetch is guarded by gen, so a
+	// click on the next torrent takes effect immediately and
+	// the old answers drop one by one as they arrive.
+	client := c.currentClient()
+	var mu sync.Mutex
+	var errGeneral, errPeers, errFiles, errTrackers error
+	var wg sync.WaitGroup
+	wg.Add(4)
 	go func() {
-		client := c.currentClient()
-		// Fetch all four in parallel: sequential calls made the
-		// visible detail tab wait for the slowest (usually Files
-		// for a torrent with many files) after every click.
-		type generalResult struct {
-			general *model.GeneralInfo
-			err     error
-		}
-		type peerResult struct {
-			peers []model.Peer
-			err   error
-		}
-		type filesResult struct {
-			files *model.TorrentFiles
-			err   error
-		}
-		type trackerResult struct {
-			trackers []model.Tracker
-			err      error
-		}
-		generalCh := make(chan generalResult, 1)
-		peerCh := make(chan peerResult, 1)
-		filesCh := make(chan filesResult, 1)
-		trackerCh := make(chan trackerResult, 1)
-		go func() { g, err := client.GetGeneralInfo(id); generalCh <- generalResult{g, err} }()
-		go func() { p, err := client.GetPeers(id); peerCh <- peerResult{p, err} }()
-		go func() { f, err := client.GetFiles(id); filesCh <- filesResult{f, err} }()
-		go func() { tr, err := client.GetTrackers(id); trackerCh <- trackerResult{tr, err} }()
-		genRes, peerRes, filesRes, trackerRes := <-generalCh, <-peerCh, <-filesCh, <-trackerCh
-		general, errGeneral := genRes.general, genRes.err
-		peers, errPeers := peerRes.peers, peerRes.err
-		files, errFiles := filesRes.files, filesRes.err
-		trackers, errTrackers := trackerRes.trackers, trackerRes.err
+		defer wg.Done()
+		general, err := client.GetGeneralInfo(id)
 		fyne.Do(func() {
 			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
 				return
 			}
-			if errGeneral == nil {
-				c.detailGeneral = general
-				if c.generalHolder != nil {
-					c.generalHolder.RemoveAll()
-					c.generalHolder.Add(buildGeneralView(c, general))
-					c.generalHolder.Refresh()
-				} else if c.generalLabel != nil {
-					c.generalLabel.SetText(generalInfoText(general))
-				}
-				if c.prioritySelect != nil {
-					c.suppressPriority = true
-					c.prioritySelect.SetSelected(priorityName(general.BandwidthPriority))
-					c.suppressPriority = false
-				}
-				c.populateGeneralEditor(general)
-				c.setGeneralEditorEnabled(true)
+			mu.Lock()
+			errGeneral = err
+			mu.Unlock()
+			if err != nil {
+				return
 			}
-			if errPeers == nil {
+			c.detailGeneral = general
+			if c.generalHolder != nil {
+				c.generalHolder.RemoveAll()
+				c.generalHolder.Add(buildGeneralView(c, general))
+				c.generalHolder.Refresh()
+			} else if c.generalLabel != nil {
+				c.generalLabel.SetText(generalInfoText(general))
+			}
+			if c.prioritySelect != nil {
+				c.suppressPriority = true
+				c.prioritySelect.SetSelected(priorityName(general.BandwidthPriority))
+				c.suppressPriority = false
+			}
+			c.populateGeneralEditor(general)
+			c.setGeneralEditorEnabled(true)
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		peers, err := client.GetPeers(id)
+		fyne.Do(func() {
+			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
+				return
+			}
+			mu.Lock()
+			errPeers = err
+			mu.Unlock()
+			if err == nil {
 				c.detailPeers = peers
-			}
-			if errFiles == nil {
-				c.detailFiles = files
-			}
-			if errTrackers == nil {
-				c.detailTrackers = trackers
-			}
-			// Only the visible tab re-lays out; the other tabs'
-			// data is cached and re-laid out on tab switch
-			// (OnSelected). Rebuilding the hidden file table on
-			// every arrow press was the biggest selection cost
-			// for torrents with many files.
-			switch c.detailsTab {
-			case 1:
-				if c.peerTable != nil {
+				// Only the visible tab re-lays out; the other
+				// tabs' data is cached and re-laid out on tab
+				// switch (OnSelected).
+				if c.detailsTab == 1 && c.peerTable != nil {
 					c.peerTable.Refresh()
 				}
-			case 2:
-				if errFiles == nil {
+			}
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		files, err := client.GetFiles(id)
+		fyne.Do(func() {
+			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
+				return
+			}
+			mu.Lock()
+			errFiles = err
+			mu.Unlock()
+			if err == nil {
+				c.detailFiles = files
+				if c.detailsTab == 2 {
 					c.refreshFileTree()
 				}
-			case 3:
-				if c.trackerTable != nil {
+			}
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		trackers, err := client.GetTrackers(id)
+		fyne.Do(func() {
+			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
+				return
+			}
+			mu.Lock()
+			errTrackers = err
+			mu.Unlock()
+			if err == nil {
+				c.detailTrackers = trackers
+				if c.detailsTab == 3 && c.trackerTable != nil {
 					c.trackerTable.Refresh()
 				}
 			}
+		})
+	}()
+	// Final status only once all four have landed; the fyne.Do
+	// queue is FIFO, so this runs after the fetch applies above.
+	go func() {
+		wg.Wait()
+		fyne.Do(func() {
+			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
 			switch {
 			case errGeneral != nil:
 				c.detailsStatus.SetText(fmt.Sprintf("Details error: %v", errGeneral))
@@ -1210,14 +1238,15 @@ func trackerCellText(t model.Tracker, col int) string {
 			return fmt.Sprintf("%d", t.AnnounceState)
 		}
 	case 3:
-		// -1: the daemon never scraped (hasScraped false) — unknown.
+		// -1: the tracker never scraped (hasScraped false) — the
+		// counts only come from a scrape, so show N/A (Н/д).
 		if t.SeederCount < 0 {
-			return "-"
+			return i18n.T(i18n.KeyNA)
 		}
 		return fmt.Sprintf("%d", t.SeederCount)
 	case 4:
 		if t.LeecherCount < 0 {
-			return "-"
+			return i18n.T(i18n.KeyNA)
 		}
 		return fmt.Sprintf("%d", t.LeecherCount)
 	case 5:
