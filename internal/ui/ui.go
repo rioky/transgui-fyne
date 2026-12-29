@@ -1554,7 +1554,7 @@ func (c *controller) pollOnce() {
 				var msg string
 				if c.serverVersion != "" {
 					msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnectedServer),
-						c.serverVersion, c.serverRPCVersion, formatSpeed(totalDown), formatSpeed(totalUp))
+						displayServerVersion(c.serverVersion), c.serverRPCVersion, formatSpeed(totalDown), formatSpeed(totalUp))
 				} else {
 					msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnected),
 						c.store.Len(), diff.Added, diff.Updated, diff.Removed)
