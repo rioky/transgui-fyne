@@ -55,8 +55,8 @@ func TestM29PollFailuresBackoff(t *testing.T) {
 	c := &controller{
 		app:            app,
 		store:          model.NewStore(),
-		selectedRows:   make(map[int]bool),
-		anchorRow:      -1,
+		selectedIDs: make(map[int64]bool),
+		anchorID: 0,
 		selectedRow:    -1,
 		statusLabel:    widget.NewLabel("starting"),
 		freeSpaceLabel: widget.NewLabel("Free space: unavailable"),
@@ -112,8 +112,8 @@ func TestM29ApplyProfileResetsPollFailures(t *testing.T) {
 	c := &controller{
 		app:          app,
 		store:        model.NewStore(),
-		selectedRows: make(map[int]bool),
-		anchorRow:    -1,
+		selectedIDs: make(map[int64]bool),
+		anchorID: 0,
 		selectedRow:  -1,
 		statusLabel:  widget.NewLabel("starting"),
 		trigger:      make(chan struct{}, 1),

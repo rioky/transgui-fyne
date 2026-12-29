@@ -96,8 +96,8 @@ func TestM18OnHighlightedStaleHoverSelectsRow(t *testing.T) {
 	c := &controller{
 		app:           app,
 		store:         model.NewStore(),
-		selectedRows:  make(map[int]bool),
-		anchorRow:     -1,
+		selectedIDs: make(map[int64]bool),
+		anchorID: 0,
 		selectedRow:   -1,
 		detailsStatus: widget.NewLabel(""),
 		client:        rpc.NewClient("http://127.0.0.1:1/transmission/rpc", "", ""),
@@ -126,8 +126,8 @@ func TestM18OnHighlightedStaleHoverSelectsRow(t *testing.T) {
 	if !c.hasSelection {
 		t.Fatal("hasSelection = false, want true after OnHighlighted")
 	}
-	if !c.selectedRows[1] {
-		t.Fatalf("selectedRows = %v, want row 1 selected", c.selectedRows)
+	if !c.selectedIDs[2] {
+		t.Fatalf("selectedIDs = %v, want torrent id 2 (row 1) selected", c.selectedIDs)
 	}
 }
 
@@ -142,8 +142,8 @@ func TestM18OnHighlightedRecentHoverDoesNotSelect(t *testing.T) {
 	c := &controller{
 		app:           app,
 		store:         model.NewStore(),
-		selectedRows:  make(map[int]bool),
-		anchorRow:     -1,
+		selectedIDs: make(map[int64]bool),
+		anchorID: 0,
 		selectedRow:   -1,
 		detailsStatus: widget.NewLabel(""),
 		client:        rpc.NewClient("http://127.0.0.1:1/transmission/rpc", "", ""),

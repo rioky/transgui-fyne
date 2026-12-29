@@ -16,9 +16,12 @@ import (
 
 // buildGeneralEditor builds the editable per-torrent controls shown
 // in the details pane's Settings tab (separate from the read-only
-// General info). The layout is a label-above-field VBox on every
-// platform: the details pane is narrow, and the same stacking is the
-// mobile form pattern (makeForm), so a single layout serves both.
+// General info). On mobile the layout is a label-above-field VBox
+// at full width (the makeForm pattern). On desktop the same
+// label-above-field stacking is used, but the panel is capped at
+// 560px (cappedWidthLayout) and the seed-ratio / seed-idle
+// value+mode pairs sit side by side, since most fields need far
+// less than the full window width.
 //
 // Text entries apply on Enter (OnSubmitted); checks and selects apply
 // immediately on change, like the priority select. Every change goes
@@ -79,20 +82,77 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 	// Label above each field; checks carry their own label text.
 	// Grouping download/upload entry+check rows under their labels
 	// keeps each pair together when the pane scrolls.
-	panel := container.NewVBox(
+	if c.isMobile {
+		panel := container.NewVBox(
+			labeled(i18n.T(i18n.KeyLabelDownloadLimitKiB), downloadRow),
+			labeled(i18n.T(i18n.KeyLabelUploadLimitKiB), uploadRow),
+			labeled(i18n.T(i18n.KeyLabelSeedRatioLimitEdit), c.genSeedRatioEntry),
+			labeled(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
+			labeled(i18n.T(i18n.KeyLabelIdleSeedingLimit), c.genSeedIdleEntry),
+			labeled(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
+			labeled(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
+			c.genHonorsSessionLimits,
+			c.genSequentialDownload,
+			labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupEntry),
+			labeled(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
+		)
+		return container.NewVBox(header, panel)
+	}
+	// Desktop: value+mode pairs side by side in a two-column grid
+	// and the two boolean checks on one row, inside a panel capped
+	// at 560px so fields do not stretch across the whole window.
+	desktopPanel := container.NewVBox(
 		labeled(i18n.T(i18n.KeyLabelDownloadLimitKiB), downloadRow),
 		labeled(i18n.T(i18n.KeyLabelUploadLimitKiB), uploadRow),
-		labeled(i18n.T(i18n.KeyLabelSeedRatioLimitEdit), c.genSeedRatioEntry),
-		labeled(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
-		labeled(i18n.T(i18n.KeyLabelIdleSeedingLimit), c.genSeedIdleEntry),
-		labeled(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
+		container.NewGridWithColumns(2,
+			labeled(i18n.T(i18n.KeyLabelSeedRatioLimitEdit), c.genSeedRatioEntry),
+			labeled(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
+			labeled(i18n.T(i18n.KeyLabelIdleSeedingLimit), c.genSeedIdleEntry),
+			labeled(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
+		),
 		labeled(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
-		c.genHonorsSessionLimits,
-		c.genSequentialDownload,
+		container.NewHBox(c.genHonorsSessionLimits, c.genSequentialDownload),
 		labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupEntry),
 		labeled(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
 	)
+	panel := fyne.NewContainerWithLayout(cappedWidthLayout{maxWidth: desktopSettingsMaxWidth}, desktopPanel)
 	return container.NewVBox(header, panel)
+}
+
+// desktopSettingsMaxWidth caps the desktop Settings panel width:
+// numeric entries, mode selects and checks need far less than the
+// full window width, and the panel is left-aligned under the header.
+const desktopSettingsMaxWidth = 560
+
+// cappedWidthLayout sizes its single child to at most maxWidth,
+// left-aligned, at the full height. Wider containers leave the
+// remainder empty instead of stretching the child.
+type cappedWidthLayout struct{ maxWidth float32 }
+
+func (l cappedWidthLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	if len(objects) == 0 {
+		return fyne.NewSize(0, 0)
+	}
+	min := objects[0].MinSize()
+	if min.Width > l.maxWidth {
+		min.Width = l.maxWidth
+	}
+	return min
+}
+
+func (l cappedWidthLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) == 0 {
+		return
+	}
+	width := size.Width
+	if width > l.maxWidth {
+		width = l.maxWidth
+	}
+	if width < 0 {
+		width = 0
+	}
+	objects[0].Move(fyne.NewPos(0, 0))
+	objects[0].Resize(fyne.NewSize(width, size.Height))
 }
 
 // labeled stacks a wrapping label above a field (the mobile form

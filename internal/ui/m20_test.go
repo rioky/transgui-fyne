@@ -371,7 +371,7 @@ func TestM20OverlayDoubleClickDoesNotReselect(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 	calls := 0
-	ctrl := &controller{rowHeight: 32, hasSelection: false, selectedRow: -1, selectedRows: map[int]bool{}}
+	ctrl := &controller{rowHeight: 32, hasSelection: false, selectedRow: -1, selectedIDs: map[int64]bool{}}
 	table := widget.NewTable(
 		func() (int, int) { return 3, 1 },
 		func() fyne.CanvasObject { return newTorrentCell() },

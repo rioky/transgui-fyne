@@ -22,8 +22,8 @@ func m33Controller(t *testing.T, n int) *controller {
 	c := &controller{
 		app:           app,
 		store:         model.NewStore(),
-		selectedRows:  make(map[int]bool),
-		anchorRow:     -1,
+		selectedIDs: make(map[int64]bool),
+		anchorID: 0,
 		selectedRow:   -1,
 		rowHeight:     32,
 		detailsStatus: widget.NewLabel(""),
@@ -48,19 +48,19 @@ func m33Controller(t *testing.T, n int) *controller {
 
 func m33AssertAllRowsSelected(t *testing.T, c *controller, n int) {
 	t.Helper()
-	if len(c.selectedRows) != n {
-		t.Fatalf("len(selectedRows) = %d, want %d (%v)", len(c.selectedRows), n, c.selectedRows)
+	if len(c.selectedIDs) != n {
+		t.Fatalf("len(selectedIDs) = %d, want %d (%v)", len(c.selectedIDs), n, c.selectedIDs)
 	}
-	for r := 0; r < n; r++ {
-		if !c.selectedRows[r] {
-			t.Fatalf("selectedRows missing row %d: %v", r, c.selectedRows)
+	for id := int64(1); id <= int64(n); id++ {
+		if !c.selectedIDs[id] {
+			t.Fatalf("selectedIDs missing torrent id %d: %v", id, c.selectedIDs)
 		}
 	}
 }
 
 func TestM33SelectAllRowsNoPrimary(t *testing.T) {
 	c := m33Controller(t, 5)
-	c.selectedRows[2] = true // stale partial selection must be replaced
+	c.selectedIDs[3] = true // stale partial selection must be replaced
 
 	c.selectAllRows()
 
@@ -68,8 +68,8 @@ func TestM33SelectAllRowsNoPrimary(t *testing.T) {
 	if !c.hasSelection || c.selectedRow != 0 || c.selectedID != 1 {
 		t.Fatalf("primary = has:%v row:%d id:%d, want has:true row:0 id:1", c.hasSelection, c.selectedRow, c.selectedID)
 	}
-	if c.anchorRow != 0 {
-		t.Fatalf("anchorRow = %d, want 0 (no valid anchor)", c.anchorRow)
+	if c.anchorID != 1 {
+		t.Fatalf("anchorID = %d, want 1 (no valid anchor)", c.anchorID)
 	}
 }
 
@@ -78,8 +78,8 @@ func TestM33SelectAllRowsKeepsPrimary(t *testing.T) {
 	c.hasSelection = true
 	c.selectedRow = 3
 	c.selectedID = 4
-	c.anchorRow = 3
-	c.selectedRows[3] = true
+	c.anchorID = 4
+	c.selectedIDs[4] = true
 
 	c.selectAllRows()
 
@@ -87,23 +87,23 @@ func TestM33SelectAllRowsKeepsPrimary(t *testing.T) {
 	if !c.hasSelection || c.selectedRow != 3 || c.selectedID != 4 {
 		t.Fatalf("primary = has:%v row:%d id:%d, want has:true row:3 id:4 (kept)", c.hasSelection, c.selectedRow, c.selectedID)
 	}
-	if c.anchorRow != 3 {
-		t.Fatalf("anchorRow = %d, want 3 (kept)", c.anchorRow)
+	if c.anchorID != 4 {
+		t.Fatalf("anchorID = %d, want 4 (kept)", c.anchorID)
 	}
 }
 
 func TestM33SelectAllRowsEmptyAndNilStore(t *testing.T) {
 	c := m33Controller(t, 0)
 	c.selectAllRows() // must not panic
-	if c.hasSelection || c.selectedRow != -1 || len(c.selectedRows) != 0 || c.anchorRow != -1 {
-		t.Fatalf("empty store: has:%v row:%d rows:%v anchor:%d, want no-op", c.hasSelection, c.selectedRow, c.selectedRows, c.anchorRow)
+	if c.hasSelection || c.selectedRow != -1 || len(c.selectedIDs) != 0 || c.anchorID != 0 {
+		t.Fatalf("empty store: has:%v row:%d ids:%v anchor:%d, want no-op", c.hasSelection, c.selectedRow, c.selectedIDs, c.anchorID)
 	}
 
 	// Nil store: no-op, no panic.
-	nilStore := &controller{selectedRows: make(map[int]bool), anchorRow: -1, selectedRow: -1}
+	nilStore := &controller{selectedIDs: make(map[int64]bool), anchorID: 0, selectedRow: -1}
 	nilStore.selectAllRows()
-	if nilStore.hasSelection || nilStore.selectedRow != -1 || len(nilStore.selectedRows) != 0 {
-		t.Fatalf("nil store: has:%v row:%d rows:%v, want no-op", nilStore.hasSelection, nilStore.selectedRow, nilStore.selectedRows)
+	if nilStore.hasSelection || nilStore.selectedRow != -1 || len(nilStore.selectedIDs) != 0 {
+		t.Fatalf("nil store: has:%v row:%d ids:%v, want no-op", nilStore.hasSelection, nilStore.selectedRow, nilStore.selectedIDs)
 	}
 }
 
@@ -114,8 +114,8 @@ func TestM33OverlayCtrlASelectsAll(t *testing.T) {
 
 	// Plain KeyA delegates to the Table and selects nothing.
 	overlay.TypedKey(&fyne.KeyEvent{Name: fyne.KeyA})
-	if c.hasSelection || c.selectedRow != -1 || len(c.selectedRows) != 0 {
-		t.Fatalf("plain KeyA: has:%v row:%d rows:%v, want no selection", c.hasSelection, c.selectedRow, c.selectedRows)
+	if c.hasSelection || c.selectedRow != -1 || len(c.selectedIDs) != 0 {
+		t.Fatalf("plain KeyA: has:%v row:%d ids:%v, want no selection", c.hasSelection, c.selectedRow, c.selectedIDs)
 	}
 
 	// Ctrl+A (driver-reported as ShortcutSelectAll) selects every
@@ -125,21 +125,21 @@ func TestM33OverlayCtrlASelectsAll(t *testing.T) {
 	if !c.hasSelection || c.selectedRow != 0 || c.selectedID != 1 {
 		t.Fatalf("Ctrl+A: primary = has:%v row:%d id:%d, want has:true row:0 id:1", c.hasSelection, c.selectedRow, c.selectedID)
 	}
-	if c.anchorRow != 0 {
-		t.Fatalf("Ctrl+A: anchorRow = %d, want 0", c.anchorRow)
+	if c.anchorID != 1 {
+		t.Fatalf("Ctrl+A: anchorID = %d, want 1", c.anchorID)
 	}
 
 	// With a primary on another row, Ctrl+A keeps it.
 	c.hasSelection = true
 	c.selectedRow = 2
 	c.selectedID = 3
-	c.anchorRow = 2
+	c.anchorID = 3
 	overlay.TypedShortcut(&fyne.ShortcutSelectAll{})
 	m33AssertAllRowsSelected(t, c, 5)
 	if c.selectedRow != 2 || c.selectedID != 3 {
 		t.Fatalf("Ctrl+A with primary: row:%d id:%d, want row:2 id:3 (kept)", c.selectedRow, c.selectedID)
 	}
-	if c.anchorRow != 2 {
-		t.Fatalf("Ctrl+A with primary: anchorRow = %d, want 2 (kept)", c.anchorRow)
+	if c.anchorID != 3 {
+		t.Fatalf("Ctrl+A with primary: anchorID = %d, want 3 (kept)", c.anchorID)
 	}
 }

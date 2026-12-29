@@ -57,8 +57,8 @@ func TestArrowKeySelectsWithoutSecondScroll(t *testing.T) {
 	if !c.hasSelection || c.selectedRow != 1 {
 		t.Fatalf("after Down: hasSelection=%v selectedRow=%d, want row 1", c.hasSelection, c.selectedRow)
 	}
-	if !c.selectedRows[1] || c.selectedRows[0] {
-		t.Fatalf("selectedRows=%v, want only row 1", c.selectedRows)
+	if !c.selectedIDs[2] || c.selectedIDs[1] {
+		t.Fatalf("selectedIDs=%v, want only torrent id 2 (row 1)", c.selectedIDs)
 	}
 	// Two full sweeps (224 UpdateCell each) plus a handful of
 	// RefreshItem calls; the old table.Select path took ~914.

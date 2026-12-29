@@ -15,81 +15,81 @@ import (
 // OnUnselected so the Ctrl toggle adds the new row instead of
 // replacing the set.
 func TestM16CtrlToggleKeepsPreviousAfterUnselected(t *testing.T) {
-	m := map[int]bool{3: true}
-	anchor := 3
+	m := map[int64]bool{3: true}
+	anchor := int64(3)
 
 	// Ctrl-click 5: OnUnselected(3) with Ctrl keeps {3}...
 	if applyUnselected(m, 3, fyne.KeyModifierControl) {
 		t.Fatal("Ctrl OnUnselected reported empty, want false")
 	}
-	if got := selectedKeys(m); len(got) != 1 || got[0] != 3 {
+	if got := selectedIDKeys(m); len(got) != 1 || got[0] != 3 {
 		t.Fatalf("after Ctrl OnUnselected = %v, want [3]", got)
 	}
 	// ...then OnSelected(5) with Ctrl toggles 5 in: {3, 5}.
-	anchor = applyMultiSelect(m, anchor, 5, fyne.KeyModifierControl)
+	anchor = applyMultiSelect(m, anchor, 5, viewIDsForSelectTest, fyne.KeyModifierControl)
 	if anchor != 3 {
 		t.Fatalf("anchor = %d, want 3 (unchanged)", anchor)
 	}
-	if got := selectedKeys(m); len(got) != 2 || got[0] != 3 || got[1] != 5 {
+	if got := selectedIDKeys(m); len(got) != 2 || got[0] != 3 || got[1] != 5 {
 		t.Fatalf("after Ctrl click 5 = %v, want [3 5]", got)
 	}
 }
 
 func TestM16PlainClickAfterCtrlSelectionReplaces(t *testing.T) {
-	m := map[int]bool{3: true, 5: true}
-	anchor := 3
+	m := map[int64]bool{3: true, 5: true}
+	anchor := int64(3)
 
 	// Plain click 7: OnUnselected(5) (Table's last selected cell)
 	// deletes 5, set not empty so details are kept...
 	if applyUnselected(m, 5, 0) {
 		t.Fatal("plain OnUnselected(5) reported empty, want false")
 	}
-	if got := selectedKeys(m); len(got) != 1 || got[0] != 3 {
+	if got := selectedIDKeys(m); len(got) != 1 || got[0] != 3 {
 		t.Fatalf("after plain OnUnselected = %v, want [3]", got)
 	}
 	// ...then OnSelected(7) plain clears and selects only 7.
-	anchor = applyMultiSelect(m, anchor, 7, 0)
+	anchor = applyMultiSelect(m, anchor, 7, viewIDsForSelectTest, 0)
 	if anchor != 7 {
 		t.Fatalf("anchor = %d, want 7", anchor)
 	}
-	if got := selectedKeys(m); len(got) != 1 || got[0] != 7 {
+	if got := selectedIDKeys(m); len(got) != 1 || got[0] != 7 {
 		t.Fatalf("after plain click 7 = %v, want [7]", got)
 	}
 }
 
 func TestM16ShiftRangeFromAnchorAfterUnselected(t *testing.T) {
-	m := map[int]bool{3: true}
-	anchor := 3
+	m := map[int64]bool{3: true}
+	anchor := int64(3)
 
 	// Shift-click 10: OnUnselected(3) with Shift keeps the anchor...
 	if applyUnselected(m, 3, fyne.KeyModifierShift) {
 		t.Fatal("Shift OnUnselected reported empty, want false")
 	}
-	if got := selectedKeys(m); len(got) != 1 || got[0] != 3 {
+	if got := selectedIDKeys(m); len(got) != 1 || got[0] != 3 {
 		t.Fatalf("after Shift OnUnselected = %v, want [3]", got)
 	}
 	// ...then OnSelected(10) with Shift selects 3..10 inclusive.
-	anchor = applyMultiSelect(m, anchor, 10, fyne.KeyModifierShift)
+	anchor = applyMultiSelect(m, anchor, 10, viewIDsForSelectTest, fyne.KeyModifierShift)
 	if anchor != 3 {
 		t.Fatalf("anchor = %d, want 3 (unchanged)", anchor)
 	}
-	if got := selectedKeys(m); len(got) != 8 || got[0] != 3 || got[7] != 10 {
+	if got := selectedIDKeys(m); len(got) != 8 || got[0] != 3 || got[7] != 10 {
 		t.Fatalf("after Shift click 10 = %v, want [3..10]", got)
 	}
 }
 
 func TestM16ApplyUnselectedPlainEmptyAndCtrlShiftNoop(t *testing.T) {
 	// Plain click deleting the only row reports empty (clear details).
-	m := map[int]bool{4: true}
+	m := map[int64]bool{4: true}
 	if !applyUnselected(m, 4, 0) {
 		t.Fatal("plain OnUnselected deleting last row = false, want true")
 	}
 	if len(m) != 0 {
-		t.Fatalf("selected = %v, want empty", selectedKeys(m))
+		t.Fatalf("selected = %v, want empty", selectedIDKeys(m))
 	}
 	// Ctrl and Shift never delete, even for the only row.
 	for _, mod := range []fyne.KeyModifier{fyne.KeyModifierControl, fyne.KeyModifierShift, fyne.KeyModifierControl | fyne.KeyModifierShift} {
-		m := map[int]bool{4: true}
+		m := map[int64]bool{4: true}
 		if applyUnselected(m, 4, mod) {
 			t.Fatalf("modifier %v OnUnselected reported empty, want false", mod)
 		}

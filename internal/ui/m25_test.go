@@ -42,8 +42,8 @@ func TestM25OverlayPageKeysMoveSelection(t *testing.T) {
 	c := &controller{
 		app:           app,
 		store:         model.NewStore(),
-		selectedRows:  make(map[int]bool),
-		anchorRow:     -1,
+		selectedIDs: make(map[int64]bool),
+		anchorID: 0,
 		selectedRow:   -1,
 		rowHeight:     32,
 		detailsStatus: widget.NewLabel(""),
@@ -73,8 +73,9 @@ func TestM25OverlayPageKeysMoveSelection(t *testing.T) {
 		t.Fatalf("initial selectedRow = %d, want -1", c.selectedRow)
 	}
 	key(fyne.KeyPageDown)
-	if c.selectedRow != 24 || !c.hasSelection || !c.selectedRows[24] {
-		t.Fatalf("PageDown from no selection: selectedRow=%d has=%v rows=%v, want 24", c.selectedRow, c.hasSelection, c.selectedRows)
+	tor, ok := c.store.TorrentAt(24)
+	if c.selectedRow != 24 || !c.hasSelection || !ok || !c.selectedIDs[tor.ID] {
+		t.Fatalf("PageDown from no selection: selectedRow=%d has=%v ids=%v, want row 24 (torrent %d)", c.selectedRow, c.hasSelection, c.selectedIDs, tor.ID)
 	}
 	key(fyne.KeyPageDown)
 	if c.selectedRow != 48 {
@@ -114,8 +115,8 @@ func TestM25OverlayPageKeysOnEmptyStore(t *testing.T) {
 	c := &controller{
 		app:           app,
 		store:         model.NewStore(),
-		selectedRows:  make(map[int]bool),
-		anchorRow:     -1,
+		selectedIDs: make(map[int64]bool),
+		anchorID: 0,
 		selectedRow:   -1,
 		rowHeight:     32,
 		detailsStatus: widget.NewLabel(""),

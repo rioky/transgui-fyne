@@ -245,7 +245,7 @@ func (o *tableContextOverlay) noteTap(prevRow int, prevTime time.Time) {
 		o.lastTapTime = time.Time{}
 		return
 	}
-	row := o.ctrl.selectedRow
+	row := o.ctrl.primaryRow()
 	if !prevTime.IsZero() && row == prevRow && time.Since(prevTime) < 400*time.Millisecond {
 		o.ctrl.openCurrentTorrent()
 		o.lastTapRow = -1
@@ -287,7 +287,7 @@ func (o *tableContextOverlay) Tapped(e *fyne.PointEvent) {
 	// Table.Select early-returned, so do not UnselectAll + re-select
 	// (that fired OnSelected again and reloaded the details for
 	// every click); just open the torrent.
-	if o.ctrl != nil && o.ctrl.hasSelection && prevRow == o.ctrl.selectedRow &&
+	if o.ctrl != nil && o.ctrl.hasSelection && prevRow == o.ctrl.primaryRow() &&
 		!prevTime.IsZero() && time.Since(prevTime) < 400*time.Millisecond {
 		o.noteTap(prevRow, prevTime)
 		return
@@ -503,8 +503,10 @@ func (o *tableContextOverlay) pageRow(dir int) {
 	}
 	step := tablePageStep(o.table.Size().Height, int(o.headerHeight), rowHeight)
 	base := 0
-	if o.ctrl != nil && o.ctrl.hasSelection && o.ctrl.selectedRow >= 0 {
-		base = o.ctrl.selectedRow
+	if o.ctrl != nil && o.ctrl.hasSelection {
+		if row := o.ctrl.primaryRow(); row >= 0 {
+			base = row
+		}
 	}
 	target := base + dir*step
 	if target < 0 {

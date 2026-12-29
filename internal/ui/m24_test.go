@@ -110,8 +110,8 @@ func TestM24ApplyProfileClearsOldServerState(t *testing.T) {
 	c.selectedID = 1
 	c.selectedRow = 0
 	c.hasSelection = true
-	c.selectedRows = map[int]bool{0: true}
-	c.anchorRow = 0
+	c.selectedIDs = map[int64]bool{1: true}
+	c.anchorID = 1
 	c.detailPeers = []model.Peer{{Address: "1.2.3.4"}}
 	c.detailTrackers = []model.Tracker{{AnnounceURL: "https://tracker.example"}}
 	c.detailGeneral = &model.GeneralInfo{ID: 1, DownloadDir: "/old/dl"}
@@ -140,9 +140,9 @@ func TestM24ApplyProfileClearsOldServerState(t *testing.T) {
 		t.Fatalf("filters after switch: %v %q %q known=%v, want All/\"\"/\"\"/false",
 			c.store.Filter(), c.store.Location(), c.store.Query(), c.store.DownloadDirsKnown())
 	}
-	if c.hasSelection || c.selectedID != 0 || c.selectedRow != -1 || len(c.selectedRows) != 0 || c.anchorRow != -1 {
+	if c.hasSelection || c.selectedID != 0 || c.selectedRow != -1 || len(c.selectedIDs) != 0 || c.anchorID != 0 {
 		t.Fatalf("selection after switch: has=%v id=%d row=%d rows=%v anchor=%d, want cleared",
-			c.hasSelection, c.selectedID, c.selectedRow, c.selectedRows, c.anchorRow)
+			c.hasSelection, c.selectedID, c.selectedRow, c.selectedIDs, c.anchorID)
 	}
 	if c.detailPeers != nil || c.detailTrackers != nil || c.detailGeneral != nil || c.detailFiles != nil || c.selectedFilePath != "" {
 		t.Fatal("details after switch should be cleared")

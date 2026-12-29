@@ -77,8 +77,8 @@ func TestM28PollOnceClearsStoreOnDisconnect(t *testing.T) {
 	c := &controller{
 		app:            app,
 		store:          model.NewStore(),
-		selectedRows:   make(map[int]bool),
-		anchorRow:      -1,
+		selectedIDs: make(map[int64]bool),
+		anchorID: 0,
 		selectedRow:    -1,
 		statusLabel:    widget.NewLabel("starting"),
 		freeSpaceLabel: widget.NewLabel("Free space: unavailable"),
@@ -135,9 +135,9 @@ func TestM28PollOnceClearsStoreOnDisconnect(t *testing.T) {
 		t.Fatalf("after failing pollOnce: free space = %q, want %q",
 			c.freeSpaceLabel.Text, i18n.T(i18n.KeyLabelFreeSpaceUnavailable))
 	}
-	if c.hasSelection || c.selectedID != 0 || c.selectedRow != -1 || len(c.selectedRows) != 0 {
+	if c.hasSelection || c.selectedID != 0 || c.selectedRow != -1 || len(c.selectedIDs) != 0 {
 		t.Fatalf("after failing pollOnce: selection has=%v id=%d row=%d rows=%v, want cleared",
-			c.hasSelection, c.selectedID, c.selectedRow, c.selectedRows)
+			c.hasSelection, c.selectedID, c.selectedRow, c.selectedIDs)
 	}
 	if c.detailsStatus.Text != i18n.T(i18n.KeyLabelNoTorrentSelected) || c.generalLabel.Text != i18n.T(i18n.KeyLabelNoTorrentSelected) {
 		t.Fatalf("after failing pollOnce: details labels = %q / %q, want no-torrent placeholder",

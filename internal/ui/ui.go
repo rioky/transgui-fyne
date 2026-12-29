@@ -254,16 +254,16 @@ type controller struct {
 	mobileCards     map[fyne.CanvasObject]*mobileCard
 	mobileDetailGen atomic.Int64
 
-	// Selected torrent, tracked by id. selectedRow is kept only as
-	// a fallback if the id lookup fails. M15 multi-select: selectedRows
-	// is the set of selected view rows (Ctrl toggles, Shift selects a
-	// range from anchorRow); selectedRow/selectedID remain the primary
-	// (most recently clicked) row for details / context menu.
+	// Selected torrent, tracked by id (see selection.go): selectedIDs
+	// is the multi-select set (Ctrl toggles, Shift selects a range
+	// from anchorID in current view order); selectedID is the
+	// primary (most recently clicked) torrent for details / context
+	// menu, and selectedRow is its derived current view row.
 	selectedID       int64
 	selectedRow      int
 	hasSelection     bool
-	selectedRows     map[int]bool
-	anchorRow        int
+	selectedIDs      map[int64]bool
+	anchorID         int64
 	pendingModifiers fyne.KeyModifier
 	// lastHoverAt is set by the overlay's MouseIn/MouseMoved/MouseDown. OnHighlighted
 	// uses it to tell a mouse hover (just stamped, fires
@@ -317,9 +317,8 @@ func newController(a fyne.App, w fyne.Window) *controller {
 		resume:       make(chan struct{}, 1),
 		isMobile:     isMobileDevice(),
 		mobileCards:  make(map[fyne.CanvasObject]*mobileCard),
-		selectedRows: make(map[int]bool),
-		anchorRow:    -1,
-		selectedRow:  -1,
+		selectedIDs: make(map[int64]bool),
+		selectedRow: -1,
 		fontScale:    14,
 	}
 	c.loadSettings()
@@ -825,7 +824,7 @@ func (c *controller) buildTable() *widget.Table {
 			if cell.icon != nil && cell.icon.Text != prevIcon {
 				cell.icon.Refresh()
 			}
-			if c.selectedRows[id.Row] {
+			if c.selectedIDs[t.ID] {
 				cell.bg.FillColor = selectedRowColor()
 			} else {
 				cell.bg.FillColor = rowBackgroundColor(id.Row)
@@ -879,20 +878,22 @@ func (c *controller) buildTable() *widget.Table {
 		}
 	}
 	table.OnSelected = func(id widget.TableCellID) {
-		if c.selectedRows == nil {
-			c.selectedRows = make(map[int]bool)
+		if c.selectedIDs == nil {
+			c.selectedIDs = make(map[int64]bool)
 		}
 		modifiers := c.pendingModifiers
 		c.pendingModifiers = 0
-		c.anchorRow = applyMultiSelect(c.selectedRows, c.anchorRow, id.Row, modifiers)
-		c.selectedRow = id.Row
-		c.hasSelection = len(c.selectedRows) > 0
-		if t, ok := c.store.TorrentAt(id.Row); ok {
-			c.selectedID = t.ID
-			c.updateSelectionButtons()
-			refreshRowCells(id.Row)
-			c.loadDetails(t.ID)
+		t, ok := c.store.TorrentAt(id.Row)
+		if !ok {
+			return
 		}
+		c.anchorID = applyMultiSelect(c.selectedIDs, c.anchorID, t.ID, c.viewIDs(), modifiers)
+		c.selectedID = t.ID
+		c.selectedRow = id.Row
+		c.hasSelection = len(c.selectedIDs) > 0
+		c.updateSelectionButtons()
+		refreshRowCells(id.Row)
+		c.loadDetails(t.ID)
 	}
 	// Table.TypedKey moves currentHighlight by cell and fires
 	// OnHighlighted; selection only happens on Space. Promote a
@@ -905,9 +906,11 @@ func (c *controller) buildTable() *widget.Table {
 	// directly instead of table.Select: TypedKey already
 	// ScrollTo'd the highlight into view, and Select would
 	// ScrollTo again — two full cell sweeps per arrow press.
-	// The selection background comes from c.selectedRows, not
+	// The selection background comes from c.selectedIDs, not
 	// the Table's internal selectedCell, so skipping Select
-	// only leaves that marker stale until the next tap.
+	// only leaves that marker stale until the next tap. The
+	// previous row is looked up by primary id: a poll may have
+	// re-sorted the view since it was selected.
 	table.OnHighlighted = func(id widget.TableCellID) {
 		if id.Row < 0 {
 			return
@@ -915,12 +918,13 @@ func (c *controller) buildTable() *widget.Table {
 		if time.Since(c.lastHoverAt) <= 50*time.Millisecond {
 			return
 		}
-		if c.hasSelection && id.Row == c.selectedRow {
+		prevRow := c.primaryRow()
+		if prevRow >= 0 && id.Row == prevRow {
 			return
 		}
-		if c.hasSelection && c.selectedRow >= 0 {
+		if prevRow >= 0 {
 			if f := table.OnUnselected; f != nil {
-				f(widget.TableCellID{Row: c.selectedRow, Col: 0})
+				f(widget.TableCellID{Row: prevRow, Col: 0})
 			}
 		}
 		if f := table.OnSelected; f != nil {
@@ -931,12 +935,19 @@ func (c *controller) buildTable() *widget.Table {
 		// Table.Select fires OnUnselected(previous) before
 		// OnSelected(new). With Ctrl/Shift, applyUnselected leaves
 		// the set alone so OnSelected can toggle/add a range
-		// without losing the previous row; only a plain click
-		// deletes the row here (and clears details when empty).
-		if !applyUnselected(c.selectedRows, id.Row, c.pendingModifiers) {
+		// without losing the previous torrent; only a plain click
+		// deletes the torrent here (and clears details when empty).
+		var empty bool
+		if t, ok := c.store.TorrentAt(id.Row); ok {
+			empty = applyUnselected(c.selectedIDs, t.ID, c.pendingModifiers)
+		} else {
+			empty = len(c.selectedIDs) <= 1
+		}
+		if !empty {
 			return
 		}
 		c.hasSelection = false
+		c.selectedRow = -1
 		c.updateSelectionButtons()
 		c.setGeneralEditorEnabled(false)
 		c.detailGen.Add(1) // discard in-flight detail fetches
@@ -980,6 +991,7 @@ func (c *controller) selectedTorrent() (model.Torrent, bool) {
 			}
 		}
 	}
+	c.syncSelectedRow()
 	if c.selectedRow >= 0 {
 		return c.store.TorrentAt(c.selectedRow)
 	}
@@ -992,8 +1004,8 @@ func (c *controller) currentClient() *rpc.Client {
 	return c.client
 }
 
-// runTorrentAction runs fn for every selected torrent (via
-// store.TorrentAt for each selected row) in a goroutine, then reports
+// runTorrentAction runs fn for every selected torrent (in view
+// order, via selectedTorrentIDs) in a goroutine, then reports
 // the first error / the count and requests a refresh. With a single
 // selection it delegates to runTorrentActionByID to keep the
 // single-name status message.
@@ -1503,6 +1515,10 @@ func (c *controller) pollOnce() {
 			}
 		}
 		c.refreshFilterSelects()
+		// The snapshot may have re-sorted the view (e.g. by
+		// progress); the id-based selection follows its torrents,
+		// so only the derived row cache needs refreshing.
+		c.syncSelectedRow()
 		if c.mobileList != nil {
 			c.mobileList.Refresh()
 		} else if c.table != nil {
