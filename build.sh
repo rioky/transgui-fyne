@@ -7,8 +7,8 @@
 #   ./build.sh --android  # also build the APK (requires fyne CLI, SDK, NDK)
 #   ./build.sh --all      # same as --android
 #
-# Version: internal/ui/version.go (Version = "0.2.4"). Bump it and tag
-# the repo v0.2.4 before releasing. See README "Releases".
+# Version: internal/ui/version.go (Version = "0.2.5"). Bump it and tag
+# the repo v0.2.5 before releasing. See README "Releases".
 set -eu
 
 cd "$(dirname "$0")"

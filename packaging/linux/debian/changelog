@@ -1,3 +1,12 @@
+transgui-fyne (0.2.5-1) unstable; urgency=medium
+
+  * Grid selection is stored by torrent id, so it follows the
+    torrent when a poll re-sorts the view (e.g. by progress).
+  * Desktop Settings tab is width-capped, with value+mode
+    pairs side by side.
+
+ -- Reki <reki@nekolayer.net>  Tue, 29 Dec 2026 00:00:00 +0300
+
 transgui-fyne (0.2.4-1) unstable; urgency=medium
 
   * Details pane height is now draggable (VSplit, persisted); the
