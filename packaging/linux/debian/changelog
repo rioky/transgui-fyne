@@ -1,3 +1,11 @@
+transgui-fyne (0.2.2-1) unstable; urgency=medium
+
+  * Fix main-table input lag: fewer full cell sweeps per click and
+    arrow, detail fetches applied as they land, and clicks with
+    pointer wobble still selecting a row.
+
+ -- Reki <reki@nekolayer.net>  Tue, 29 Dec 2026 00:00:00 +0300
+
 transgui-fyne (0.2.1-1) unstable; urgency=medium
 
   * Fix desktop entry text selection by the mouse in scrollable
