@@ -15,10 +15,10 @@ import (
 )
 
 // buildGeneralEditor builds the editable per-torrent controls shown
-// below the read-only General info. The layout is a label-above-field
-// VBox on every platform: the desktop details pane is only ~340px
-// tall and narrow, and the same stacking is the mobile form pattern
-// (makeForm), so a single layout serves both.
+// in the details pane's Settings tab (separate from the read-only
+// General info). The layout is a label-above-field VBox on every
+// platform: the details pane is narrow, and the same stacking is the
+// mobile form pattern (makeForm), so a single layout serves both.
 //
 // Text entries apply on Enter (OnSubmitted); checks and selects apply
 // immediately on change, like the priority select. Every change goes

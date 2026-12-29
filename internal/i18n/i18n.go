@@ -65,6 +65,7 @@ const (
 	KeyStatusDisconnected    = "status.disconnected"
 
 	KeyTabGeneral  = "tab.general"
+	KeyTabSettings = "tab.settings"
 	KeyTabPeers    = "tab.peers"
 	KeyTabFiles    = "tab.files"
 	KeyTabTrackers = "tab.trackers"
@@ -389,6 +390,7 @@ var translations = map[string]map[string]string{
 		KeyStatusConnectedServer:        "Transmission %s (rpc %d) — Connected — Down %s Up %s",
 		KeyStatusDisconnected:           "Disconnected: %v",
 		KeyTabGeneral:                   "General",
+		KeyTabSettings:                  "Torrent settings",
 		KeyTabPeers:                     "Peers",
 		KeyTabFiles:                     "Files",
 		KeyTabTrackers:                  "Trackers",
@@ -700,6 +702,7 @@ var translations = map[string]map[string]string{
 		KeyStatusConnectedServer:        "Transmission %s (rpc %d) — Подключено — Загрузка %s Раздача %s",
 		KeyStatusDisconnected:           "Отключено: %v",
 		KeyTabGeneral:                   "Общее",
+		KeyTabSettings:                  "Настройки торрента",
 		KeyTabPeers:                     "Пиры",
 		KeyTabFiles:                     "Файлы",
 		KeyTabTrackers:                  "Трекеры",

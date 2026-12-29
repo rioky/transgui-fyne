@@ -86,20 +86,19 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	c.prioritySelect = widget.NewSelect(priorityOptions(), c.onPriorityChanged)
 	c.prioritySelect.SetSelected(i18n.T(i18n.KeyPriorityNormal))
 
-	// General tab: the read-only info and the per-torrent editor
-	// (see generaledit.go) share one VScroll, so the fixed 340px
-	// pane scrolls through both instead of reserving a second,
-	// always-visible control area; the priority/Open-folder HBox
-	// stays pinned at the bottom.
-	generalEditor := c.buildGeneralEditor()
-	c.setGeneralEditorEnabled(false)
+	// General tab: read-only info only (the per-torrent editor lives
+	// in its own Settings tab, see generaledit.go); the
+	// priority/Open-folder HBox stays pinned at the bottom.
 	generalContent := container.NewBorder(
 		nil,
 		container.NewHBox(widget.NewLabel(i18n.T(i18n.KeyLabelPriority)+":"), c.prioritySelect,
 			widget.NewButton(i18n.T(i18n.KeyLabelOpenFolder), c.openSelectedDownloadDir)),
 		nil, nil,
-		c.scrollableVScroll(container.NewVBox(c.generalHolder, generalEditor)),
+		c.scrollableVScroll(c.generalHolder),
 	)
+	// Settings tab: the editable per-torrent controls.
+	settingsContent := c.scrollableVScroll(c.buildGeneralEditor())
+	c.setGeneralEditorEnabled(false)
 
 	// Peers tab.
 	c.peerTable = widget.NewTable(
@@ -151,6 +150,7 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 
 	tabs := container.NewAppTabs(
 		container.NewTabItem(i18n.T(i18n.KeyTabGeneral), generalContent),
+		container.NewTabItem(i18n.T(i18n.KeyTabSettings), settingsContent),
 		container.NewTabItem(i18n.T(i18n.KeyTabPeers), c.peerTable),
 		container.NewTabItem(i18n.T(i18n.KeyTabFiles), filesContent),
 		container.NewTabItem(i18n.T(i18n.KeyTabTrackers), c.trackerTable),
@@ -159,20 +159,21 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	// Track the visible tab so the poll refresh only re-lays out
 	// the table the user is looking at (the other tab's data is
 	// cached and re-laid out here on switch, not every poll).
+	// Tab indices: 0 General, 1 Settings, 2 Peers, 3 Files, 4 Trackers.
 	tabs.OnSelected = func(item *container.TabItem) {
 		for i, it := range tabs.Items {
 			if it == item {
 				c.detailsTab = i
 				switch i {
-				case 1:
+				case 2:
 					if c.peerTable != nil {
 						c.peerTable.Refresh()
 					}
-				case 2:
+				case 3:
 					if c.detailFiles != nil {
 						c.refreshFileTree()
 					}
-				case 3:
+				case 4:
 					if c.trackerTable != nil {
 						c.trackerTable.Refresh()
 					}
@@ -190,9 +191,12 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 	)
 	// Border, not VBox: tabs are the centre and expand to fill the
 	// remaining pane height (header on top), instead of getting only
-	// their minimum height (which showed one table row).
+	// their minimum height (which showed one table row). The pane's
+	// height is controlled by the VSplit in build() (draggable
+	// divider, ui.detailsOffset), not a fixed layout here.
 	details := container.NewBorder(header, nil, nil, nil, tabs)
-	return fyne.NewContainerWithLayout(fixedHeightLayout{height: 340}, details)
+	c.detailsPane = details
+	return details
 }
 
 // loadDetails fetches General, Peers, Files and Trackers for id in a
@@ -263,7 +267,7 @@ func (c *controller) loadDetails(id int64) {
 				// Only the visible tab re-lays out; the other
 				// tabs' data is cached and re-laid out on tab
 				// switch (OnSelected).
-				if c.detailsTab == 1 && c.peerTable != nil {
+				if c.detailsTab == 2 && c.peerTable != nil {
 					c.peerTable.Refresh()
 				}
 			}
@@ -281,7 +285,7 @@ func (c *controller) loadDetails(id int64) {
 			mu.Unlock()
 			if err == nil {
 				c.detailFiles = files
-				if c.detailsTab == 2 {
+				if c.detailsTab == 3 {
 					c.refreshFileTree()
 				}
 			}
@@ -299,7 +303,7 @@ func (c *controller) loadDetails(id int64) {
 			mu.Unlock()
 			if err == nil {
 				c.detailTrackers = trackers
-				if c.detailsTab == 3 && c.trackerTable != nil {
+				if c.detailsTab == 4 && c.trackerTable != nil {
 					c.trackerTable.Refresh()
 				}
 			}
@@ -379,11 +383,11 @@ func (c *controller) refreshPeersTrackers() {
 			// Only the visible tab re-lays out each poll; the
 			// other table refreshes on tab switch (OnSelected).
 			switch c.detailsTab {
-			case 1:
+			case 2:
 				if c.peerTable != nil {
 					c.peerTable.Refresh()
 				}
-			case 3:
+			case 4:
 				if c.trackerTable != nil {
 					c.trackerTable.Refresh()
 				}

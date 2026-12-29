@@ -62,19 +62,24 @@ func TestDetailsTabTracking(t *testing.T) {
 	defer w.Close()
 	c := newController(app, w)
 	_ = c.buildDetailsPane()
-	if c.detailsTabs == nil || len(c.detailsTabs.Items) != 4 {
-		t.Fatalf("detailsTabs = %v, want 4 items", c.detailsTabs)
+	if c.detailsTabs == nil || len(c.detailsTabs.Items) != 5 {
+		t.Fatalf("detailsTabs = %v, want 5 items", c.detailsTabs)
 	}
 	if c.detailsTab != 0 {
 		t.Fatalf("initial detailsTab = %d, want 0 (General)", c.detailsTab)
 	}
+	// Tab order: 0 General, 1 Settings, 2 Peers, 3 Files, 4 Trackers.
 	c.detailsTabs.Select(c.detailsTabs.Items[1])
 	if c.detailsTab != 1 {
-		t.Fatalf("after selecting Peers detailsTab = %d, want 1", c.detailsTab)
+		t.Fatalf("after selecting Settings detailsTab = %d, want 1", c.detailsTab)
 	}
-	c.detailsTabs.Select(c.detailsTabs.Items[3])
-	if c.detailsTab != 3 {
-		t.Fatalf("after selecting Trackers detailsTab = %d, want 3", c.detailsTab)
+	c.detailsTabs.Select(c.detailsTabs.Items[2])
+	if c.detailsTab != 2 {
+		t.Fatalf("after selecting Peers detailsTab = %d, want 2", c.detailsTab)
+	}
+	c.detailsTabs.Select(c.detailsTabs.Items[4])
+	if c.detailsTab != 4 {
+		t.Fatalf("after selecting Trackers detailsTab = %d, want 4", c.detailsTab)
 	}
 	c.detailsTabs.Select(c.detailsTabs.Items[0])
 	if c.detailsTab != 0 {

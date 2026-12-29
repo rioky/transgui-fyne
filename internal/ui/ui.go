@@ -38,6 +38,7 @@ const (
 	prefRowHeight      = "ui.rowHeight"
 	prefShowFilters    = "ui.showFilters"
 	prefFontScale      = "ui.fontScale"
+	prefDetailsOffset  = "ui.detailsOffset" // VSplit fraction for the details pane (1.0 = pane at min size)
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
 	// background polling is cheaper / less chatty than on desktop
@@ -195,8 +196,10 @@ type controller struct {
 	sidebarLocationScroll  *container.Scroll                  // Shared Scroll around the status+location sections (spacer sizing)
 	sidebarLocationButtons []*sidebarLocationRow              // current desktop sidebar location rows
 	sidebarLocationsSig    string                             // last rebuilt location list signature
-	detailsTab             int                                // active details tab: 0 General, 1 Peers, 2 Files, 3 Trackers
+	detailsTab             int                                // active details tab: 0 General, 1 Settings, 2 Peers, 3 Files, 4 Trackers
 	detailsTabs            *container.AppTabs                 // desktop details tabs (nil on mobile)
+	detailsPane            fyne.CanvasObject                  // desktop details pane (header + tabs); hidden with no selection
+	detailsSplit           *container.Split                   // VSplit above the details pane (draggable height)
 	sidebarSearch          *widget.Entry                      // desktop sidebar search entry
 	mobileSearch           *widget.Entry                      // mobile filters-panel search entry
 	mainSplit              *container.Split                   // M13: resizable sidebar/table HSplit
@@ -601,18 +604,53 @@ func (c *controller) build() fyne.CanvasObject {
 	statusBar := fyne.NewContainerWithLayout(fixedHeightLayout{height: 24},
 		container.NewBorder(nil, nil, nil, c.freeSpaceLabel, c.statusLabel))
 
-	go c.pollLoop()
-	// The centre is the HSplit (sidebar + table), so the table still
-	// expands to fill the window. The details pane is the
-	// fixed-height (~340px) bottom, with a ~24px status bar below it.
+	// The details pane sits below the table in a VSplit: the divider
+	// is draggable, so the whole details block can be made taller or
+	// shorter (ui.detailsOffset, ~340px by default on the default
+	// 800px window). With no torrent selected the pane is hidden
+	// (updateSelectionButtons) and the table uses the full height.
 	// The table is wrapped in a Max holder so rebuildTable can swap
 	// in a new table. M9: the header is the Table's built-in sticky
 	// header row, so no separate header bar above the table. The
 	// sidebar is shown/hidden by toggleShowFilters via mainSplit.
+	c.detailsSplit = container.NewVSplit(c.mainSplit, detailsPane)
+	c.detailsSplit.SetOffset(c.detailsSplitOffset())
+	detailsPane.Hide() // no selection yet; updateSelectionButtons shows it on select
+	c.detailsSplit.Refresh()
+
+	go c.pollLoop()
 	return container.NewBorder(
 		toolbar,
-		container.NewVBox(detailsPane, statusBar), nil, nil,
-		c.mainSplit)
+		statusBar, nil, nil,
+		c.detailsSplit)
+}
+
+// defaultDetailsOffset is the VSplit fraction for the details pane:
+// 1.0 means the pane is at its minimum size, so 0.54 leaves ~46% of
+// the centre area (~340px in the default 800px window) to the pane.
+const defaultDetailsOffset = 0.54
+
+// detailsSplitOffset returns the persisted details-pane split
+// fraction, falling back to defaultDetailsOffset when unset or
+// implausible.
+func (c *controller) detailsSplitOffset() float64 {
+	if c.app == nil {
+		return defaultDetailsOffset
+	}
+	offset := c.app.Preferences().FloatWithFallback(prefDetailsOffset, defaultDetailsOffset)
+	if offset < 0.2 || offset > 0.9 {
+		return defaultDetailsOffset
+	}
+	return offset
+}
+
+// saveDetailsOffset persists the current details-pane split fraction
+// (called on window close / tray quit; the divider drag itself has
+// no release callback).
+func (c *controller) saveDetailsOffset() {
+	if c.detailsSplit != nil && c.app != nil {
+		c.app.Preferences().SetFloat(prefDetailsOffset, c.detailsSplit.Offset)
+	}
 }
 
 // toggleShowFilters toggles the filters panel, persisting
@@ -670,6 +708,18 @@ func (c *controller) updateSelectionButtons() {
 			c.toolbarSep.Show()
 		} else {
 			c.toolbarSep.Hide()
+		}
+	}
+	// The details pane is only meaningful with a selection: show it
+	// on select, hide it (table takes the full height) on deselect.
+	if c.detailsPane != nil {
+		if c.hasSelection {
+			c.detailsPane.Show()
+		} else {
+			c.detailsPane.Hide()
+		}
+		if c.detailsSplit != nil {
+			c.detailsSplit.Refresh()
 		}
 	}
 }
@@ -902,13 +952,13 @@ func (c *controller) buildTable() *widget.Table {
 		// all three tables here rebuilt the file tree on
 		// every click and arrow press for nothing.
 		switch c.detailsTab {
-		case 1:
+		case 2:
 			if c.peerTable != nil {
 				c.peerTable.Refresh()
 			}
-		case 2:
-			c.refreshFileTree()
 		case 3:
+			c.refreshFileTree()
+		case 4:
 			if c.trackerTable != nil {
 				c.trackerTable.Refresh()
 			}
