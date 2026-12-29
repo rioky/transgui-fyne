@@ -7,8 +7,8 @@
 #   ./build.sh --android  # also build the APK (requires fyne CLI, SDK, NDK)
 #   ./build.sh --all      # same as --android
 #
-# Version: internal/ui/version.go (Version = "0.2.2"). Bump it and tag
-# the repo v0.2.2 before releasing. See README "Releases".
+# Version: internal/ui/version.go (Version = "0.2.3"). Bump it and tag
+# the repo v0.2.3 before releasing. See README "Releases".
 set -eu
 
 cd "$(dirname "$0")"
@@ -44,12 +44,30 @@ go vet ./...
 # taskbar, even while the app is closed) and uses -H windowsgui
 # (no separate empty console window). Plain `go build` has no icon
 # resource, so the app.SetIcon at runtime only helps while running.
+VERSION=$(sed -n 's/.*const Version = "\(.*\)".*/\1/p' internal/ui/version.go)
+# Numeric build number (major*10000+minor*100+patch) so fyne package
+# sets a real, increasing versionCode/versionName: without it every
+# APK is 0.0.1 build 1, and Android may treat an "update" as a
+# reinstall (data wiped) instead of an upgrade.
+APP_BUILD=""
+case "$VERSION" in
+  *.*.*)
+    APP_BUILD=$(printf '%s' "$VERSION" | awk -F. '{print $1*10000+$2*100+$3}')
+    ;;
+esac
+APP_ARGS=""
+if [ -n "$VERSION" ]; then
+  APP_ARGS="-app-version $VERSION"
+fi
+if [ -n "$APP_BUILD" ]; then
+  APP_ARGS="$APP_ARGS -app-build $APP_BUILD"
+fi
 BUILT=""
 if [ "$(go env GOOS)" = "windows" ] && command -v fyne >/dev/null 2>&1; then
-  VERSION=$(sed -n 's/.*const Version = "\(.*\)".*/\1/p' internal/ui/version.go)
   if [ -n "$VERSION" ]; then
-    echo "==> fyne package -os windows -icon icon.png -app-version $VERSION -app-id net.rioky.transgui.fyne"
-    fyne package -os windows -icon icon.png -app-version "$VERSION" -app-id net.rioky.transgui.fyne
+    echo "==> fyne package -os windows -icon icon.png $APP_ARGS -app-id net.rioky.transgui.fyne"
+    # shellcheck disable=SC2086
+    fyne package -os windows -icon icon.png $APP_ARGS -app-id net.rioky.transgui.fyne
     BUILT=yes
   fi
 fi
@@ -104,10 +122,11 @@ if [ "${1:-}" = "--android" ] || [ "${1:-}" = "--all" ]; then
 	fi
 	export ANDROID_HOME ANDROID_NDK_HOME
 	echo "Android SDK: $ANDROID_HOME NDK: $ANDROID_NDK_HOME"
-	echo "==> fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png"
+	echo "==> fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png $APP_ARGS"
 	# fyne package produces transgui-fyne.apk in the repo root.
 	# Use -os android/arm64 for a single-architecture APK.
-	fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png
+	# shellcheck disable=SC2086
+	fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png $APP_ARGS
 fi
 
 echo "Done. Desktop binary: transgui-fyne (or transgui-fyne.exe on Windows)."

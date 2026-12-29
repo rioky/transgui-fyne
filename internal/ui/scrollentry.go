@@ -16,6 +16,13 @@ import (
 // stacked last, wins both hit tests: a drag forwards its delta to the
 // Scroll, while a stationary tap focuses the Entry on TouchUp.
 //
+// When the Entry is already focused the touch belongs to the field,
+// not the scroll: the driver unfocuses on press and turns any finger
+// wobble (4px) into a drag, so a tap meant to move the cursor would
+// scroll the screen instead. The overlay then forwards TouchDown and
+// TouchUp to the Entry (which places the cursor), swallows Dragged,
+// and synthesizes a TouchUp at the release position on DragEnd.
+//
 // Mobile only: on desktop this overlay would also win MouseDown and
 // Dragged, so the Entry never saw them and its text could not be
 // placed or selected by the mouse (only focused via Tapped). Desktop
@@ -26,6 +33,11 @@ type scrollEntryOverlay struct {
 	entry    *widget.Entry
 	scroll   *container.Scroll
 	dragging bool
+	// pressedFocused marks a press that started on an already
+	// focused Entry: touches belong to the field until release.
+	pressedFocused bool
+	dragMoved      bool
+	lastDragPos    fyne.Position
 }
 
 var (
@@ -35,20 +47,48 @@ var (
 	_ mobile.Touchable = (*scrollEntryOverlay)(nil)
 )
 
-func (o *scrollEntryOverlay) TouchDown(*mobile.TouchEvent) {
-	// Defer focus: only a tap that did not turn into a drag should
-	// open the keyboard, otherwise every scroll starting on a field
-	// would pop the keyboard up.
+// entryFocused reports whether the Entry is the canvas's focused
+// widget. The overlay and Entry share geometry in the Max stack, so
+// touch positions relative to the overlay are relative to the Entry.
+func (o *scrollEntryOverlay) entryFocused() bool {
+	if o.entry == nil || fyne.CurrentApp() == nil {
+		return false
+	}
+	c := fyne.CurrentApp().Driver().CanvasForObject(o.entry)
+	return c != nil && c.Focused() == fyne.Focusable(o.entry)
 }
 
-func (o *scrollEntryOverlay) TouchUp(*mobile.TouchEvent) {
-	if o.dragging || o.entry == nil {
+func (o *scrollEntryOverlay) TouchDown(ev *mobile.TouchEvent) {
+	if o.entryFocused() && !o.entry.Disabled() {
+		o.pressedFocused = true
+		o.entry.TouchDown(ev)
+		return
+	}
+	// Unfocused: defer focus to TouchUp so a scroll starting on a
+	// field does not pop the keyboard up.
+}
+
+func (o *scrollEntryOverlay) TouchUp(ev *mobile.TouchEvent) {
+	if o.entry == nil {
+		return
+	}
+	if o.pressedFocused {
+		o.pressedFocused = false
+		o.dragMoved = false
+		focusEntry(o.entry)
+		o.entry.TouchUp(ev)
+		return
+	}
+	if o.dragging {
 		return
 	}
 	focusEntry(o.entry)
 }
 
-func (o *scrollEntryOverlay) TouchCancel(*mobile.TouchEvent) {}
+func (o *scrollEntryOverlay) TouchCancel(*mobile.TouchEvent) {
+	o.pressedFocused = false
+	o.dragMoved = false
+}
 
 func (o *scrollEntryOverlay) Tapped(*fyne.PointEvent) {
 	focusEntry(o.entry)
@@ -59,6 +99,14 @@ func (o *scrollEntryOverlay) Scrolled(e *fyne.ScrollEvent) {
 }
 
 func (o *scrollEntryOverlay) Dragged(e *fyne.DragEvent) {
+	if o.pressedFocused {
+		// A cursor move, not a scroll: remember where the finger
+		// ended so DragEnd can synthesize a TouchUp there (a
+		// wobbled tap never reaches TouchUp, only DragEnd).
+		o.dragMoved = true
+		o.lastDragPos = e.Position
+		return
+	}
 	o.dragging = true
 	if o.scroll == nil {
 		return
@@ -73,6 +121,17 @@ func (o *scrollEntryOverlay) Dragged(e *fyne.DragEvent) {
 }
 
 func (o *scrollEntryOverlay) DragEnd() {
+	if o.pressedFocused {
+		o.pressedFocused = false
+		if o.dragMoved {
+			o.dragMoved = false
+			focusEntry(o.entry)
+			o.entry.TouchUp(&mobile.TouchEvent{
+				PointEvent: fyne.PointEvent{Position: o.lastDragPos},
+			})
+		}
+		return
+	}
 	o.dragging = false
 	if o.scroll != nil {
 		if d, ok := interface{}(o.scroll).(fyne.Draggable); ok {

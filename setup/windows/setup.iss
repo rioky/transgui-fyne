@@ -1,5 +1,5 @@
 ; Inno Setup script for transgui-fyne (Go + Fyne Transmission Remote GUI).
-; Build with:  ISCC /DAppVersion=0.2.2 setup\windows\setup.iss
+; Build with:  ISCC /DAppVersion=0.2.3 setup\windows\setup.iss
 ; (make_installer.bat does this, reading the version from
 ; internal/ui/version.go.) Output: dist\transgui-fyne-<version>-setup_64bit.exe
 ; The app is a single self-contained exe (no DLLs, no VC runtime), so

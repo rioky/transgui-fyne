@@ -5,7 +5,7 @@
 # The binary is built with -s -w, so there is no debug info to split.
 %global debug_package %{nil}
 Name:           transgui-fyne
-Version:        0.2.2
+Version:        0.2.3
 Release:        1%{?dist}
 Summary:        Go + Fyne rewrite of Transmission Remote GUI
 
@@ -70,6 +70,11 @@ install -Dm644 icon.png \
 %doc README.md
 
 %changelog
+* Tue Dec 29 2026 Reki <reki@nekolayer.net> - 0.2.3-1
+- Android: taps on an already focused text field move the cursor
+  instead of scrolling, and APKs now carry a real version number
+  and build number so updates keep the server settings.
+
 * Tue Dec 29 2026 Reki <reki@nekolayer.net> - 0.2.2-1
 - Fix main-table input lag: fewer full cell sweeps per click and
   arrow, detail fetches applied as they land, and clicks with

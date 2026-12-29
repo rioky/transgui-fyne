@@ -7,8 +7,8 @@ rem   build.bat            desktop only
 rem   build.bat android    also build the APK (requires fyne CLI, SDK, NDK)
 rem   build.bat installer  also build the Inno Setup installer (requires ISCC)
 rem
-rem Version: internal\ui\version.go (Version = "0.2.2"). Bump it and
-rem tag the repo v0.2.2 before releasing. See README "Releases".
+rem Version: internal\ui\version.go (Version = "0.2.3"). Bump it and
+rem tag the repo v0.2.3 before releasing. See README "Releases".
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
@@ -41,10 +41,19 @@ rem empty console window). Plain `go build` has no icon resource,
 rem so the app.SetIcon at runtime only helps while it is running.
 for /f "tokens=4 delims= " %%a in ('findstr /C:"const Version" internal\ui\version.go') do set "VERSION=%%a"
 set "VERSION=%VERSION:"=%"
+rem Numeric build number (major*10000+minor*100+patch) so fyne
+rem package sets a real, increasing versionCode/versionName: without
+rem it every APK is 0.0.1 build 1, and Android may treat an
+rem "update" as a reinstall (data wiped) instead of an upgrade.
+set "APP_BUILD="
+if not "%VERSION%"=="" for /f "tokens=1,2,3 delims=." %%a in ("%VERSION%") do set /a APP_BUILD=%%a*10000+%%b*100+%%c
+set "APP_ARGS="
+if not "%VERSION%"=="" set "APP_ARGS=-app-version %VERSION%"
+if not "%APP_BUILD%"=="" set "APP_ARGS=%APP_ARGS% -app-build %APP_BUILD%"
 where fyne >nul 2>&1
 if errorlevel 1 goto :plain-build
-echo ==^> fyne package -os windows -icon icon.png -app-version %VERSION% -app-id net.rioky.transgui.fyne
-fyne package -os windows -icon icon.png -app-version %VERSION% -app-id net.rioky.transgui.fyne || goto :fail
+echo ==^> fyne package -os windows -icon icon.png %APP_ARGS% -app-id net.rioky.transgui.fyne
+fyne package -os windows -icon icon.png %APP_ARGS% -app-id net.rioky.transgui.fyne || goto :fail
 goto :desktop-done
 :plain-build
 echo ==^> go build -ldflags "-H windowsgui" -o transgui-fyne.exe .
@@ -82,8 +91,8 @@ if /i "%~1"=="android" (
     goto :done
   )
   echo Android SDK: !ANDROID_HOME! NDK: !ANDROID_NDK_HOME!
-  echo ==^> fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png
-  fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png || goto :fail
+  echo ==^> fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png %APP_ARGS%
+  fyne package -os android -app-id net.rioky.transgui.fyne -icon icon.png %APP_ARGS% || goto :fail
 )
 
 :done
