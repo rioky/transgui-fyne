@@ -73,8 +73,14 @@ func TestWobblyClickStillSelects(t *testing.T) {
 	if !c.hasSelection || c.selectedRow != 5 {
 		t.Fatalf("wobbly click on row 5: selectedRow=%d hasSelection=%v, want row 5", c.selectedRow, c.hasSelection)
 	}
+	// Half a row (16px at the 32px row height) of vertical wobble
+	// still counts as a click, even on a HiDPI screen.
 	click(6, 10)
-	if !c.hasSelection || c.selectedRow != 5 {
-		t.Fatalf("10px drag on row 6: selectedRow=%d, want still row 5", c.selectedRow)
+	if !c.hasSelection || c.selectedRow != 6 {
+		t.Fatalf("10px wobble on row 6: selectedRow=%d, want row 6", c.selectedRow)
+	}
+	click(7, 20)
+	if !c.hasSelection || c.selectedRow != 6 {
+		t.Fatalf("20px drag on row 7: selectedRow=%d, want still row 6", c.selectedRow)
 	}
 }

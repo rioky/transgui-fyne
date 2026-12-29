@@ -99,17 +99,16 @@ type tableContextOverlay struct {
 	// a drag once the pointer moves 2px while pressed, and then
 	// never fires Tapped on release. The overlay claims the drag
 	// (being the topmost Draggable), and MouseUp synthesizes the
-	// tap when the pointer stayed within clickWobble of the press.
+	// tap when the pointer stayed within half a row vertically
+	// of the press: on a HiDPI screen a fixed few logical pixels
+	// of wobble is nothing, but half a row still means the press
+	// and release are on the same row.
 	pressPos      fyne.Position
 	pressAbs      fyne.Position
 	pressButton   desktop.MouseButton
 	dragging      bool
-	dragMax       float32
+	dragMaxY      float32
 }
-
-// clickWobble is how far the pointer may move while pressed and
-// still count as a click rather than a drag.
-const clickWobble = float32(5)
 
 var (
 	_ desktop.Mouseable = (*tableContextOverlay)(nil)
@@ -315,7 +314,7 @@ func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {
 	o.pressAbs = e.AbsolutePosition
 	o.pressButton = e.Button
 	o.dragging = false
-	o.dragMax = 0
+	o.dragMaxY = 0
 	if o.ctrl != nil {
 		o.ctrl.lastHoverAt = time.Now()
 	}
@@ -343,26 +342,30 @@ func (o *tableContextOverlay) MouseUp(e *desktop.MouseEvent) {
 	}
 	// A drag started (pointer moved 2+px while pressed), so the
 	// driver skipped Tapped on release. If the pointer stayed
-	// within clickWobble of the press, it was a wobbly click:
-	// tap at the press position instead.
+	// within half a row vertically of the press, it was a
+	// wobbly click: tap at the press position instead.
+	threshold := float32(16)
+	if o.ctrl != nil && o.ctrl.rowHeight > 0 {
+		threshold = float32(o.ctrl.rowHeight) / 2
+	}
+	if threshold < 8 {
+		threshold = 8
+	}
 	if o.dragging && e.Button == desktop.MouseButtonPrimary &&
-		o.pressButton == desktop.MouseButtonPrimary && o.dragMax < clickWobble {
+		o.pressButton == desktop.MouseButtonPrimary && o.dragMaxY < threshold {
 		o.Tapped(&fyne.PointEvent{Position: o.pressPos, AbsolutePosition: o.pressAbs})
 	}
 	o.dragging = false
-	o.dragMax = 0
+	o.dragMaxY = 0
 }
 
-// Dragged tracks the wobble from the press position. The overlay
-// claims the drag so the Table's own Dragged (header resizing)
-// never sees row presses.
+// Dragged tracks the vertical wobble from the press position. The
+// overlay claims the drag so the Table's own Dragged (header
+// resizing) never sees row presses.
 func (o *tableContextOverlay) Dragged(e *fyne.DragEvent) {
 	o.dragging = true
-	if d := math.Abs(float64(e.Position.X - o.pressPos.X)); float32(d) > o.dragMax {
-		o.dragMax = float32(d)
-	}
-	if d := math.Abs(float64(e.Position.Y - o.pressPos.Y)); float32(d) > o.dragMax {
-		o.dragMax = float32(d)
+	if d := math.Abs(float64(e.Position.Y - o.pressPos.Y)); float32(d) > o.dragMaxY {
+		o.dragMaxY = float32(d)
 	}
 }
 
