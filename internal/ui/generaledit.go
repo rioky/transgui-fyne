@@ -23,8 +23,8 @@ import (
 // sit in a four-column grid, like the General tab's tables —
 // speed limits and their enabled checks in one row, seeding
 // limits, peer limit and group in the next, modes and the
-// remaining checks in the next — inside a panel capped at 880px,
-// since most fields need far less than the full window width.
+// remaining checks in the next — spanning the full pane width,
+// with each field's heading on the same line, to its left.
 //
 // Text entries apply on Enter (OnSubmitted); checks and selects apply
 // immediately on change, like the priority select. Every change goes
@@ -105,37 +105,32 @@ func (c *controller) buildGeneralEditor() fyne.CanvasObject {
 		)
 		return container.NewVBox(header, panel)
 	}
-	// Desktop: a four-column grid — speed limits and their enabled
-	// checks, seeding limits, peer limit and group, then modes and
-	// the remaining checks — with labels full-width below, inside a
-	// panel capped at 880px. Checks carry their own label text, so
-	// they are grid cells directly rather than labeled wrappers.
+	// Desktop: a four-column grid spanning the full pane width —
+	// speed limits and their enabled checks, seeding limits, peer
+	// limit and group, then modes and the remaining checks — with
+	// labels full-width below. Each field's heading sits on the
+	// same line, to the left of the field (labeledInline), so the
+	// eye reads left to right. Checks carry their own label text,
+	// so they are grid cells directly rather than labeled wrappers.
 	desktopPanel := container.NewVBox(
 		container.NewGridWithColumns(4,
-			labeled(i18n.T(i18n.KeyLabelDownloadLimitKiB), c.genDownloadLimitEntry),
+			labeledInline(i18n.T(i18n.KeyLabelDownloadLimitKiB), c.genDownloadLimitEntry),
 			c.genDownloadLimitEnabled,
-			labeled(i18n.T(i18n.KeyLabelUploadLimitKiB), c.genUploadLimitEntry),
+			labeledInline(i18n.T(i18n.KeyLabelUploadLimitKiB), c.genUploadLimitEntry),
 			c.genUploadLimitEnabled,
-			labeled(i18n.T(i18n.KeyLabelSeedRatioLimitEdit), c.genSeedRatioEntry),
-			labeled(i18n.T(i18n.KeyLabelIdleSeedingLimit), c.genSeedIdleEntry),
-			labeled(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
-			labeled(i18n.T(i18n.KeyLabelGroup), c.genGroupSelect),
-			labeled(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
-			labeled(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
+			labeledInline(i18n.T(i18n.KeyLabelSeedRatioLimitEdit), c.genSeedRatioEntry),
+			labeledInline(i18n.T(i18n.KeyLabelIdleSeedingLimit), c.genSeedIdleEntry),
+			labeledInline(i18n.T(i18n.KeyLabelPeerLimitEdit), c.genPeerLimitEntry),
+			labeledInline(i18n.T(i18n.KeyLabelGroup), c.genGroupSelect),
+			labeledInline(i18n.T(i18n.KeyLabelSeedRatioMode), c.genSeedRatioMode),
+			labeledInline(i18n.T(i18n.KeyLabelSeedIdleMode), c.genSeedIdleMode),
 			c.genHonorsSessionLimits,
 			c.genSequentialDownload,
 		),
-		labeled(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
+		labeledInline(i18n.T(i18n.KeyLabelLabelsEdit), c.genLabelsEntry),
 	)
-	panel := fyne.NewContainerWithLayout(cappedWidthLayout{maxWidth: desktopSettingsMaxWidth}, desktopPanel)
-	return container.NewVBox(header, panel)
+	return container.NewVBox(header, desktopPanel)
 }
-
-// desktopSettingsMaxWidth caps the desktop Settings panel width:
-// the four-column grid needs ~880px for its widest cells (an entry
-// beside a labelled check), and the panel is left-aligned under
-// the header instead of stretching across the whole window.
-const desktopSettingsMaxWidth = 880
 
 // cappedWidthLayout sizes its single child to at most maxWidth,
 // left-aligned, at the full height. Wider containers leave the
@@ -169,11 +164,22 @@ func (l cappedWidthLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 }
 
 // labeled stacks a wrapping label above a field (the mobile form
-// pattern, used on desktop too for the narrow details pane).
+// pattern).
 func labeled(label string, field fyne.CanvasObject) fyne.CanvasObject {
 	l := widget.NewLabel(label)
 	l.Wrapping = fyne.TextWrapWord
 	return container.NewVBox(l, field)
+}
+
+// labeledInline puts a field's heading on the same line, to the
+// left of the field, which expands to the remaining cell width
+// (the desktop form pattern). The heading truncates with an
+// ellipsis in narrow cells instead of wrapping onto a second
+// line, keeping every label+field pair on one row.
+func labeledInline(label string, field fyne.CanvasObject) fyne.CanvasObject {
+	l := widget.NewLabel(label)
+	l.Truncation = fyne.TextTruncateEllipsis
+	return container.NewBorder(nil, nil, l, nil, field)
 }
 
 // limitModeOptions returns the Session/Global/Per-torrent mode labels
@@ -513,18 +519,19 @@ func (c *controller) buildGroupEditor() fyne.CanvasObject {
 	}
 	// Desktop: limits and enabled checks in one four-column row
 	// (checks carry their own label text), then honors and the
-	// Create row. No width cap: the Server settings dialog is
-	// already sized for full-width forms.
+	// Create row. Headings sit on the same line, to the left of
+	// their fields (labeledInline), and the panel spans the
+	// dialog's full width.
 	desktopPanel := container.NewVBox(
-		labeled(i18n.T(i18n.KeyLabelGroups), c.groupSelect),
+		labeledInline(i18n.T(i18n.KeyLabelGroups), c.groupSelect),
 		container.NewGridWithColumns(4,
-			labeled(i18n.T(i18n.KeyLabelGroupDownLimit), c.groupDownEntry),
+			labeledInline(i18n.T(i18n.KeyLabelGroupDownLimit), c.groupDownEntry),
 			c.groupDownEnabled,
-			labeled(i18n.T(i18n.KeyLabelGroupUpLimit), c.groupUpEntry),
+			labeledInline(i18n.T(i18n.KeyLabelGroupUpLimit), c.groupUpEntry),
 			c.groupUpEnabled,
 		),
 		c.groupHonors,
-		labeled(i18n.T(i18n.KeyLabelGroupName), createRow),
+		labeledInline(i18n.T(i18n.KeyLabelGroupName), createRow),
 	)
 	c.refreshGroups()
 	return container.NewVBox(header, desktopPanel)

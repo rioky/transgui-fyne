@@ -9,8 +9,8 @@ import (
 )
 
 // TestM53DesktopSettingsPanelCapped checks the desktop Settings
-// panel is width-capped (fields do not stretch across the window)
-// while the mobile panel stays a plain full-width VBox.
+// panel spans the full pane width (no width cap) while the mobile
+// panel stays a plain full-width VBox.
 func TestM53DesktopSettingsPanelCapped(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
@@ -25,8 +25,8 @@ func TestM53DesktopSettingsPanelCapped(t *testing.T) {
 	if !ok {
 		t.Fatalf("desktop panel = %T, want *fyne.Container", vbox.Objects[1])
 	}
-	if _, ok := panel.Layout.(cappedWidthLayout); !ok {
-		t.Fatalf("desktop panel layout = %T, want cappedWidthLayout", panel.Layout)
+	if _, ok := panel.Layout.(cappedWidthLayout); ok {
+		t.Fatal("desktop panel layout is cappedWidthLayout, want full-width VBox")
 	}
 	if len(desktop.generalEditControls) != 13 {
 		t.Fatalf("desktop generalEditControls = %d, want 13", len(desktop.generalEditControls))

@@ -62,24 +62,22 @@ func TestM54GroupEditorPopulate(t *testing.T) {
 	if !ok {
 		t.Fatalf("torrent panel = %T, want container", vbox.Objects[1])
 	}
-	if _, ok := panel.Layout.(cappedWidthLayout); !ok {
-		t.Fatal("torrent panel layout is not cappedWidthLayout")
+	if _, ok := panel.Layout.(cappedWidthLayout); ok {
+		t.Fatal("torrent panel layout is cappedWidthLayout, want full-width VBox")
 	}
-	// The capped panel's child is the VBox whose first object is
-	// the two-column field grid.
-	child, ok := panel.Objects[0].(*fyne.Container)
-	if !ok {
-		t.Fatalf("capped panel child = %T, want container", panel.Objects[0])
-	}
-	grid, ok := child.Objects[0].(*fyne.Container)
+	// The panel's first object is the four-column field grid.
+	grid, ok := panel.Objects[0].(*fyne.Container)
 	if !ok || grid.Layout == nil {
-		t.Fatalf("first torrent panel object = %T, want grid container", child.Objects[0])
+		t.Fatalf("first torrent panel object = %T, want grid container", panel.Objects[0])
 	}
-	if len(child.Objects[0].(*fyne.Container).Objects) != 12 {
-		t.Fatalf("torrent grid has %d cells, want 12 (speeds, limits, peer+group, modes)", len(child.Objects[0].(*fyne.Container).Objects))
+	if len(grid.Objects) != 12 {
+		t.Fatalf("torrent grid has %d cells, want 12 (speeds, limits, peer+group, modes)", len(grid.Objects))
 	}
-	if grid, ok := child.Objects[0].(*fyne.Container); ok && grid.Layout == nil {
-		t.Fatal("torrent grid layout is nil")
+	// Field cells put the heading on the same line, left of the
+	// field (Border with the label as left, field as centre).
+	first, ok := grid.Objects[0].(*fyne.Container)
+	if !ok || first.Layout == nil {
+		t.Fatalf("first grid cell = %T, want labeledInline Border", grid.Objects[0])
 	}
 	// The groups editor now lives in the Server settings tab.
 	groupsEditor := c.buildGroupEditor()
