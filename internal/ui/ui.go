@@ -896,9 +896,23 @@ func (c *controller) buildTable() *widget.Table {
 		c.detailGeneral = nil
 		c.detailsStatus.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
 		c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
-		c.peerTable.Refresh()
-		c.refreshFileTree()
-		c.trackerTable.Refresh()
+		// Only the visible tab re-lays out; the hidden tabs
+		// refresh on tab switch (OnSelected). Every plain
+		// Select fires this before OnSelected, so refreshing
+		// all three tables here rebuilt the file tree on
+		// every click and arrow press for nothing.
+		switch c.detailsTab {
+		case 1:
+			if c.peerTable != nil {
+				c.peerTable.Refresh()
+			}
+		case 2:
+			c.refreshFileTree()
+		case 3:
+			if c.trackerTable != nil {
+				c.trackerTable.Refresh()
+			}
+		}
 		refreshRowCells(id.Row)
 	}
 	return table

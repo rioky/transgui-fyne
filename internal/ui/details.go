@@ -167,6 +167,10 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 					if c.peerTable != nil {
 						c.peerTable.Refresh()
 					}
+				case 2:
+					if c.detailFiles != nil {
+						c.refreshFileTree()
+					}
 				case 3:
 					if c.trackerTable != nil {
 						c.trackerTable.Refresh()
@@ -202,10 +206,38 @@ func (c *controller) loadDetails(id int64) {
 	})
 	go func() {
 		client := c.currentClient()
-		general, errGeneral := client.GetGeneralInfo(id)
-		peers, errPeers := client.GetPeers(id)
-		files, errFiles := client.GetFiles(id)
-		trackers, errTrackers := client.GetTrackers(id)
+		// Fetch all four in parallel: sequential calls made the
+		// visible detail tab wait for the slowest (usually Files
+		// for a torrent with many files) after every click.
+		type generalResult struct {
+			general *model.GeneralInfo
+			err     error
+		}
+		type peerResult struct {
+			peers []model.Peer
+			err   error
+		}
+		type filesResult struct {
+			files *model.TorrentFiles
+			err   error
+		}
+		type trackerResult struct {
+			trackers []model.Tracker
+			err      error
+		}
+		generalCh := make(chan generalResult, 1)
+		peerCh := make(chan peerResult, 1)
+		filesCh := make(chan filesResult, 1)
+		trackerCh := make(chan trackerResult, 1)
+		go func() { g, err := client.GetGeneralInfo(id); generalCh <- generalResult{g, err} }()
+		go func() { p, err := client.GetPeers(id); peerCh <- peerResult{p, err} }()
+		go func() { f, err := client.GetFiles(id); filesCh <- filesResult{f, err} }()
+		go func() { tr, err := client.GetTrackers(id); trackerCh <- trackerResult{tr, err} }()
+		genRes, peerRes, filesRes, trackerRes := <-generalCh, <-peerCh, <-filesCh, <-trackerCh
+		general, errGeneral := genRes.general, genRes.err
+		peers, errPeers := peerRes.peers, peerRes.err
+		files, errFiles := filesRes.files, filesRes.err
+		trackers, errTrackers := trackerRes.trackers, trackerRes.err
 		fyne.Do(func() {
 			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
 				return
@@ -236,14 +268,24 @@ func (c *controller) loadDetails(id int64) {
 			if errTrackers == nil {
 				c.detailTrackers = trackers
 			}
-			if c.peerTable != nil {
-				c.peerTable.Refresh()
-			}
-			if errFiles == nil {
-				c.refreshFileTree()
-			}
-			if c.trackerTable != nil {
-				c.trackerTable.Refresh()
+			// Only the visible tab re-lays out; the other tabs'
+			// data is cached and re-laid out on tab switch
+			// (OnSelected). Rebuilding the hidden file table on
+			// every arrow press was the biggest selection cost
+			// for torrents with many files.
+			switch c.detailsTab {
+			case 1:
+				if c.peerTable != nil {
+					c.peerTable.Refresh()
+				}
+			case 2:
+				if errFiles == nil {
+					c.refreshFileTree()
+				}
+			case 3:
+				if c.trackerTable != nil {
+					c.trackerTable.Refresh()
+				}
 			}
 			switch {
 			case errGeneral != nil:
