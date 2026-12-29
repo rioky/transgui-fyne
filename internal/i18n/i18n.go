@@ -288,6 +288,7 @@ const (
 	KeyGenPeersGetting       = "gen.peers_getting"
 	KeyGenSeeders            = "gen.seeders"
 	KeyGenLeechers           = "gen.leechers"
+	KeyNA                   = "gen.na" // not applicable / unknown (e.g. no scrape)
 	KeyGenNextAnnounce       = "gen.next_announce"
 	KeyGenSecondsDownloading = "gen.seconds_downloading"
 	KeyGenSecondsSeeding     = "gen.seconds_seeding"
@@ -601,6 +602,7 @@ var translations = map[string]map[string]string{
 		KeyGenPeersGetting:              "Peers getting from us",
 		KeyGenSeeders:                   "Seeders",
 		KeyGenLeechers:                  "Leechers",
+		KeyNA:                           "N/A",
 		KeyGenNextAnnounce:              "Next announce",
 		KeyGenSecondsDownloading:        "Seconds downloading",
 		KeyGenSecondsSeeding:            "Seconds seeding",
@@ -911,6 +913,7 @@ var translations = map[string]map[string]string{
 		KeyGenPeersGetting:              "Пиры, получающие от нас",
 		KeyGenSeeders:                   "Сиды",
 		KeyGenLeechers:                  "Личеры",
+		KeyNA:                           "Н/д",
 		KeyGenNextAnnounce:              "Следующее объявление",
 		KeyGenSecondsDownloading:        "Секунд загрузки",
 		KeyGenSecondsSeeding:            "Секунд раздачи",

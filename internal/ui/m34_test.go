@@ -71,15 +71,16 @@ func TestPeerProgressBarMatchesGrid(t *testing.T) {
 	}
 }
 
-// Tracker seeders/leechers are -1 when the daemon never scraped
-// (hasScraped false, the usual case on this box) — shown as "-".
-func TestTrackerSeedersLeechersUnknownDash(t *testing.T) {
+// Tracker seeders/leechers are -1 when the tracker never scraped
+// (hasScraped false, the usual case on this box) — shown as "N/A"
+// (localized: "Н/д" in Russian).
+func TestTrackerSeedersLeechersUnknownNA(t *testing.T) {
 	tr := model.Tracker{SeederCount: -1, LeecherCount: -1}
-	if got := trackerCellText(tr, 3); got != "-" {
-		t.Fatalf("seeders -1 = %q, want -", got)
+	if got := trackerCellText(tr, 3); got != "N/A" {
+		t.Fatalf("seeders -1 = %q, want N/A", got)
 	}
-	if got := trackerCellText(tr, 4); got != "-" {
-		t.Fatalf("leechers -1 = %q, want -", got)
+	if got := trackerCellText(tr, 4); got != "N/A" {
+		t.Fatalf("leechers -1 = %q, want N/A", got)
 	}
 	tr.SeederCount, tr.LeecherCount = 54, 15
 	if got := trackerCellText(tr, 3); got != "54" {
