@@ -552,9 +552,7 @@ func (c *controller) openSelectedDownloadDir() {
 		dialog.ShowInformation(i18n.T(i18n.KeyDialogPathMappings), fmt.Sprintf(i18n.T(i18n.KeyLabelNoPathMapping), remoteDir), c.window)
 		return
 	}
-	if err := openLocalPath(local, false); err != nil {
-		dialog.ShowError(err, c.window)
-	}
+	c.openLocalChecked(local, false)
 }
 
 // openSelectedFile opens the selected file in the file tree, mapped
@@ -600,9 +598,7 @@ func (c *controller) openSelectedFile() {
 		dialog.ShowInformation(i18n.T(i18n.KeyDialogPathMappings), fmt.Sprintf(i18n.T(i18n.KeyLabelNoPathMapping), remotePath), c.window)
 		return
 	}
-	if err := openLocalPath(local, isFile); err != nil {
-		dialog.ShowError(err, c.window)
-	}
+	c.openLocalChecked(local, isFile)
 }
 
 // openCurrentTorrent opens the selected torrent's main file or folder
@@ -666,8 +662,8 @@ func (c *controller) openCurrentTorrent() {
 				}
 				return
 			}
-			if err := openLocalPath(local, isFile); err != nil && c.window != nil {
-				dialog.ShowError(err, c.window)
+			if c.window != nil {
+				c.openLocalChecked(local, isFile)
 			}
 		})
 	}()

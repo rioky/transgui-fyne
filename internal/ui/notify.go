@@ -76,7 +76,7 @@ func freshCompletions(completed []model.Torrent, next []model.Torrent, seenCompl
 // download. Mobile is skipped (no tray; scheduled notifications are
 // not used). Called from fyne.Do in pollOnce.
 func (c *controller) notifyCompletion(t model.Torrent) {
-	if c.isMobile {
+	if c.isMobile || !c.app.Preferences().BoolWithFallback(prefNotifications, true) {
 		return
 	}
 	c.app.SendNotification(&fyne.Notification{

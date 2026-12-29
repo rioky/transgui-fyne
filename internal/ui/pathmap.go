@@ -2,9 +2,15 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
+
+	"fyne.io/fyne/v2/dialog"
+
+	"transgui-fyne/internal/i18n"
 )
 
 // PathMapping maps a daemon (remote) path prefix to a local prefix.
@@ -105,6 +111,25 @@ func (c *controller) resolveLocalPath(remote string) (string, bool) {
 		return remote, true
 	}
 	return "", false
+}
+
+// openLocalChecked stats the mapped path before opening it: the OS
+// handlers fall back to the home/Documents folder for a missing
+// path, which hides the real problem, so a not-yet-downloaded
+// folder (or a wrong binding) reports an error instead. A stat
+// error other than "not exist" is shown as-is.
+func (c *controller) openLocalChecked(local string, isFile bool) {
+	if _, err := os.Stat(local); err != nil {
+		if os.IsNotExist(err) {
+			dialog.ShowError(fmt.Errorf(i18n.T(i18n.KeyLabelPathNotFound), local), c.window)
+		} else {
+			dialog.ShowError(err, c.window)
+		}
+		return
+	}
+	if err := openLocalPath(local, isFile); err != nil {
+		dialog.ShowError(err, c.window)
+	}
 }
 
 // openLocalPath opens a local path with the OS default handler.

@@ -6,6 +6,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -212,13 +213,14 @@ func (c *controller) showAppearance() {
 	c.showSettingsTabbed()
 }
 
-// buildAppearanceContent builds the Appearance tab: Light/Dark theme
-// select plus row-height selector (16/20/24/32/40/48). Choices are
-// persisted in fyne.Preferences and applied by the Save button; the
-// theme is also restored on startup in loadSettings. A row-height
-// change rebuilds the desktop table (mobile has no table). Columns
-// are header-only (right-click header), so there is no Columns
-// button here.
+// buildAppearanceContent builds the Application settings tab:
+// Light/Dark theme select, row-height selector (16/20/24/32/40/48),
+// font size, and (desktop only) the completion-notification and
+// autostart checks. Choices are persisted in fyne.Preferences and
+// applied by the Save button; the theme is also restored on startup
+// in loadSettings. A row-height change rebuilds the desktop table
+// (mobile has no table). Columns are header-only (right-click
+// header), so there is no Columns button here.
 func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 	darkLabel := i18n.T(i18n.KeyLabelDark)
 	lightLabel := i18n.T(i18n.KeyLabelLight)
@@ -243,12 +245,32 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 	if c.app.Preferences().BoolWithFallback(prefAddDeleteTorrentFile, false) {
 		deleteTorrentFileCheck.SetChecked(true)
 	}
-	form := c.makeForm([]formField{
+	// Desktop-only behaviour toggles: completion popups and the
+	// login autostart entry (which starts hidden, in the tray).
+	var notificationsCheck, autostartCheck *widget.Check
+	if !c.isMobile {
+		notificationsCheck = widget.NewCheck(i18n.T(i18n.KeyLabelNotifications), nil)
+		if c.app.Preferences().BoolWithFallback(prefNotifications, true) {
+			notificationsCheck.SetChecked(true)
+		}
+		autostartCheck = widget.NewCheck(i18n.T(i18n.KeyLabelAutostart), nil)
+		if c.app.Preferences().BoolWithFallback(prefAutostart, false) {
+			autostartCheck.SetChecked(true)
+		}
+	}
+	fields := []formField{
 		{label: i18n.T(i18n.KeyLabelTheme), widget: themeSelect},
 		{label: i18n.T(i18n.KeyLabelRowHeight), widget: rowHeightSelect},
 		{label: i18n.T(i18n.KeyLabelFontSize), widget: fontSizeSelect},
 		{label: "", widget: deleteTorrentFileCheck},
-	})
+	}
+	if notificationsCheck != nil {
+		fields = append(fields,
+			formField{label: "", widget: notificationsCheck},
+			formField{label: "", widget: autostartCheck},
+		)
+	}
+	form := c.makeForm(fields)
 	saveBtn := widget.NewButton(i18n.T(i18n.KeyLabelSave), func() {
 		variant := themeVariantDark
 		if themeSelect.Selected == lightLabel {
@@ -260,6 +282,13 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 		c.fontScale = float32(size)
 		c.app.Preferences().SetInt(prefFontScale, size)
 		c.app.Preferences().SetBool(prefAddDeleteTorrentFile, deleteTorrentFileCheck.Checked)
+		if notificationsCheck != nil {
+			c.app.Preferences().SetBool(prefNotifications, notificationsCheck.Checked)
+			c.app.Preferences().SetBool(prefAutostart, autostartCheck.Checked)
+			if err := setAutostart(autostartCheck.Checked); err != nil && c.window != nil {
+				dialog.ShowError(err, c.window)
+			}
+		}
 		applyThemeScaled(c.app, variant, float32(size))
 		if h := rowHeightForLabel(rowHeightSelect.Selected); h != c.rowHeight {
 			c.rowHeight = h

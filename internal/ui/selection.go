@@ -132,6 +132,10 @@ func (c *controller) clearMultiSelection() {
 	c.selectedID = 0
 	c.selectedRow = -1
 	c.pendingModifiers = 0
+	// End any Select transient: a real deselect hides the details
+	// pane here (the table takes the full height).
+	c.deselectPending = false
+	c.updateSelectionButtons()
 }
 
 // selectAllRows selects every torrent in the current view (Ctrl+A in

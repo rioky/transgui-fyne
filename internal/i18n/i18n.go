@@ -161,6 +161,7 @@ const (
 	KeyLabelOpenFolder              = "label.open_folder"
 	KeyLabelOpenFile                = "label.open_file"
 	KeyLabelNoPathMapping           = "label.no_path_mapping"
+	KeyLabelPathNotFound            = "label.path_not_found"
 	KeyLabelPathMappingRemote       = "label.path_mapping_remote"
 	KeyLabelPathMappingLocal        = "label.path_mapping_local"
 	KeyLabelAddMapping              = "label.add_mapping"
@@ -277,6 +278,8 @@ const (
 	KeyLabelAddEmpty             = "label.add_empty"
 	KeyLabelAddSummary           = "label.add_summary"
 	KeyLabelAddDeleteTorrentFile = "label.add_delete_torrent_file"
+	KeyLabelNotifications        = "label.notifications"
+	KeyLabelAutostart            = "label.autostart"
 	KeyLabelYes                  = "label.yes"
 	KeyLabelNo                   = "label.no"
 	KeyDialogAddDuplicate        = "dialog.add_duplicate"
@@ -402,7 +405,7 @@ var translations = map[string]map[string]string{
 		KeyDialogRemoveConfirm:          "Remove torrent",
 		KeyDialogVerifyConfirm:          "Verify torrent",
 		KeyDialogColumns:                "Columns",
-		KeyDialogAppearance:             "Appearance",
+		KeyDialogAppearance:             "Application settings",
 		KeyDialogAbout:                  "About",
 		KeyStatusConnected:              "Connected — %d torrents (%d new, %d updated, %d removed)",
 		KeyStatusConnectedServer:        "Connected — %s (rpc %d) — Down %s Up %s",
@@ -502,6 +505,7 @@ var translations = map[string]map[string]string{
 		KeyLabelOpenFolder:              "Open folder",
 		KeyLabelOpenFile:                "Open file",
 		KeyLabelNoPathMapping:           "No path mapping for %s",
+		KeyLabelPathNotFound:            "Path does not exist: %s",
 		KeyLabelPathMappingRemote:       "Remote",
 		KeyLabelPathMappingLocal:        "Local",
 		KeyLabelAddMapping:              "Add mapping",
@@ -609,6 +613,8 @@ var translations = map[string]map[string]string{
 		KeyLabelAddEmpty:                "No torrents yet — add a .torrent file or a magnet link.",
 		KeyLabelAddSummary:              "Added %d of %d torrents",
 		KeyLabelAddDeleteTorrentFile:    "Delete .torrent file after successful addition",
+		KeyLabelNotifications:           "Show download completion notifications",
+		KeyLabelAutostart:               "Start with system (hidden, in tray)",
 		KeyLabelYes:                     "Yes",
 		KeyLabelNo:                      "No",
 		KeyDialogAddDuplicate:           "Already existing torrents",
@@ -728,7 +734,7 @@ var translations = map[string]map[string]string{
 		KeyDialogRemoveConfirm:          "Удалить торрент",
 		KeyDialogVerifyConfirm:          "Проверить торрент",
 		KeyDialogColumns:                "Колонки",
-		KeyDialogAppearance:             "Внешний вид",
+		KeyDialogAppearance:             "Настройки приложения",
 		KeyDialogAbout:                  "О программе",
 		KeyStatusConnected:              "Подключено — %d торрентов (%d новых, %d обновлённых, %d удалённых)",
 		KeyStatusConnectedServer:        "Подключено — %s (rpc %d) — Загрузка %s Раздача %s",
@@ -828,6 +834,7 @@ var translations = map[string]map[string]string{
 		KeyLabelOpenFolder:              "Открыть папку",
 		KeyLabelOpenFile:                "Открыть файл",
 		KeyLabelNoPathMapping:           "Нет маппинга пути для %s",
+		KeyLabelPathNotFound:            "Путь не существует: %s",
 		KeyLabelPathMappingRemote:       "Удалённый",
 		KeyLabelPathMappingLocal:        "Локальный",
 		KeyLabelAddMapping:              "Добавить маппинг",
@@ -935,6 +942,8 @@ var translations = map[string]map[string]string{
 		KeyLabelAddEmpty:                "Пока нет торрентов — добавьте файл .torrent или magnet-ссылку.",
 		KeyLabelAddSummary:              "Добавлено %d из %d торрентов",
 		KeyLabelAddDeleteTorrentFile:    "Удалять .torrent файл после успешного добавления",
+		KeyLabelNotifications:           "Показывать уведомления о завершении загрузки",
+		KeyLabelAutostart:               "Запускаться при старте системы (свёрнуто, в трее)",
 		KeyLabelYes:                     "Да",
 		KeyLabelNo:                      "Нет",
 		KeyDialogAddDuplicate:           "Торренты уже существуют",

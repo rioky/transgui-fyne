@@ -331,6 +331,11 @@ func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {
 	adj := o.adjust(e)
 	o.table.MouseDown(&adj)
 	if e.Button == desktop.MouseButtonSecondary {
+		// Activate the torrent under the cursor first, so the menu
+		// acts on the row clicked (not the previously selected
+		// one) and arrow keys move from it.
+		o.table.Tapped(&fyne.PointEvent{Position: fyne.NewPos(e.Position.X, e.Position.Y+o.headerHeight), AbsolutePosition: e.AbsolutePosition})
+		o.focusGrid()
 		o.showContextMenu(e.AbsolutePosition)
 	}
 }

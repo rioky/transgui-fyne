@@ -41,6 +41,12 @@ const (
 	prefDetailsOffset  = "ui.detailsOffset" // VSplit fraction for the details pane (1.0 = pane at min size)
 	prefWindowWidth    = "ui.windowWidth"    // desktop window width in px, restored on startup
 	prefWindowHeight   = "ui.windowHeight"   // desktop window height in px, restored on startup
+	prefWindowX        = "ui.windowX"        // desktop window top-left X, restored on startup
+	prefWindowY        = "ui.windowY"        // desktop window top-left Y, restored on startup
+	prefWindowPosition = "ui.windowPosition" // a position was saved (X/Y are meaningful)
+	prefWindowMaximized = "ui.windowMaximized" // restore maximized on startup
+	prefNotifications  = "ui.notifications" // desktop completion popups (default true)
+	prefAutostart      = "ui.autostart"      // start hidden at login (default false)
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
 	// background polling is cheaper / less chatty than on desktop
@@ -110,6 +116,10 @@ func Run() {
 	// Desktop only: if an instance is already running, raise it and
 	// exit instead of starting a second one (duplicate tray icon).
 	// Mobile has no second-launch concept, so it skips this entirely.
+	// An autostart launch starts hidden (collapsed to the tray); a
+	// manual launch shows the window normally. The flag is only
+	// passed by the autostart entry (see setAutostart).
+	autostart := isAutostartLaunch()
 	var singleLn singleInstanceListener
 	if !isMobileDevice() {
 		if ln := acquireSingleInstance(); ln != nil {
@@ -129,8 +139,12 @@ func Run() {
 		defer singleLn.Close()
 		go runSingleInstanceServer(singleLn, func() {
 			fyne.Do(func() {
-				w.Show()
-				w.RequestFocus()
+				// A second launch raises the window; an autostart
+				// launch leaves it collapsed in the tray.
+				if !autostart {
+					w.Show()
+					w.RequestFocus()
+				}
 			})
 		})
 	}
@@ -152,6 +166,27 @@ func Run() {
 		// Restore the last window size (saved on close); 1200x800
 		// when nothing was saved yet.
 		w.Resize(fyne.NewSize(float32(c.windowWidth), float32(c.windowHeight)))
+		if c.windowPositionSet && !c.windowMaximized {
+			// Position is meaningless while maximized; restore it
+			// only for a normal window. RequestPosition defers
+			// until the native window exists.
+			setWindowPosition(w, c.windowX, c.windowY)
+		}
+		if c.windowMaximized || autostart {
+			// The native viewport exists only after start, so
+			// apply maximize / hide in OnStarted.
+			a.Lifecycle().SetOnStarted(func() {
+				if c.windowMaximized {
+					setWindowMaximized(w, true)
+				}
+				if autostart {
+					// Start collapsed: hide before the first
+					// paint so a login launch never flashes
+					// the window.
+					w.Hide()
+				}
+			})
+		}
 	}
 	w.ShowAndRun()
 }
@@ -205,6 +240,10 @@ type controller struct {
 	sidebarGroupsSig       string                             // last rebuilt group list signature
 	windowWidth            int                                // restored desktop window width (1200 default)
 	windowHeight           int                                // restored desktop window height (800 default)
+	windowX                int                                // restored desktop window top-left X
+	windowY                int                                // restored desktop window top-left Y
+	windowPositionSet      bool                               // a window position was saved
+	windowMaximized        bool                               // restore maximized on startup
 	rootContent            fyne.CanvasObject                  // desktop root content; Size() is the window size on save
 	// Bandwidth groups (group-get cache, see generaledit.go).
 	groups            []model.BandwidthGroup
@@ -213,7 +252,7 @@ type controller struct {
 	detailsTab             int                                // active details tab: 0 General, 1 Settings, 2 Peers, 3 Files, 4 Trackers
 	detailsTabs            *container.AppTabs                 // desktop details tabs (nil on mobile)
 	detailsPane            fyne.CanvasObject                  // desktop details pane (header + tabs); hidden with no selection
-	detailsSplit           *container.Split                   // VSplit above the details pane (draggable height)
+	detailsSplit           *detailsSplit                      // custom vertical split above the details pane (draggable height)
 	sidebarSearch          *widget.Entry                      // desktop sidebar search entry
 	mobileSearch           *widget.Entry                      // mobile filters-panel search entry
 	mainSplit              *container.Split                   // M13: resizable sidebar/table HSplit
@@ -280,6 +319,13 @@ type controller struct {
 	selectedIDs      map[int64]bool
 	anchorID         int64
 	pendingModifiers fyne.KeyModifier
+	// deselectPending marks the transient inside Table.Select:
+	// OnUnselected empties the set before OnSelected refills it, and
+	// hiding the details pane for that instant would hand the table
+	// the full height, letting its Scroll clamp the offset up by
+	// roughly a viewport before OnSelected shows the pane again.
+	// updateSelectionButtons leaves the pane alone while set.
+	deselectPending bool
 	// lastHoverAt is set by the overlay's MouseIn/MouseMoved/MouseDown. OnHighlighted
 	// uses it to tell a mouse hover (just stamped, fires
 	// OnHighlighted via Table.MouseMoved) from a keyboard arrow
@@ -431,6 +477,10 @@ func (c *controller) loadSettings() {
 	if c.windowHeight < 300 {
 		c.windowHeight = 800
 	}
+	c.windowPositionSet = p.BoolWithFallback(prefWindowPosition, false)
+	c.windowX = p.IntWithFallback(prefWindowX, 0)
+	c.windowY = p.IntWithFallback(prefWindowY, 0)
+	c.windowMaximized = p.BoolWithFallback(prefWindowMaximized, false)
 }
 
 // clearDetailsPane drops the selected torrent's cached detail data
@@ -648,7 +698,7 @@ func (c *controller) build() fyne.CanvasObject {
 	// in a new table. M9: the header is the Table's built-in sticky
 	// header row, so no separate header bar above the table. The
 	// sidebar is shown/hidden by toggleShowFilters via mainSplit.
-	c.detailsSplit = container.NewVSplit(c.mainSplit, detailsPane)
+	c.detailsSplit = newDetailsSplit(c.mainSplit, detailsPane)
 	c.detailsSplit.SetOffset(c.detailsSplitOffset())
 	detailsPane.Hide() // no selection yet; updateSelectionButtons shows it on select
 	c.detailsSplit.Refresh()
@@ -662,8 +712,10 @@ func (c *controller) build() fyne.CanvasObject {
 }
 
 // saveWindowSize persists the current window size from the root
-// content's Size() (Fyne's Window interface has no size getter).
-// Called on window close / tray quit, like saveDetailsOffset.
+// content's Size() (Fyne's Window interface has no size getter),
+// plus position and maximized state when the GLFW window is
+// available. Called on window close / tray quit, like
+// saveDetailsOffset.
 func (c *controller) saveWindowSize() {
 	if c.rootContent == nil || c.app == nil {
 		return
@@ -672,6 +724,16 @@ func (c *controller) saveWindowSize() {
 	if size.Width >= 200 && size.Height >= 200 {
 		c.app.Preferences().SetInt(prefWindowWidth, int(size.Width))
 		c.app.Preferences().SetInt(prefWindowHeight, int(size.Height))
+	}
+	if c.window != nil {
+		if x, y, ok := windowPosition(c.window); ok {
+			c.app.Preferences().SetInt(prefWindowX, x)
+			c.app.Preferences().SetInt(prefWindowY, y)
+			c.app.Preferences().SetBool(prefWindowPosition, true)
+		}
+		if maximized, ok := windowMaximized(c.window); ok {
+			c.app.Preferences().SetBool(prefWindowMaximized, maximized)
+		}
 	}
 }
 
@@ -762,7 +824,11 @@ func (c *controller) updateSelectionButtons() {
 	}
 	// The details pane is only meaningful with a selection: show it
 	// on select, hide it (table takes the full height) on deselect.
-	if c.detailsPane != nil {
+	// A plain Select fires OnUnselected then OnSelected back to
+	// back; hiding in between would resize the table and re-clamp
+	// its scroll offset, so the hide is deferred until a real
+	// deselect (clearMultiSelection) or the next OnSelected.
+	if c.detailsPane != nil && !(c.deselectPending && !c.hasSelection) {
 		if c.hasSelection {
 			c.detailsPane.Show()
 		} else {
@@ -942,6 +1008,7 @@ func (c *controller) buildTable() *widget.Table {
 		c.selectedID = t.ID
 		c.selectedRow = id.Row
 		c.hasSelection = len(c.selectedIDs) > 0
+		c.deselectPending = false
 		c.updateSelectionButtons()
 		refreshRowCells(id.Row)
 		c.loadDetails(t.ID)
@@ -999,6 +1066,10 @@ func (c *controller) buildTable() *widget.Table {
 		}
 		c.hasSelection = false
 		c.selectedRow = -1
+		// A following OnSelected (plain Select) refills the set; the
+		// pane hide is deferred to clearMultiSelection so the table
+		// keeps its height and scroll offset between the two.
+		c.deselectPending = true
 		c.updateSelectionButtons()
 		c.setGeneralEditorEnabled(false)
 		c.detailGen.Add(1) // discard in-flight detail fetches
