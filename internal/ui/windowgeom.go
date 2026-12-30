@@ -18,12 +18,8 @@ import (
 // on the test/mobile drivers) the lookup fails and the helpers
 // report ok=false.
 
-// GLFW attribute/method constants (glfw3.h).
-const (
-	glfwMaximized = 0x00020008
-	glfwTrue      = 1
-	glfwFalse     = 0
-)
+// GLFW attribute constant (glfw3.h).
+const glfwMaximized = 0x00020008
 
 // glfwViewport returns the driver's *glfw.Window, or nil when the
 // window is not a GLFW window (yet).
@@ -67,30 +63,23 @@ func setWindowPosition(w fyne.Window, x, y int) {
 	}
 }
 
-// hintArg converts the numeric GLFW attribute to the method's
-// Hint parameter type (glfw.Hint, not plain int).
-func hintArg(m reflect.Value, v int) reflect.Value {
-	return reflect.ValueOf(v).Convert(m.Type().In(0))
-}
-
-// windowMaximized reports whether the window is maximized.
+// windowMaximized reports whether the window is maximized (via
+// glfwGetWindowAttrib, which works on every platform).
 func windowMaximized(w fyne.Window) (bool, bool) {
 	if vw, ok := glfwViewport(w); ok {
 		m := vw.MethodByName("GetAttrib")
-		out := m.Call([]reflect.Value{hintArg(m, glfwMaximized)})
-		return out[0].Int() == glfwTrue, true
+		out := m.Call([]reflect.Value{
+			reflect.ValueOf(glfwMaximized).Convert(m.Type().In(0)),
+		})
+		return out[0].Int() == 1, true
 	}
 	return false, false
 }
 
-// setWindowMaximized maximizes or restores the window.
+// setWindowMaximized maximizes or restores the window; the
+// mechanism is platform-specific (see windowgeom_windows.go and
+// windowgeom_other.go). Note glfwSetWindowAttrib has no MAXIMIZED
+// entry — maximize is a creation hint only.
 func setWindowMaximized(w fyne.Window, maximized bool) {
-	if vw, ok := glfwViewport(w); ok {
-		v := glfwFalse
-		if maximized {
-			v = glfwTrue
-		}
-		m := vw.MethodByName("SetAttrib")
-		m.Call([]reflect.Value{hintArg(m, glfwMaximized), reflect.ValueOf(v)})
-	}
+	setWindowMaximizedImpl(w, maximized)
 }

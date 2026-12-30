@@ -720,6 +720,17 @@ func (c *controller) saveWindowSize() {
 	if c.rootContent == nil || c.app == nil {
 		return
 	}
+	maximized, _ := windowMaximized(c.window)
+	if c.window != nil {
+		if maximized {
+			// Maximized: keep the last normal size/position so a
+			// restore after un-maximizing lands on the real
+			// window, not on the full-screen rect.
+			c.app.Preferences().SetBool(prefWindowMaximized, true)
+			return
+		}
+		c.app.Preferences().SetBool(prefWindowMaximized, false)
+	}
 	size := c.rootContent.Size()
 	if size.Width >= 200 && size.Height >= 200 {
 		c.app.Preferences().SetInt(prefWindowWidth, int(size.Width))
@@ -730,9 +741,6 @@ func (c *controller) saveWindowSize() {
 			c.app.Preferences().SetInt(prefWindowX, x)
 			c.app.Preferences().SetInt(prefWindowY, y)
 			c.app.Preferences().SetBool(prefWindowPosition, true)
-		}
-		if maximized, ok := windowMaximized(c.window); ok {
-			c.app.Preferences().SetBool(prefWindowMaximized, maximized)
 		}
 	}
 }
