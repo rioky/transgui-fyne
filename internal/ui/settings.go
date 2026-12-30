@@ -361,7 +361,7 @@ func (c *controller) buildServerSettingsContent() fyne.CanvasObject {
 			}
 			fyne.Do(func() {
 				infoLabel.SetText(fmt.Sprintf("%s: %s  %s: %d",
-					i18n.T(i18n.KeyLabelServerVersion), info.Version,
+					i18n.T(i18n.KeyLabelServerVersion), displayServerVersion(info.Version),
 					i18n.T(i18n.KeyLabelRPCVersion), info.RPCVersion))
 				if info.DownloadDir != "" && downloadDirEntry.Text == "" {
 					downloadDirEntry.SetText(info.DownloadDir)

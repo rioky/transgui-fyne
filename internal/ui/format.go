@@ -48,11 +48,13 @@ func formatBytes(n int64) string {
 // displayServerVersion returns the daemon's version string for the
 // status bar, adding a "Transmission " name when the daemon's own
 // string does not carry one. Upstream returns a bare version
-// ("4.1.4 (0)"), while transmission-lt already includes its name
-// ("transmission-lt 0.2.3"), so a fixed prefix would double up.
+// ("4.1.4 (0)") and transmission-lt returns "lt 0.2.4"; both get
+// the prefix ("Transmission 4.1.4 (0)", "Transmission lt 0.2.4").
+// Only a string already starting with "Transmission" (e.g.
+// "Transmission 4.1.4" or "transmission-lt 0.2.3") passes through,
+// so the name never doubles up.
 func displayServerVersion(v string) string {
-	lower := strings.ToLower(v)
-	if strings.Contains(lower, "transmission") || strings.HasPrefix(lower, "lt ") {
+	if strings.HasPrefix(strings.ToLower(v), "transmission") {
 		return v
 	}
 	return "Transmission " + v
