@@ -633,6 +633,7 @@ func (c *controller) showSettingsTabbed() {
 		container.NewTabItem(i18n.T(i18n.KeyDialogConnectionSettings), c.buildConnectionSettings()),
 		container.NewTabItem(i18n.T(i18n.KeyDialogServerSettings), c.buildServerSettingsContent()),
 		container.NewTabItem(i18n.T(i18n.KeyDialogAppearance), c.buildAppearanceContent()),
+		container.NewTabItem(i18n.T(i18n.KeyDialogHotkeys), c.buildHotkeysContent()),
 		container.NewTabItem(i18n.T(i18n.KeyDialogAbout), container.NewVScroll(aboutLabel)),
 	)
 	tabs.SetTabLocation(container.TabLocationTop)

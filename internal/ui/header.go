@@ -579,9 +579,9 @@ func (c *controller) onHeaderClick(colID string) {
 		return
 	}
 	if c.store.SortField() == field {
-		c.store.SetSort(field, !c.store.SortDesc())
+		c.setSort(field, !c.store.SortDesc())
 	} else {
-		c.store.SetSort(field, false)
+		c.setSort(field, false)
 	}
 	// Clear the Table's own selection first: UnselectAll fires
 	// OnUnselected (deleting the row and clearing details) and

@@ -58,6 +58,7 @@ const (
 	KeyDialogVerifyConfirm      = "dialog.verify_confirm"
 	KeyDialogColumns            = "dialog.columns"
 	KeyDialogAppearance         = "dialog.appearance"
+	KeyDialogHotkeys            = "dialog.hotkeys"
 	KeyDialogAbout              = "dialog.about"
 
 	KeyStatusConnected       = "status.connected"
@@ -280,6 +281,14 @@ const (
 	KeyLabelAddDeleteTorrentFile = "label.add_delete_torrent_file"
 	KeyLabelNotifications        = "label.notifications"
 	KeyLabelAutostart            = "label.autostart"
+	KeyLabelHotkeyStartAll       = "label.hotkey_start_all"
+	KeyLabelHotkeyStopAll        = "label.hotkey_stop_all"
+	KeyLabelHotkeyRemoveAndData  = "label.hotkey_remove_and_data"
+	KeyLabelHotkeySelectAll      = "label.hotkey_select_all"
+	KeyLabelHotkeySettings       = "label.hotkey_settings"
+	KeyLabelHotkeyResetDefaults  = "label.hotkey_reset_defaults"
+	KeyLabelHotkeyPressKey       = "label.hotkey_press_key"
+	KeyLabelHotkeyUnbound        = "label.hotkey_unbound"
 	KeyLabelYes                  = "label.yes"
 	KeyLabelNo                   = "label.no"
 	KeyDialogAddDuplicate        = "dialog.add_duplicate"
@@ -406,6 +415,7 @@ var translations = map[string]map[string]string{
 		KeyDialogVerifyConfirm:          "Verify torrent",
 		KeyDialogColumns:                "Columns",
 		KeyDialogAppearance:             "Application settings",
+		KeyDialogHotkeys:                "Hotkeys",
 		KeyDialogAbout:                  "About",
 		KeyStatusConnected:              "Connected — %d torrents (%d new, %d updated, %d removed)",
 		KeyStatusConnectedServer:        "Connected — %s (rpc %d) — Down %s Up %s",
@@ -615,6 +625,14 @@ var translations = map[string]map[string]string{
 		KeyLabelAddDeleteTorrentFile:    "Delete .torrent file after successful addition",
 		KeyLabelNotifications:           "Show download completion notifications",
 		KeyLabelAutostart:               "Start with system (hidden, in tray)",
+		KeyLabelHotkeyStartAll:          "Start all torrents",
+		KeyLabelHotkeyStopAll:           "Stop all torrents",
+		KeyLabelHotkeyRemoveAndData:     "Remove torrent and data",
+		KeyLabelHotkeySelectAll:         "Select all",
+		KeyLabelHotkeySettings:          "Settings",
+		KeyLabelHotkeyResetDefaults:     "Reset to defaults",
+		KeyLabelHotkeyPressKey:          "Press a key… (Esc = cancel)",
+		KeyLabelHotkeyUnbound:           "Not set",
 		KeyLabelYes:                     "Yes",
 		KeyLabelNo:                      "No",
 		KeyDialogAddDuplicate:           "Already existing torrents",
@@ -735,6 +753,7 @@ var translations = map[string]map[string]string{
 		KeyDialogVerifyConfirm:          "Проверить торрент",
 		KeyDialogColumns:                "Колонки",
 		KeyDialogAppearance:             "Настройки приложения",
+		KeyDialogHotkeys:                "Горячие клавиши",
 		KeyDialogAbout:                  "О программе",
 		KeyStatusConnected:              "Подключено — %d торрентов (%d новых, %d обновлённых, %d удалённых)",
 		KeyStatusConnectedServer:        "Подключено — %s (rpc %d) — Загрузка %s Раздача %s",
@@ -944,6 +963,14 @@ var translations = map[string]map[string]string{
 		KeyLabelAddDeleteTorrentFile:    "Удалять .torrent файл после успешного добавления",
 		KeyLabelNotifications:           "Показывать уведомления о завершении загрузки",
 		KeyLabelAutostart:               "Запускаться при старте системы (свёрнуто, в трее)",
+		KeyLabelHotkeyStartAll:          "Запустить все торренты",
+		KeyLabelHotkeyStopAll:           "Остановить все торренты",
+		KeyLabelHotkeyRemoveAndData:     "Удалить торрент и данные",
+		KeyLabelHotkeySelectAll:         "Выбрать все",
+		KeyLabelHotkeySettings:          "Настройки",
+		KeyLabelHotkeyResetDefaults:     "Сбросить к значениям по умолчанию",
+		KeyLabelHotkeyPressKey:          "Нажмите клавишу… (Esc = отмена)",
+		KeyLabelHotkeyUnbound:           "Не задана",
 		KeyLabelYes:                     "Да",
 		KeyLabelNo:                      "Нет",
 		KeyDialogAddDuplicate:           "Торренты уже существуют",

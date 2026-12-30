@@ -333,8 +333,15 @@ func (o *tableContextOverlay) MouseDown(e *desktop.MouseEvent) {
 	if e.Button == desktop.MouseButtonSecondary {
 		// Activate the torrent under the cursor first, so the menu
 		// acts on the row clicked (not the previously selected
-		// one) and arrow keys move from it.
+		// one) and arrow keys move from it. contextClick keeps a
+		// multi-selection intact when the row is already selected.
+		if o.ctrl != nil {
+			o.ctrl.contextClick = true
+		}
 		o.table.Tapped(&fyne.PointEvent{Position: fyne.NewPos(e.Position.X, e.Position.Y+o.headerHeight), AbsolutePosition: e.AbsolutePosition})
+		if o.ctrl != nil {
+			o.ctrl.contextClick = false // no OnSelected fired (same cell): set already held it
+		}
 		o.focusGrid()
 		o.showContextMenu(e.AbsolutePosition)
 	}
@@ -436,6 +443,11 @@ func (o *tableContextOverlay) TypedKey(ev *fyne.KeyEvent) {
 	if ev == nil || o.table == nil {
 		return
 	}
+	// Plain-key hotkeys (F3/F4/F5/Delete/Escape/…) take priority
+	// over the table's own arrow/space handling.
+	if o.ctrl != nil && o.ctrl.runHotkey(hotkeyBinding{Key: ev.Name}) {
+		return
+	}
 	switch ev.Name {
 	case fyne.KeyPageDown:
 		o.pageRow(1)
@@ -465,6 +477,11 @@ func (o *tableContextOverlay) TypedKey(ev *fyne.KeyEvent) {
 // modifier). The widget.Table has no TypedShortcut, so other
 // shortcuts are ignored.
 func (o *tableContextOverlay) TypedShortcut(s fyne.Shortcut) {
+	if o.ctrl != nil {
+		if b, ok := shortcutToBinding(s); ok && o.ctrl.runHotkey(b) {
+			return
+		}
+	}
 	if _, ok := s.(*fyne.ShortcutSelectAll); ok && o.ctrl != nil {
 		o.ctrl.selectAllRows()
 	}

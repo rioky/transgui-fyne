@@ -117,7 +117,7 @@ func (c *controller) buildMobile() fyne.CanvasObject {
 		if c.mobileSortSelect == nil || c.mobileSortSelect.Selected == "" || c.mobileSortDesc == nil {
 			return
 		}
-		c.store.SetSort(sortFieldFor(c.mobileSortSelect.Selected), c.mobileSortDesc.Checked)
+		c.setSort(sortFieldFor(c.mobileSortSelect.Selected), c.mobileSortDesc.Checked)
 		c.refreshMobileListTop()
 	}
 	// Create the descending check first: SetSelected on the sort

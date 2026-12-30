@@ -47,6 +47,9 @@ const (
 	prefWindowMaximized = "ui.windowMaximized" // restore maximized on startup
 	prefNotifications  = "ui.notifications" // desktop completion popups (default true)
 	prefAutostart      = "ui.autostart"      // start hidden at login (default false)
+	prefSortField      = "ui.sortField"      // main-grid sort field (model.SortField), restored on startup
+	prefSortDesc       = "ui.sortDesc"       // main-grid sort direction, restored on startup
+	prefHotkeys        = "ui.hotkeys"        // JSON map of hotkey action id -> binding string
 	defaultInterval    = 5 // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
 	// background polling is cheaper / less chatty than on desktop
@@ -319,6 +322,15 @@ type controller struct {
 	selectedIDs      map[int64]bool
 	anchorID         int64
 	pendingModifiers fyne.KeyModifier
+	// contextClick marks the transient inside the overlay's secondary
+	// (right) MouseDown: Table.Tapped fires OnUnselected/OnSelected
+	// synchronously. When the clicked torrent is already part of a
+	// multi-selection, the set is kept (only the primary moves) so
+	// the context menu acts on the whole group.
+	contextClick bool
+	// hotkeys holds the current binding per hotkey action id,
+	// defaulting to hotkeyDefaults when nothing is saved.
+	hotkeys map[string]hotkeyBinding
 	// deselectPending marks the transient inside Table.Select:
 	// OnUnselected empties the set before OnSelected refills it, and
 	// hiding the details pane for that instant would hand the table
@@ -481,6 +493,25 @@ func (c *controller) loadSettings() {
 	c.windowX = p.IntWithFallback(prefWindowX, 0)
 	c.windowY = p.IntWithFallback(prefWindowY, 0)
 	c.windowMaximized = p.BoolWithFallback(prefWindowMaximized, false)
+	// Restore the main-grid sort (field + direction). Out-of-range
+	// saved values fall back to the store default (name, ascending).
+	if c.store != nil {
+		if field := p.IntWithFallback(prefSortField, int(model.SortByName)); field >= int(model.SortByName) && field <= int(model.SortByPriority) {
+			c.store.SetSort(model.SortField(field), p.BoolWithFallback(prefSortDesc, false))
+		}
+	}
+	c.hotkeys = loadHotkeys(p.String(prefHotkeys))
+}
+
+// setSort applies a main-grid sort and persists it, so the column
+// and direction survive a restart. Every sort change (desktop header
+// click, mobile filter block) goes through here.
+func (c *controller) setSort(field model.SortField, desc bool) {
+	c.store.SetSort(field, desc)
+	if c.app != nil {
+		c.app.Preferences().SetInt(prefSortField, int(field))
+		c.app.Preferences().SetBool(prefSortDesc, desc)
+	}
 }
 
 // clearDetailsPane drops the selected torrent's cached detail data
@@ -1008,8 +1039,23 @@ func (c *controller) buildTable() *widget.Table {
 		}
 		modifiers := c.pendingModifiers
 		c.pendingModifiers = 0
+		keep := c.contextClick
+		c.contextClick = false
 		t, ok := c.store.TorrentAt(id.Row)
 		if !ok {
+			return
+		}
+		if keep && len(c.selectedIDs) > 1 && c.selectedIDs[t.ID] {
+			// Right-click on a member of a multi-selection:
+			// keep the group, only move the primary (details
+			// and menu anchor) to the clicked torrent.
+			c.selectedID = t.ID
+			c.selectedRow = id.Row
+			c.hasSelection = true
+			c.deselectPending = false
+			c.updateSelectionButtons()
+			refreshRowCells(id.Row)
+			c.loadDetails(t.ID)
 			return
 		}
 		c.anchorID = applyMultiSelect(c.selectedIDs, c.anchorID, t.ID, c.viewIDs(), modifiers)
@@ -1058,6 +1104,12 @@ func (c *controller) buildTable() *widget.Table {
 		}
 	}
 	table.OnUnselected = func(id widget.TableCellID) {
+		if c.contextClick {
+			// Right-click transient: OnSelected keeps a
+			// multi-selection intact, so do not delete the
+			// previous torrent from the set here.
+			return
+		}
 		// Table.Select fires OnUnselected(previous) before
 		// OnSelected(new). With Ctrl/Shift, applyUnselected leaves
 		// the set alone so OnSelected can toggle/add a range
@@ -1283,13 +1335,72 @@ func (c *controller) removeSelected() {
 			return
 		}
 	}
-	c.removeByIDs(ids)
+	c.removeByIDs(ids, false)
+}
+
+// removeSelectedWithData removes the selected torrents with their
+// local data (Ctrl+Delete by default).
+func (c *controller) removeSelectedWithData() {
+	ids := c.selectedTorrentIDs()
+	if len(ids) == 0 {
+		c.removeSelected()
+		return
+	}
+	if len(ids) == 1 {
+		c.removeSelected()
+		return
+	}
+	c.removeByIDs(ids, true)
+}
+
+// startAllTorrents / stopAllTorrents act on every torrent in the
+// current (filtered) view.
+func (c *controller) startAllTorrents() {
+	c.runViewIDsAction(i18n.T(i18n.KeyLabelHotkeyStartAll), func(client *rpc.Client, ids []int64) error {
+		return client.TorrentStart(ids)
+	})
+}
+
+func (c *controller) stopAllTorrents() {
+	c.runViewIDsAction(i18n.T(i18n.KeyLabelHotkeyStopAll), func(client *rpc.Client, ids []int64) error {
+		return client.TorrentStop(ids)
+	})
+}
+
+func (c *controller) runViewIDsAction(action string, fn func(*rpc.Client, []int64) error) {
+	if c.store == nil {
+		return
+	}
+	var ids []int64
+	for _, t := range c.store.View() {
+		ids = append(ids, t.ID)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	go func() {
+		err := fn(c.currentClient(), ids)
+		fyne.Do(func() {
+			if c.statusLabel != nil {
+				if err != nil {
+					c.statusLabel.SetText(fmt.Sprintf("%s failed: %v", action, err))
+				} else {
+					c.statusLabel.SetText(fmt.Sprintf("%s: %d torrents", action, len(ids)))
+				}
+			}
+			if err != nil {
+				dialog.ShowError(err, c.window)
+			}
+			c.requestRefresh()
+		})
+	}()
 }
 
 // removeByIDs asks for confirmation, then removes all given torrents
-// in a single RPC call.
-func (c *controller) removeByIDs(ids []int64) {
+// in a single RPC call. deleteLocal presets the delete-data check.
+func (c *controller) removeByIDs(ids []int64, deleteLocal bool) {
 	deleteCheck := widget.NewCheck(i18n.T(i18n.KeyLabelDeleteLocalData), nil)
+	deleteCheck.SetChecked(deleteLocal)
 	content := container.NewVBox(
 		widget.NewLabel(fmt.Sprintf("%s %d torrents?", i18n.T(i18n.KeyRemove), len(ids))),
 		widget.NewLabel(i18n.T(i18n.KeyLabelRemoveConfirmText)),
@@ -1633,7 +1744,7 @@ func (c *controller) pollOnce() {
 				var msg string
 				if c.serverVersion != "" {
 					msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnectedServer),
-						displayServerVersion(c.serverVersion), c.serverRPCVersion, formatSpeed(totalDown), formatSpeed(totalUp))
+						c.serverVersion, c.serverRPCVersion, formatSpeed(totalDown), formatSpeed(totalUp))
 				} else {
 					msg = fmt.Sprintf(i18n.T(i18n.KeyStatusConnected),
 						c.store.Len(), diff.Added, diff.Updated, diff.Removed)
