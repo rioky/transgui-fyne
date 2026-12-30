@@ -88,8 +88,8 @@ func TestM29PollFailuresBackoff(t *testing.T) {
 	if got := c.pollFailures.Load(); got != 2 {
 		t.Fatalf("after second failed poll: pollFailures=%d, want 2", got)
 	}
-	if got := c.nextPollInterval(); got != reconnectBackoffInterval {
-		t.Fatalf("after second failed poll: nextPollInterval = %v, want %v backoff", got, reconnectBackoffInterval)
+	if got := c.nextPollInterval(); got != 5*time.Second {
+		t.Fatalf("after second failed poll: nextPollInterval = %v, want 5s (first ramp step)", got)
 	}
 
 	c.pollOnce()

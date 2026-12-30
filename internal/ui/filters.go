@@ -16,16 +16,19 @@ import (
 )
 
 // sidebarFiltersOrder is the desktop sidebar status-filter order:
-// All, Downloading, Completed, Active, Checking, Stopped, Error, Waiting.
+// All, Downloading, Completed, Active, Checking, the three separate
+// wait queues, Stopped, Error.
 var sidebarFiltersOrder = []model.Filter{
 	model.FilterAll,
 	model.FilterDownloading,
 	model.FilterCompleted,
 	model.FilterActive,
 	model.FilterChecking,
+	model.FilterCheckWait,
+	model.FilterDownloadWait,
+	model.FilterSeedingWait,
 	model.FilterStopped,
 	model.FilterError,
-	model.FilterWaiting,
 }
 
 // buildFilterSidebar builds the desktop left filter panel: a Filter
@@ -300,12 +303,18 @@ func filterStatusIcon(f model.Filter) fyne.Resource {
 		return theme.MediaPlayIcon()
 	case model.FilterChecking:
 		return theme.ViewRefreshIcon()
+	// Wait queues are not errors: a clock for the check queue and
+	// queue arrows for download/seeding, not the exclamation mark.
+	case model.FilterCheckWait:
+		return theme.HistoryIcon()
+	case model.FilterDownloadWait:
+		return theme.MoveDownIcon()
+	case model.FilterSeedingWait:
+		return theme.MoveUpIcon()
 	case model.FilterStopped:
 		return theme.MediaPauseIcon()
 	case model.FilterError:
 		return theme.ErrorIcon()
-	case model.FilterWaiting:
-		return theme.WarningIcon()
 	default:
 		return theme.InfoIcon()
 	}

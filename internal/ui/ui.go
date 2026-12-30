@@ -56,12 +56,18 @@ const (
 	// (SPEC section 6: 15-30s in background). Users can still change it
 	// via Connection settings.
 	mobileDefaultInterval = 20
-	// reconnectBackoffInterval is the wait between retries once two
-	// consecutive polls have failed, matching the original Lazarus
-	// app. Fewer failures keep the configured poll interval.
-	reconnectBackoffInterval  = 30 * time.Second
-	reconnectBackoffThreshold = 2
 )
+
+// reconnectBackoffs ramps the wait between retries after failed polls,
+// like the original Lazarus app (0, +5s, +10s, cap 60s): the first two
+// failures keep the configured poll interval, then the wait grows
+// 5, 10, 20, 30, 40, 50, 60s. A server restart takes a while to open
+// its port, so retries must stay frequent at first instead of jumping
+// straight to a long backoff.
+var reconnectBackoffs = []time.Duration{
+	0, 0, 5 * time.Second, 10 * time.Second, 20 * time.Second,
+	30 * time.Second, 40 * time.Second, 50 * time.Second, 60 * time.Second,
+}
 
 // isMobileDevice reports whether the app is running on a phone/tablet.
 // Uses fyne.CurrentDevice().IsMobile() (present in Fyne v2.8). Guarded
@@ -1515,10 +1521,9 @@ func (c *controller) requestRefresh() {
 }
 
 // nextPollInterval returns how long pollLoop waits after a poll: the
-// configured interval, or reconnectBackoffInterval once
-// reconnectBackoffThreshold consecutive polls have failed (as in the
-// original Lazarus app). A successful poll resets pollFailures, so
-// the configured interval resumes immediately.
+// configured interval while polls succeed, or a ramping backoff
+// (reconnectBackoffs) after consecutive failures. A successful poll
+// resets pollFailures, so the configured interval resumes at once.
 func (c *controller) nextPollInterval() time.Duration {
 	c.mu.Lock()
 	interval := c.interval
@@ -1526,8 +1531,15 @@ func (c *controller) nextPollInterval() time.Duration {
 	if interval <= 0 {
 		interval = defaultInterval * time.Second
 	}
-	if c.pollFailures.Load() >= reconnectBackoffThreshold {
-		return reconnectBackoffInterval
+	failures := c.pollFailures.Load()
+	if failures < 0 {
+		failures = 0
+	}
+	if int(failures) >= len(reconnectBackoffs) {
+		return reconnectBackoffs[len(reconnectBackoffs)-1]
+	}
+	if backoff := reconnectBackoffs[failures]; backoff > 0 {
+		return backoff
 	}
 	return interval
 }
@@ -1823,7 +1835,8 @@ func filterSelectOptions() []string {
 		i18n.T(i18n.KeyFilterAll), i18n.T(i18n.KeyFilterActive),
 		i18n.T(i18n.KeyFilterChecking), i18n.T(i18n.KeyFilterDownloading),
 		i18n.T(i18n.KeyFilterCompleted), i18n.T(i18n.KeyFilterStopped),
-		i18n.T(i18n.KeyFilterError), i18n.T(i18n.KeyFilterWaiting),
+		i18n.T(i18n.KeyFilterError), i18n.T(i18n.KeyStatusCheckWait),
+		i18n.T(i18n.KeyStatusDownloadWait), i18n.T(i18n.KeyStatusSeedingWait),
 	}
 }
 
@@ -1910,12 +1923,14 @@ func sortFieldLabel(field model.SortField) string {
 func (c *controller) refreshSortOptions() {}
 
 // filterOptions returns the status filter options with counts, in the
-// fixed order All/Active/Checking/Downloading/Completed/Stopped/Error/Waiting.
+// fixed order All/Active/Checking/Downloading/Completed/Stopped/Error
+// plus the three separate wait queues.
 func filterOptions(counts map[model.Filter]int) []string {
 	order := []model.Filter{
 		model.FilterAll, model.FilterActive, model.FilterChecking,
 		model.FilterDownloading, model.FilterCompleted, model.FilterStopped,
-		model.FilterError, model.FilterWaiting,
+		model.FilterError, model.FilterCheckWait,
+		model.FilterDownloadWait, model.FilterSeedingWait,
 	}
 	opts := make([]string, 0, len(order))
 	for _, f := range order {
@@ -2102,8 +2117,12 @@ func filterFor(s string) model.Filter {
 		return model.FilterStopped
 	case i18n.T(i18n.KeyFilterError), "Error":
 		return model.FilterError
-	case i18n.T(i18n.KeyFilterWaiting), "Waiting":
-		return model.FilterWaiting
+	case i18n.T(i18n.KeyStatusCheckWait), "check_wait":
+		return model.FilterCheckWait
+	case i18n.T(i18n.KeyStatusDownloadWait), "download_wait":
+		return model.FilterDownloadWait
+	case i18n.T(i18n.KeyStatusSeedingWait), "seeding_wait":
+		return model.FilterSeedingWait
 	default:
 		return model.FilterAll
 	}

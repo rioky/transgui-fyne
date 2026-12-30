@@ -16,8 +16,12 @@ const (
 	FilterCompleted
 	FilterStopped
 	FilterError
-	FilterWaiting
 	FilterChecking
+	// The three *_Wait statuses are kept separate (status codes
+	// 1/3/5), not glued into one "waiting" bucket.
+	FilterCheckWait
+	FilterDownloadWait
+	FilterSeedingWait
 )
 
 // String returns a human-readable name for the filter.
@@ -35,10 +39,14 @@ func (f Filter) String() string {
 		return "Stopped"
 	case FilterError:
 		return "Error"
-	case FilterWaiting:
-		return "Waiting"
 	case FilterChecking:
 		return "Checking"
+	case FilterCheckWait:
+		return "CheckWait"
+	case FilterDownloadWait:
+		return "DownloadWait"
+	case FilterSeedingWait:
+		return "SeedingWait"
 	default:
 		return "All"
 	}
@@ -272,8 +280,9 @@ func (s *Store) FilterCounts() map[Filter]int {
 	defer s.mu.RUnlock()
 	counts := map[Filter]int{
 		FilterAll: 0, FilterActive: 0, FilterDownloading: 0,
-		FilterCompleted: 0, FilterStopped: 0, FilterError: 0, FilterWaiting: 0,
-		FilterChecking: 0,
+		FilterCompleted: 0, FilterStopped: 0, FilterError: 0,
+		FilterChecking: 0, FilterCheckWait: 0,
+		FilterDownloadWait: 0, FilterSeedingWait: 0,
 	}
 	for _, id := range s.order {
 		t, ok := s.byID[id]
@@ -492,10 +501,14 @@ func matchesFilter(t *Torrent, f Filter) bool {
 		return t.Status == StatusStopped
 	case FilterError:
 		return t.IsError()
-	case FilterWaiting:
-		return t.Status.IsWaiting()
 	case FilterChecking:
 		return t.Status.IsChecking()
+	case FilterCheckWait:
+		return t.Status == StatusCheckWait
+	case FilterDownloadWait:
+		return t.Status == StatusDownloadWait
+	case FilterSeedingWait:
+		return t.Status == StatusSeedingWait
 	default:
 		return true
 	}

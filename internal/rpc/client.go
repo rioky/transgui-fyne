@@ -235,7 +235,9 @@ func (c *Client) ensureRPCVersion() {
 }
 
 // doRequest sends one JSON-RPC method and returns the raw "arguments"
-// object. It retries once on 409 (session id) and handles gzip.
+// object. It retries on 409 (session id) and on transient dial/read
+// errors (a restarting server resets idle keep-alive connections and
+// refuses dials while it loads), and handles gzip.
 func (c *Client) doRequest(method string, args map[string]any) (json.RawMessage, error) {
 	payload, err := json.Marshal(map[string]any{
 		"method":    method,
@@ -246,7 +248,7 @@ func (c *Client) doRequest(method string, args map[string]any) (json.RawMessage,
 	}
 
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := 0; attempt < 4; attempt++ {
 		req, err := http.NewRequest(http.MethodPost, c.baseURL, bytes.NewReader(payload))
 		if err != nil {
 			return nil, err
@@ -265,12 +267,20 @@ func (c *Client) doRequest(method string, args map[string]any) (json.RawMessage,
 
 		resp, err := c.http.Do(req)
 		if err != nil {
-			return nil, err
+			lastErr = err
+			if attempt < 3 {
+				time.Sleep(200 * time.Millisecond)
+			}
+			continue
 		}
 		body, readErr := readBody(resp)
 		if readErr != nil {
 			resp.Body.Close()
-			return nil, readErr
+			lastErr = readErr
+			if attempt < 3 {
+				time.Sleep(200 * time.Millisecond)
+			}
+			continue
 		}
 		if resp.StatusCode == http.StatusConflict {
 			resp.Body.Close()

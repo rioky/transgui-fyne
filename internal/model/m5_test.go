@@ -37,8 +37,9 @@ func TestFilterCounts(t *testing.T) {
 	if counts[FilterError] != 1 {
 		t.Fatalf("FilterError = %d, want 1", counts[FilterError])
 	}
-	if counts[FilterWaiting] != 2 {
-		t.Fatalf("FilterWaiting = %d, want 2", counts[FilterWaiting])
+	if counts[FilterCheckWait] != 1 || counts[FilterDownloadWait] != 1 || counts[FilterSeedingWait] != 0 {
+		t.Fatalf("wait counts = check %d download %d seeding %d, want 1/1/0",
+			counts[FilterCheckWait], counts[FilterDownloadWait], counts[FilterSeedingWait])
 	}
 	// Every specific filter is a subset of All.
 	for f, n := range counts {
@@ -64,9 +65,17 @@ func TestCheckingFilterAndActiveIncludesChecking(t *testing.T) {
 	if got := s.ViewLen(); got != 2 {
 		t.Fatalf("Checking view len = %d, want 2 (check_wait + checking)", got)
 	}
-	s.SetFilter(FilterWaiting)
+	s.SetFilter(FilterCheckWait)
 	if got := s.ViewLen(); got != 1 {
-		t.Fatalf("Waiting view len = %d, want 1 (check_wait only)", got)
+		t.Fatalf("CheckWait view len = %d, want 1 (check_wait only)", got)
+	}
+	s.SetFilter(FilterDownloadWait)
+	if got := s.ViewLen(); got != 0 {
+		t.Fatalf("DownloadWait view len = %d, want 0", got)
+	}
+	s.SetFilter(FilterSeedingWait)
+	if got := s.ViewLen(); got != 0 {
+		t.Fatalf("SeedingWait view len = %d, want 0", got)
 	}
 }
 

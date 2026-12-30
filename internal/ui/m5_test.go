@@ -79,7 +79,8 @@ func TestFilterOptionsAndParsing(t *testing.T) {
 	counts := map[model.Filter]int{
 		model.FilterAll: 1745, model.FilterActive: 4, model.FilterChecking: 2,
 		model.FilterDownloading: 1, model.FilterCompleted: 3,
-		model.FilterStopped: 1738, model.FilterError: 0, model.FilterWaiting: 0,
+		model.FilterStopped: 1738, model.FilterError: 0,
+		model.FilterCheckWait: 1, model.FilterDownloadWait: 2, model.FilterSeedingWait: 0,
 	}
 	opts := filterOptions(counts)
 	if opts[0] != "All (1745)" || opts[1] != "Active (4)" ||
@@ -97,6 +98,19 @@ func TestFilterOptionsAndParsing(t *testing.T) {
 	}
 	if got := filterForOption("Stopped (1738)"); got != model.FilterStopped {
 		t.Fatalf("filterForOption stopped = %v", got)
+	}
+	// Wait queues are separate options, parsed back by status name.
+	if len(opts) != 10 {
+		t.Fatalf("filterOptions len = %d, want 10 (incl. 3 wait queues)", len(opts))
+	}
+	if got := filterForOption("check_wait (1)"); got != model.FilterCheckWait {
+		t.Fatalf("filterForOption check_wait = %v", got)
+	}
+	if got := filterForOption("download_wait (2)"); got != model.FilterDownloadWait {
+		t.Fatalf("filterForOption download_wait = %v", got)
+	}
+	if got := filterForOption("seeding_wait (0)"); got != model.FilterSeedingWait {
+		t.Fatalf("filterForOption seeding_wait = %v", got)
 	}
 }
 

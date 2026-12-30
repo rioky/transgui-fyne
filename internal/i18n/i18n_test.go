@@ -116,6 +116,20 @@ func TestFilterName(t *testing.T) {
 	if got := FilterName(5); got != "Ошибки" {
 		t.Fatalf("ru filter 5 = %q", got)
 	}
+	// The three wait queues reuse the status names, not one bucket.
+	if got := FilterName(7); got != "ожидание проверки" {
+		t.Fatalf("ru filter 7 (check wait) = %q", got)
+	}
+	if got := FilterName(8); got != "ожидание загрузки" {
+		t.Fatalf("ru filter 8 (download wait) = %q", got)
+	}
+	if got := FilterName(9); got != "ожидание раздачи" {
+		t.Fatalf("ru filter 9 (seeding wait) = %q", got)
+	}
+	SetLanguage(LangEnglish)
+	if got := FilterName(7); got != "check_wait" {
+		t.Fatalf("en filter 7 (check wait) = %q", got)
+	}
 }
 
 func TestAllKeysTranslatedInRussian(t *testing.T) {

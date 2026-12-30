@@ -109,7 +109,9 @@ func TestFiltering(t *testing.T) {
 	check(FilterCompleted, 1)
 	check(FilterStopped, 2)
 	check(FilterError, 1)
-	check(FilterWaiting, 1)
+	check(FilterDownloadWait, 1)
+	check(FilterCheckWait, 0)
+	check(FilterSeedingWait, 0)
 
 	s.SetFilter(FilterAll)
 	s.SetQuery("DL")

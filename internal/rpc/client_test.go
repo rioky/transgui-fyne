@@ -61,6 +61,43 @@ func TestSessionIDRetry(t *testing.T) {
 	}
 }
 
+// TestDoRequestRetriesAfterReset checks a connection reset mid-flight
+// (server restarted, idle keep-alive dropped) is retried inside one
+// doRequest instead of surfacing as a failed poll.
+func TestDoRequestRetriesAfterReset(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Fatal("response writer is not a hijacker")
+			}
+			conn, _, err := hj.Hijack()
+			if err != nil {
+				t.Fatalf("hijack: %v", err)
+			}
+			_ = conn.Close() // reset before any response bytes
+			return
+		}
+		_, _ = w.Write([]byte(`{"arguments":{"rpc-version":16,"version":"4.0.0"},"result":"success"}`))
+	}))
+	defer srv.Close()
+	waitForServer(t, srv.URL)
+
+	c := NewClient(srv.URL, "", "")
+	info, err := c.SessionGet()
+	if err != nil {
+		t.Fatalf("SessionGet after reset: %v", err)
+	}
+	if info.RPCVersion != 16 {
+		t.Fatalf("RPCVersion = %d, want 16", info.RPCVersion)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2 (one reset retry)", calls)
+	}
+}
+
 func TestGzipResponse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Accept-Encoding") != "gzip" {
