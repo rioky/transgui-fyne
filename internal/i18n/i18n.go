@@ -116,6 +116,8 @@ const (
 	KeyLabelFilesToggleHint        = "label.files_toggle_hint"
 	KeyLabelFilesToggleButton      = "label.files_toggle_button"
 	KeyLabelAboutText              = "label.about_text"
+	KeyLabelAboutOriginal          = "label.about_original"
+	KeyLabelAboutThisProject       = "label.about_this_project"
 
 	KeyColName                      = "col.name"
 	KeyColStatus                    = "col.status"
@@ -469,6 +471,8 @@ var translations = map[string]map[string]string{
 		KeyLabelFilesToggleHint:         "Select a file, then toggle its wanted flag:",
 		KeyLabelFilesToggleButton:       "Toggle wanted (selected file)",
 		KeyLabelAboutText:               "Transmission Remote GUI (Fyne) %s — Go + Fyne rewrite of Transmission Remote GUI 5.18.0.",
+		KeyLabelAboutOriginal:          "Original Transmission Remote GUI:",
+		KeyLabelAboutThisProject:       "This (Fyne) version:",
 		KeyColName:                      "Name",
 		KeyColStatus:                    "Status",
 		KeyColProgress:                  "Progress",
@@ -806,6 +810,8 @@ var translations = map[string]map[string]string{
 		KeyLabelFilesToggleHint:         "Выберите файл, затем переключите флаг желаемого:",
 		KeyLabelFilesToggleButton:       "Переключить желаемый (выбранный файл)",
 		KeyLabelAboutText:               "Transmission Remote GUI (Fyne) %s — переписанная на Go + Fyne версия Transmission Remote GUI 5.18.0.",
+		KeyLabelAboutOriginal:          "Оригинальный Transmission Remote GUI:",
+		KeyLabelAboutThisProject:       "Эта (Fyne) версия:",
 		KeyColName:                      "Имя",
 		KeyColStatus:                    "Статус",
 		KeyColProgress:                  "Прогресс",

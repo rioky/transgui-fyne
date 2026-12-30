@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -623,18 +624,36 @@ func clampDialogSize(v, min, max int) int {
 	return v
 }
 
+// aboutLinkRow renders a heading above a clickable URL for the
+// About tab (the original app's repo and this Fyne rewrite's repo).
+func aboutLinkRow(heading, rawURL string) fyne.CanvasObject {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed == nil {
+		return widget.NewLabel(rawURL)
+	}
+	return container.NewVBox(
+		widget.NewLabel(heading),
+		widget.NewHyperlink(rawURL, parsed),
+	)
+}
+
 // showSettingsTabbed opens the unified Settings dialog (M13) with
 // Connection, Server, Appearance and About tabs. Desktop size is
 // settingsDialogSize(window); mobile ~90% of the window (via dialogSize).
 func (c *controller) showSettingsTabbed() {
 	aboutLabel := widget.NewLabel(fmt.Sprintf(i18n.T(i18n.KeyLabelAboutText), Version))
 	aboutLabel.Wrapping = fyne.TextWrapWord
+	aboutContent := container.NewVBox(
+		aboutLabel,
+		aboutLinkRow(i18n.T(i18n.KeyLabelAboutOriginal), "https://github.com/transmission-remote-gui/transgui"),
+		aboutLinkRow(i18n.T(i18n.KeyLabelAboutThisProject), "https://github.com/rioky/transgui-fyne"),
+	)
 	tabs := container.NewAppTabs(
 		container.NewTabItem(i18n.T(i18n.KeyDialogConnectionSettings), c.buildConnectionSettings()),
 		container.NewTabItem(i18n.T(i18n.KeyDialogServerSettings), c.buildServerSettingsContent()),
 		container.NewTabItem(i18n.T(i18n.KeyDialogAppearance), c.buildAppearanceContent()),
 		container.NewTabItem(i18n.T(i18n.KeyDialogHotkeys), c.buildHotkeysContent()),
-		container.NewTabItem(i18n.T(i18n.KeyDialogAbout), container.NewVScroll(aboutLabel)),
+		container.NewTabItem(i18n.T(i18n.KeyDialogAbout), container.NewVScroll(aboutContent)),
 	)
 	tabs.SetTabLocation(container.TabLocationTop)
 	d := dialog.NewCustom(i18n.T(i18n.KeySettings), i18n.T(i18n.KeyLabelClose), tabs, c.window)
