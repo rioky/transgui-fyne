@@ -6,7 +6,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 
 	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
@@ -64,11 +63,13 @@ func TestM19TransferAndTorrentPairs(t *testing.T) {
 	}
 
 	torrent := torrentPairs(g)
-	if len(torrent)%4 != 0 {
-		t.Fatalf("torrentPairs len = %d, want multiple of 4", len(torrent))
+	if len(torrent) != 21 {
+		t.Fatalf("torrentPairs len = %d, want 21 (incl. comment)", len(torrent))
 	}
-	if len(torrent) != 20 {
-		t.Fatalf("torrentPairs len = %d, want 20", len(torrent))
+	// Comment is an ordinary pair, last in the grid.
+	last := torrent[len(torrent)-1]
+	if last.label != i18n.T(i18n.KeyGenComment) || last.value != "https://example.com/info" {
+		t.Fatalf("torrentPairs last pair = %+v, want comment pair", last)
 	}
 	if len(torrent) == 0 || torrent[0].label != i18n.T(i18n.KeyGenName) {
 		t.Fatalf("torrentPairs first label = %q, want %q", torrent[0].label, i18n.T(i18n.KeyGenName))
@@ -213,12 +214,13 @@ func TestM19BuildGeneralViewCommentLink(t *testing.T) {
 		if !ok || len(box.Objects) == 0 {
 			t.Fatalf("buildGeneralView = %T, want *fyne.Container with objects", v)
 		}
-		// Last child is the comment row (label + value).
-		row, ok := box.Objects[len(box.Objects)-1].(*fyne.Container)
-		if !ok || len(row.Objects) < 2 {
-			t.Fatalf("comment row = %T, want *fyne.Container with 2 objects", box.Objects[len(box.Objects)-1])
+		// The Torrent grid is last; the comment pair is its last pair,
+		// so its value cell is the grid's last object.
+		grid, ok := box.Objects[len(box.Objects)-1].(*fyne.Container)
+		if !ok || len(grid.Objects) == 0 {
+			t.Fatalf("torrent grid = %T, want *fyne.Container with objects", box.Objects[len(box.Objects)-1])
 		}
-		return row.Objects[1]
+		return grid.Objects[len(grid.Objects)-1]
 	}
 
 	got := commentValue(t, buildGeneralView(nil, sampleGeneralInfo()))
@@ -228,7 +230,7 @@ func TestM19BuildGeneralViewCommentLink(t *testing.T) {
 	g := sampleGeneralInfo()
 	g.Comment = "plain comment, not a URL"
 	got = commentValue(t, buildGeneralView(nil, g))
-	if _, ok := got.(*widget.Label); !ok {
-		t.Fatalf("plain comment value = %T, want *widget.Label", got)
+	if cell, ok := got.(*generalCell); !ok || cell.text != "plain comment, not a URL" {
+		t.Fatalf("plain comment value = %#v, want *generalCell with the comment text", got)
 	}
 }

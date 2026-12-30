@@ -884,10 +884,14 @@ func transferPairs(g *model.GeneralInfo) []generalPair {
 	return pairs
 }
 
-// torrentPairs returns the 20 base Torrent-section pairs (multiple of 2,
-// for a GridWithColumns(4) = 2 pairs per row; also a multiple of 4),
-// plus a Primary MIME type pair when one is reported (transmission-lt
-// primary_mime_type; "" = unknown).
+// torrentPairs returns the 21 base Torrent-section pairs for the
+// GridWithColumns(4) Torrent grid (2 pairs per row; an odd count
+// leaves the last row half empty, as the conditional MIME pair
+// already did), plus a Primary MIME type
+// pair when one is reported (transmission-lt primary_mime_type;
+// "" = unknown). The comment is a plain pair like the others (one
+// line, truncated, "-" when empty); buildGeneralView swaps its value
+// cell for the clickable commentLink when it is an http(s) URL.
 func torrentPairs(g *model.GeneralInfo) []generalPair {
 	if g == nil {
 		return nil
@@ -925,6 +929,7 @@ func torrentPairs(g *model.GeneralInfo) []generalPair {
 	if g.PrimaryMimeType != "" {
 		pairs = append(pairs, generalPair{i18n.T(i18n.KeyGenPrimaryMimeType), g.PrimaryMimeType})
 	}
+	pairs = append(pairs, generalPair{i18n.T(i18n.KeyGenComment), truncate(singleLineComment(g.Comment), 200)})
 	return pairs
 }
 
@@ -1028,14 +1033,6 @@ func addGeneralPairs(grid *fyne.Container, pairs []generalPair, rowHeight func()
 		}
 		grid.Add(newGeneralCell(value, rowHeight))
 	}
-}
-
-// singleLineLabel returns a non-wrapping label that clips with an
-// ellipsis instead of growing to multiple lines.
-func singleLineLabel(text string) *widget.Label {
-	lbl := widget.NewLabel(text)
-	lbl.Truncation = fyne.TextTruncateEllipsis
-	return lbl
 }
 
 // singleLineComment collapses every whitespace run (including the
@@ -1142,9 +1139,10 @@ func (r *generalSectionHeaderRenderer) Objects() []fyne.CanvasObject {
 }
 
 // buildGeneralView builds the General tab content: a Transfer grid
-// (GridWithColumns(6)), a Torrent grid (GridWithColumns(4)) and a
-// full-width comment row below them. Both section headers are bold,
-// centred and on a background distinct from the pane.
+// (GridWithColumns(6)) and a Torrent grid (GridWithColumns(4)),
+// including the comment as an ordinary pair in the Torrent grid.
+// Both section headers are bold, centred and on a background
+// distinct from the pane.
 func buildGeneralView(c *controller, g *model.GeneralInfo) fyne.CanvasObject {
 	var rowHeight func() int
 	if c != nil {
@@ -1157,31 +1155,17 @@ func buildGeneralView(c *controller, g *model.GeneralInfo) fyne.CanvasObject {
 	torrentHeader := newGeneralSectionHeader(i18n.T(i18n.KeyLabelGeneralTorrent))
 	torrentGrid := container.NewGridWithColumns(4)
 	addGeneralPairs(torrentGrid, torrentPairs(g), rowHeight)
-
-	// Comment: one line only, like the original app's single-line
-	// label. Embedded newlines collapse to spaces and the text is
-	// truncated; an empty comment reserves no row at all instead of
-	// a "-" placeholder.
-	comment := ""
-	if g != nil {
-		comment = singleLineComment(g.Comment)
-	}
-	if comment == "" {
-		return container.NewVBox(transferHeader, transferGrid, torrentHeader, torrentGrid)
-	}
-	var commentValue fyne.CanvasObject
-	if isHTTPURL(comment) {
-		if parsed, err := url.Parse(comment); err == nil {
-			commentValue = newCommentLink(comment, parsed, c)
-		} else {
-			commentValue = singleLineLabel(truncate(comment, 200))
+	// The comment is the last pair; when it is an http(s) URL, swap
+	// its plain value cell for the clickable commentLink.
+	if g != nil && len(torrentGrid.Objects) > 0 {
+		if comment := singleLineComment(g.Comment); isHTTPURL(comment) {
+			if parsed, err := url.Parse(comment); err == nil {
+				torrentGrid.Objects[len(torrentGrid.Objects)-1] = newCommentLink(comment, parsed, c)
+			}
 		}
-	} else {
-		commentValue = singleLineLabel(truncate(comment, 200))
 	}
-	commentRow := container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyGenComment)), commentValue)
 
-	return container.NewVBox(transferHeader, transferGrid, torrentHeader, torrentGrid, commentRow)
+	return container.NewVBox(transferHeader, transferGrid, torrentHeader, torrentGrid)
 }
 
 // setPeerCell fills one peer-table cell: Progress (col 3) as a
