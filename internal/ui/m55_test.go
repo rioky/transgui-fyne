@@ -7,8 +7,8 @@ import "testing"
 // prefix, transmission-lt's self-named version passes through.
 func TestM55DisplayServerVersion(t *testing.T) {
 	cases := map[string]string{
-		"4.1.4 (0)":         "Transmission 4.1.4 (0)",
-		"transmission-lt 0.2.3": "transmission-lt 0.2.3",
+		"4.1.4 (0)":          "Transmission 4.1.4 (0)",
+		"lt 0.2.3":           "lt 0.2.3",
 		"Transmission 4.0.0": "Transmission 4.0.0",
 	}
 	for in, want := range cases {
