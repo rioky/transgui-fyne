@@ -4,6 +4,8 @@ package ui
 
 import (
 	"fmt"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,34 +25,34 @@ import (
 )
 
 const (
-	prefRPCURL         = "rpc.url"
-	prefUsername       = "rpc.username"
-	prefPassword       = "rpc.password"
-	prefProfiles       = "rpc.profiles"
-	prefActiveProfile  = "rpc.activeProfile"
-	prefTimeoutSeconds = "rpc.timeoutSeconds"
-	prefPathMappings   = "pathMappings"
-	prefInterval       = "poll.intervalSeconds"
-	prefVisibleColumns = "ui.visibleColumns"
-	prefColumnWidths   = "ui.columnWidths"
-	prefThemeVariant   = "ui.themeVariant"
-	prefLanguage       = "ui.language"
-	prefRowHeight      = "ui.rowHeight"
-	prefShowFilters    = "ui.showFilters"
-	prefFontScale      = "ui.fontScale"
-	prefDetailsOffset  = "ui.detailsOffset" // VSplit fraction for the details pane (1.0 = pane at min size)
-	prefWindowWidth    = "ui.windowWidth"    // desktop window width in px, restored on startup
-	prefWindowHeight   = "ui.windowHeight"   // desktop window height in px, restored on startup
-	prefWindowX        = "ui.windowX"        // desktop window top-left X, restored on startup
-	prefWindowY        = "ui.windowY"        // desktop window top-left Y, restored on startup
-	prefWindowPosition = "ui.windowPosition" // a position was saved (X/Y are meaningful)
+	prefRPCURL          = "rpc.url"
+	prefUsername        = "rpc.username"
+	prefPassword        = "rpc.password"
+	prefProfiles        = "rpc.profiles"
+	prefActiveProfile   = "rpc.activeProfile"
+	prefTimeoutSeconds  = "rpc.timeoutSeconds"
+	prefPathMappings    = "pathMappings"
+	prefInterval        = "poll.intervalSeconds"
+	prefVisibleColumns  = "ui.visibleColumns"
+	prefColumnWidths    = "ui.columnWidths"
+	prefThemeVariant    = "ui.themeVariant"
+	prefLanguage        = "ui.language"
+	prefRowHeight       = "ui.rowHeight"
+	prefShowFilters     = "ui.showFilters"
+	prefFontScale       = "ui.fontScale"
+	prefDetailsOffset   = "ui.detailsOffset"   // VSplit fraction for the details pane (1.0 = pane at min size)
+	prefWindowWidth     = "ui.windowWidth"     // desktop window width in px, restored on startup
+	prefWindowHeight    = "ui.windowHeight"    // desktop window height in px, restored on startup
+	prefWindowX         = "ui.windowX"         // desktop window top-left X, restored on startup
+	prefWindowY         = "ui.windowY"         // desktop window top-left Y, restored on startup
+	prefWindowPosition  = "ui.windowPosition"  // a position was saved (X/Y are meaningful)
 	prefWindowMaximized = "ui.windowMaximized" // restore maximized on startup
-	prefNotifications  = "ui.notifications" // desktop completion popups (default true)
-	prefAutostart      = "ui.autostart"      // start hidden at login (default false)
-	prefSortField      = "ui.sortField"      // main-grid sort field (model.SortField), restored on startup
-	prefSortDesc       = "ui.sortDesc"       // main-grid sort direction, restored on startup
-	prefHotkeys        = "ui.hotkeys"        // JSON map of hotkey action id -> binding string
-	defaultInterval    = 5 // desktop default poll interval (seconds)
+	prefNotifications   = "ui.notifications"   // desktop completion popups (default true)
+	prefAutostart       = "ui.autostart"       // start hidden at login (default false)
+	prefSortField       = "ui.sortField"       // main-grid sort field (model.SortField), restored on startup
+	prefSortDesc        = "ui.sortDesc"        // main-grid sort direction, restored on startup
+	prefHotkeys         = "ui.hotkeys"         // JSON map of hotkey action id -> binding string
+	defaultInterval     = 5                    // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
 	// background polling is cheaper / less chatty than on desktop
 	// (SPEC section 6: 15-30s in background). Users can still change it
@@ -114,6 +116,20 @@ func init() {
 }
 
 func Run() {
+	// Bound the heap: with the default GOGC=100 the heap target is
+	// 2x the live set, so RSS creeps up over a long session even
+	// though the torrent set is constant, and freed pages are not
+	// returned to the OS right away. GOGC=50 cuts the headroom to
+	// 1.5x the live set (more frequent, slightly longer GCs, but
+	// a lower steady-state RSS). No hard SetMemoryLimit: it is a
+	// soft heap cap, and if the live set ever passes it (a huge
+	// Files tree), the GC just churns at the cap instead of the
+	// heap growing past it. A fully manual GC
+	// (SetGCPercent(-1) + runtime.GC on a timer) was rejected:
+	// each poll allocates transient snapshots, so the heap would
+	// balloon between ticks; pollOnce still forces a GC every 30
+	// polls to drop big one-off allocations (file trees, details).
+	debug.SetGCPercent(50)
 	// Create the app first: isMobileDevice() reads
 	// fyne.CurrentDevice(), which needs the current app, and the
 	// single-instance probe below is desktop-only. Creating the
@@ -258,17 +274,17 @@ type controller struct {
 	groups            []model.BandwidthGroup
 	selectedGroup     string // group shown in the Groups editor ("" = none selected)
 	suppressGroupEdit bool
-	detailsTab             int                                // active details tab: 0 General, 1 Settings, 2 Peers, 3 Files, 4 Trackers
-	detailsTabs            *container.AppTabs                 // desktop details tabs (nil on mobile)
-	detailsPane            fyne.CanvasObject                  // desktop details pane (header + tabs); hidden with no selection
-	detailsSplit           *detailsSplit                      // custom vertical split above the details pane (draggable height)
-	sidebarSearch          *widget.Entry                      // desktop sidebar search entry
-	mobileSearch           *widget.Entry                      // mobile filters-panel search entry
-	mainSplit              *container.Split                   // M13: resizable sidebar/table HSplit
-	freeSpaceLabel         *widget.Label                      // M10: bottom status bar free-space label (desktop)
-	serverDownloadDir      string                             // M19: last known server downloadDir, for shortening sidebar locations
-	mobileConnected        bool                               // mobile status bar: last poll succeeded
-	mobileFreeSpace        string                             // mobile status bar: formatted free space ("" when unknown)
+	detailsTab        int                // active details tab: 0 General, 1 Settings, 2 Peers, 3 Files, 4 Trackers
+	detailsTabs       *container.AppTabs // desktop details tabs (nil on mobile)
+	detailsPane       fyne.CanvasObject  // desktop details pane (header + tabs); hidden with no selection
+	detailsSplit      *detailsSplit      // custom vertical split above the details pane (draggable height)
+	sidebarSearch     *widget.Entry      // desktop sidebar search entry
+	mobileSearch      *widget.Entry      // mobile filters-panel search entry
+	mainSplit         *container.Split   // M13: resizable sidebar/table HSplit
+	freeSpaceLabel    *widget.Label      // M10: bottom status bar free-space label (desktop)
+	serverDownloadDir string             // M19: last known server downloadDir, for shortening sidebar locations
+	mobileConnected   bool               // mobile status bar: last poll succeeded
+	mobileFreeSpace   string             // mobile status bar: formatted free space ("" when unknown)
 
 	// M8: server profiles, timeout and path mappings.
 	profiles       []ServerProfile
@@ -374,39 +390,39 @@ type controller struct {
 	suppressGeneralEdit     bool
 	generalEditControls     []fyne.CanvasObject
 	// Groups editor (Settings tab, below the torrent editor).
-	groupSelect        *widget.Select
-	groupDownEntry     *widget.Entry
-	groupDownEnabled   *widget.Check
-	groupUpEntry       *widget.Entry
-	groupUpEnabled     *widget.Check
-	groupHonors        *widget.Check
-	groupNewNameEntry  *widget.Entry
-	groupCreateBtn     *widget.Button
-	peerTable               *widget.Table
-	fileTable               *widget.Table
-	fileTreeHolder          *fyne.Container // wraps fileTable so it can be rebuilt on file load
-	trackerTable            *widget.Table
-	detailPeers             []model.Peer
-	detailFiles             *model.TorrentFiles
-	detailTrackers          []model.Tracker
-	detailGeneral           *model.GeneralInfo
-	selectedFilePath        string    // full daemon-relative path of the selected file in the file tree
-	addState                *addState // pending list of the open Add dialog (nil when closed)
+	groupSelect       *widget.Select
+	groupDownEntry    *widget.Entry
+	groupDownEnabled  *widget.Check
+	groupUpEntry      *widget.Entry
+	groupUpEnabled    *widget.Check
+	groupHonors       *widget.Check
+	groupNewNameEntry *widget.Entry
+	groupCreateBtn    *widget.Button
+	peerTable         *widget.Table
+	fileTable         *widget.Table
+	fileTreeHolder    *fyne.Container // wraps fileTable so it can be rebuilt on file load
+	trackerTable      *widget.Table
+	detailPeers       []model.Peer
+	detailFiles       *model.TorrentFiles
+	detailTrackers    []model.Tracker
+	detailGeneral     *model.GeneralInfo
+	selectedFilePath  string    // full daemon-relative path of the selected file in the file tree
+	addState          *addState // pending list of the open Add dialog (nil when closed)
 }
 
 func newController(a fyne.App, w fyne.Window) *controller {
 	c := &controller{
-		app:          a,
-		window:       w,
-		store:        model.NewStore(),
-		trigger:      make(chan struct{}, 1),
-		stop:         make(chan struct{}),
-		resume:       make(chan struct{}, 1),
-		isMobile:     isMobileDevice(),
-		mobileCards:  make(map[fyne.CanvasObject]*mobileCard),
+		app:         a,
+		window:      w,
+		store:       model.NewStore(),
+		trigger:     make(chan struct{}, 1),
+		stop:        make(chan struct{}),
+		resume:      make(chan struct{}, 1),
+		isMobile:    isMobileDevice(),
+		mobileCards: make(map[fyne.CanvasObject]*mobileCard),
 		selectedIDs: make(map[int64]bool),
 		selectedRow: -1,
-		fontScale:    14,
+		fontScale:   14,
 	}
 	c.loadSettings()
 	return c
@@ -1651,6 +1667,14 @@ func (c *controller) onPollError(err error) {
 	})
 }
 
+// periodicGCInterval is how often pollOnce forces a GC, in polls
+// (30 polls = ~2.5 minutes at the 5s desktop interval).
+const periodicGCInterval = 30
+
+func shouldPeriodicGC(pollCount int) bool {
+	return pollCount > 0 && pollCount%periodicGCInterval == 0
+}
+
 func (c *controller) pollOnce() {
 	c.mu.Lock()
 	client := c.client
@@ -1668,6 +1692,12 @@ func (c *controller) pollOnce() {
 	c.pollFailures.Store(0)
 	c.mobileConnected = true
 	c.pollCount++
+	if shouldPeriodicGC(c.pollCount) {
+		// Drop freed pages after big one-off allocations (file
+		// trees, detail fetches); the GOGC=50 setting in Run()
+		// keeps the steady state bounded.
+		go runtime.GC()
+	}
 	// Capture previous state before ApplySnapshot overwrites it, so
 	// completion transitions (downloading -> seeding) can notify.
 	prevByID := make(map[int64]model.Torrent, len(torrents))
