@@ -1,4 +1,4 @@
-//go:build !windows && !android
+//go:build !windows && !android && !darwin
 
 package ui
 
@@ -7,11 +7,11 @@ import (
 	"github.com/go-gl/glfw/v3.4/glfw"
 )
 
-// Non-Windows maximize fills the primary monitor's video-mode
-// rectangle (GLFW has no SetAttrib entry for MAXIMIZED; X11/Wayland
-// maximize would need a client message). Restoring uses the saved
-// size/position prefs on next launch.
-func setWindowMaximizedImpl(w fyne.Window, maximized bool) {
+// setWindowMaximizedFill fills the primary monitor's video-mode
+// rectangle. Used where a real maximize call is not available
+// (Wayland, BSDs). Restoring uses the saved size/position prefs
+// on next launch.
+func setWindowMaximizedFill(w fyne.Window, maximized bool) {
 	if !maximized {
 		return
 	}
