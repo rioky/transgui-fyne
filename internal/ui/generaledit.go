@@ -313,8 +313,7 @@ func (c *controller) applyGeneralFields(fields map[string]any) {
 	go func() {
 		err := c.currentClient().TorrentSetFields([]int64{id}, fields)
 		fyne.Do(func() {
-			if err != nil && c.detailsStatus != nil {
-				c.detailsStatus.SetText(fmt.Sprintf("Set failed: %v", err))
+			if err != nil {
 				if c.window != nil {
 					dialog.ShowError(err, c.window)
 				}
@@ -330,9 +329,6 @@ func (c *controller) applyGeneralFields(fields map[string]any) {
 // details so the entry shows the stored value again.
 func (c *controller) onGeneralEntryError(err error) {
 	id := c.selectedID
-	if c.detailsStatus != nil {
-		c.detailsStatus.SetText(fmt.Sprintf("Set failed: %v", err))
-	}
 	if c.window != nil {
 		dialog.ShowError(err, c.window)
 	}
@@ -568,9 +564,7 @@ func (c *controller) refreshGroups() {
 		groups, err := client.GroupGet()
 		fyne.Do(func() {
 			if err != nil {
-				if c.detailsStatus != nil {
-					c.detailsStatus.SetText(fmt.Sprintf("Groups: %v", err))
-				}
+
 				return
 			}
 			c.groups = groups
@@ -637,9 +631,7 @@ func (c *controller) applyGroupFields(fields map[string]any) {
 		err := c.currentClient().GroupSet(name, fields)
 		fyne.Do(func() {
 			if err != nil {
-				if c.detailsStatus != nil {
-					c.detailsStatus.SetText(fmt.Sprintf("Group set failed: %v", err))
-				}
+
 				if c.window != nil {
 					dialog.ShowError(err, c.window)
 				}
@@ -686,9 +678,7 @@ func (c *controller) createGroup() {
 		err := c.currentClient().GroupSet(name, nil)
 		fyne.Do(func() {
 			if err != nil {
-				if c.detailsStatus != nil {
-					c.detailsStatus.SetText(fmt.Sprintf("Group create failed: %v", err))
-				}
+
 				if c.window != nil {
 					dialog.ShowError(err, c.window)
 				}

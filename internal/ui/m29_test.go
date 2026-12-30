@@ -60,7 +60,6 @@ func TestM29PollFailuresBackoff(t *testing.T) {
 		selectedRow:    -1,
 		statusLabel:    widget.NewLabel("starting"),
 		freeSpaceLabel: widget.NewLabel("Free space: unavailable"),
-		detailsStatus:  widget.NewLabel(""),
 		generalLabel:   widget.NewLabel(""),
 		isMobile:       false,
 		interval:       5 * time.Second,

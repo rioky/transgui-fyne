@@ -112,7 +112,6 @@ const (
 	KeyLabelRemoveConfirmText      = "label.remove_confirm_text"
 	KeyLabelVerifyConfirmText      = "label.verify_confirm_text"
 	KeyLabelStarting               = "label.starting"
-	KeyLabelTorrentDetails         = "label.torrent_details"
 	KeyLabelFilesToggleHint        = "label.files_toggle_hint"
 	KeyLabelFilesToggleButton      = "label.files_toggle_button"
 	KeyLabelAboutText              = "label.about_text"
@@ -467,7 +466,6 @@ var translations = map[string]map[string]string{
 		KeyLabelRemoveConfirmText:       "This removes the torrent from the daemon. Uncheck to keep the local files.",
 		KeyLabelVerifyConfirmText:       "This re-checks the torrent's data on the daemon.",
 		KeyLabelStarting:                "Starting…",
-		KeyLabelTorrentDetails:          "Torrent details",
 		KeyLabelFilesToggleHint:         "Select a file, then toggle its wanted flag:",
 		KeyLabelFilesToggleButton:       "Toggle wanted (selected file)",
 		KeyLabelAboutText:               "Transmission Remote GUI (Fyne) %s — Go + Fyne rewrite of Transmission Remote GUI 5.18.0.",
@@ -806,7 +804,6 @@ var translations = map[string]map[string]string{
 		KeyLabelRemoveConfirmText:       "Торрент будет удалён из демона. Снимите отметку, чтобы сохранить локальные файлы.",
 		KeyLabelVerifyConfirmText:       "Данные торрента будут перепроверены на демоне.",
 		KeyLabelStarting:                "Запуск…",
-		KeyLabelTorrentDetails:          "Детали торрента",
 		KeyLabelFilesToggleHint:         "Выберите файл, затем переключите флаг желаемого:",
 		KeyLabelFilesToggleButton:       "Переключить желаемый (выбранный файл)",
 		KeyLabelAboutText:               "Transmission Remote GUI (Fyne) %s — переписанная на Go + Fyne версия Transmission Remote GUI 5.18.0.",

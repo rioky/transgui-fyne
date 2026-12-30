@@ -99,7 +99,6 @@ func TestM18OnHighlightedStaleHoverSelectsRow(t *testing.T) {
 		selectedIDs: make(map[int64]bool),
 		anchorID: 0,
 		selectedRow:   -1,
-		detailsStatus: widget.NewLabel(""),
 		client:        rpc.NewClient("http://127.0.0.1:1/transmission/rpc", "", ""),
 	}
 	c.store.ApplySnapshot([]model.Torrent{
@@ -145,7 +144,6 @@ func TestM18OnHighlightedRecentHoverDoesNotSelect(t *testing.T) {
 		selectedIDs: make(map[int64]bool),
 		anchorID: 0,
 		selectedRow:   -1,
-		detailsStatus: widget.NewLabel(""),
 		client:        rpc.NewClient("http://127.0.0.1:1/transmission/rpc", "", ""),
 	}
 	c.store.ApplySnapshot([]model.Torrent{

@@ -2,17 +2,15 @@ package ui
 
 import (
 	"fmt"
-	"image/color"
-	"net/url"
-	"strings"
-	"sync"
-
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+	"image/color"
+	"net/url"
+	"strings"
 
 	"transgui-fyne/internal/i18n"
 	"transgui-fyne/internal/model"
@@ -80,7 +78,6 @@ func (c *controller) applyRowHeight() {
 }
 
 func (c *controller) buildDetailsPane() fyne.CanvasObject {
-	c.detailsStatus = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
 	c.generalLabel = widget.NewLabel(i18n.T(i18n.KeyLabelNoTorrentSelected))
 	c.generalHolder = container.NewMax(c.generalLabel)
 	c.prioritySelect = widget.NewSelect(priorityOptions(), c.onPriorityChanged)
@@ -186,21 +183,13 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 			}
 		}
 	}
-	// No Refresh button: the poll loop refreshes peers/trackers
-	// (and the status bar) on its interval; general/files load on
-	// selection change.
-	header := container.NewHBox(
-		widget.NewLabel(i18n.T(i18n.KeyLabelTorrentDetails)),
-		c.detailsStatus,
-	)
-	// Border, not VBox: tabs are the centre and expand to fill the
-	// remaining pane height (header on top), instead of getting only
-	// their minimum height (which showed one table row). The pane's
-	// height is controlled by the VSplit in build() (draggable
-	// divider, ui.detailsOffset), not a fixed layout here.
-	details := container.NewBorder(header, nil, nil, nil, tabs)
-	c.detailsPane = details
-	return details
+	// No Refresh button and no header line above the tabs: the
+	// poll loop refreshes peers/trackers on its interval, and the
+	// pane is just the tabs, so the divider height goes to the
+	// tables. (Pane height is controlled by the VSplit in build(),
+	// not a fixed layout here.)
+	c.detailsPane = tabs
+	return tabs
 }
 
 // loadDetails fetches General, Peers, Files and Trackers for id in a
@@ -208,11 +197,6 @@ func (c *controller) buildDetailsPane() fyne.CanvasObject {
 func (c *controller) loadDetails(id int64) {
 	c.detailGen.Add(1)
 	gen := c.detailGen.Load()
-	fyne.Do(func() {
-		if gen == c.detailGen.Load() && c.detailsStatus != nil {
-			c.detailsStatus.SetText(fmt.Sprintf("Loading details for torrent %d…", id))
-		}
-	})
 	// Fetch all four in parallel and apply each result as soon as
 	// it lands: waiting for all four before applying anything made
 	// the visible tab wait for the slowest call (usually Files
@@ -222,20 +206,12 @@ func (c *controller) loadDetails(id int64) {
 	// click on the next torrent takes effect immediately and
 	// the old answers drop one by one as they arrive.
 	client := c.currentClient()
-	var mu sync.Mutex
-	var errGeneral, errPeers, errFiles, errTrackers error
-	var wg sync.WaitGroup
-	wg.Add(4)
 	go func() {
-		defer wg.Done()
 		general, err := client.GetGeneralInfo(id)
 		fyne.Do(func() {
 			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
 				return
 			}
-			mu.Lock()
-			errGeneral = err
-			mu.Unlock()
 			if err != nil {
 				return
 			}
@@ -257,15 +233,11 @@ func (c *controller) loadDetails(id int64) {
 		})
 	}()
 	go func() {
-		defer wg.Done()
 		peers, err := client.GetPeers(id)
 		fyne.Do(func() {
 			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
 				return
 			}
-			mu.Lock()
-			errPeers = err
-			mu.Unlock()
 			if err == nil {
 				c.detailPeers = peers
 				// Only the visible tab re-lays out; the other
@@ -278,15 +250,11 @@ func (c *controller) loadDetails(id int64) {
 		})
 	}()
 	go func() {
-		defer wg.Done()
 		files, err := client.GetFiles(id)
 		fyne.Do(func() {
 			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
 				return
 			}
-			mu.Lock()
-			errFiles = err
-			mu.Unlock()
 			if err == nil {
 				c.detailFiles = files
 				if c.detailsTab == 3 {
@@ -296,45 +264,16 @@ func (c *controller) loadDetails(id int64) {
 		})
 	}()
 	go func() {
-		defer wg.Done()
 		trackers, err := client.GetTrackers(id)
 		fyne.Do(func() {
 			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
 				return
 			}
-			mu.Lock()
-			errTrackers = err
-			mu.Unlock()
 			if err == nil {
 				c.detailTrackers = trackers
 				if c.detailsTab == 4 && c.trackerTable != nil {
 					c.trackerTable.Refresh()
 				}
-			}
-		})
-	}()
-	// Final status only once all four have landed; the fyne.Do
-	// queue is FIFO, so this runs after the fetch applies above.
-	go func() {
-		wg.Wait()
-		fyne.Do(func() {
-			if gen != c.detailGen.Load() || !c.hasSelection || c.selectedID != id {
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			switch {
-			case errGeneral != nil:
-				c.detailsStatus.SetText(fmt.Sprintf("Details error: %v", errGeneral))
-			case errPeers != nil:
-				c.detailsStatus.SetText(fmt.Sprintf("Peers error: %v", errPeers))
-			case errFiles != nil:
-				c.detailsStatus.SetText(fmt.Sprintf("Files error: %v", errFiles))
-			case errTrackers != nil:
-				c.detailsStatus.SetText(fmt.Sprintf("Trackers error: %v", errTrackers))
-			default:
-				c.detailsStatus.SetText(fmt.Sprintf("Loaded: %d peers, %d files, %d trackers",
-					len(c.detailPeers), len(c.detailFiles.Files), len(c.detailTrackers)))
 			}
 		})
 	}()
@@ -401,7 +340,6 @@ func (c *controller) refreshPeersTrackers() {
 				if err == nil {
 					err = errTrackers
 				}
-				c.detailsStatus.SetText(fmt.Sprintf("Details refresh error: %v", err))
 			}
 		})
 	}()
@@ -431,7 +369,6 @@ func (c *controller) onPriorityChanged(name string) {
 		err := c.currentClient().TorrentSet([]int64{id}, priority)
 		fyne.Do(func() {
 			if err != nil {
-				c.detailsStatus.SetText(fmt.Sprintf("Set priority failed: %v", err))
 				dialog.ShowError(err, c.window)
 				c.suppressPriority = true
 				if c.detailGeneral != nil {
@@ -439,7 +376,6 @@ func (c *controller) onPriorityChanged(name string) {
 				}
 				c.suppressPriority = false
 			} else {
-				c.detailsStatus.SetText(fmt.Sprintf("Priority set to %s", name))
 				c.requestRefresh()
 			}
 		})
@@ -479,14 +415,11 @@ func (c *controller) setFileWanted(n *fileNode, wanted bool) {
 				if c.fileTable != nil {
 					c.fileTable.Refresh()
 				}
-				c.detailsStatus.SetText(fmt.Sprintf("Set wanted failed: %v", err))
 				dialog.ShowError(err, c.window)
 			})
 			return
 		}
-		fyne.Do(func() {
-			c.detailsStatus.SetText(fmt.Sprintf("File %d wanted set to %v", n.Index, wanted))
-		})
+		// Success: the grid already shows the new flag.
 	}()
 }
 
@@ -522,14 +455,11 @@ func (c *controller) setFilePriority(n *fileNode, priority int) {
 				if c.fileTable != nil {
 					c.fileTable.Refresh()
 				}
-				c.detailsStatus.SetText(fmt.Sprintf("Set file priority failed: %v", err))
 				dialog.ShowError(err, c.window)
 			})
 			return
 		}
-		fyne.Do(func() {
-			c.detailsStatus.SetText(fmt.Sprintf("File %d priority set to %s", n.Index, priorityName(priority)))
-		})
+		// Success: the grid already shows the new priority.
 	}()
 }
 

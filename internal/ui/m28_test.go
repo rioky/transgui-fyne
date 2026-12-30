@@ -77,12 +77,11 @@ func TestM28PollOnceClearsStoreOnDisconnect(t *testing.T) {
 	c := &controller{
 		app:            app,
 		store:          model.NewStore(),
-		selectedIDs: make(map[int64]bool),
-		anchorID: 0,
+		selectedIDs:    make(map[int64]bool),
+		anchorID:       0,
 		selectedRow:    -1,
 		statusLabel:    widget.NewLabel("starting"),
 		freeSpaceLabel: widget.NewLabel("Free space: unavailable"),
-		detailsStatus:  widget.NewLabel(""),
 		generalLabel:   widget.NewLabel(""),
 		isMobile:       false,
 		client:         rpc.NewClient(srv.URL, "", ""),
@@ -139,9 +138,9 @@ func TestM28PollOnceClearsStoreOnDisconnect(t *testing.T) {
 		t.Fatalf("after failing pollOnce: selection has=%v id=%d row=%d rows=%v, want cleared",
 			c.hasSelection, c.selectedID, c.selectedRow, c.selectedIDs)
 	}
-	if c.detailsStatus.Text != i18n.T(i18n.KeyLabelNoTorrentSelected) || c.generalLabel.Text != i18n.T(i18n.KeyLabelNoTorrentSelected) {
-		t.Fatalf("after failing pollOnce: details labels = %q / %q, want no-torrent placeholder",
-			c.detailsStatus.Text, c.generalLabel.Text)
+	if c.generalLabel.Text != i18n.T(i18n.KeyLabelNoTorrentSelected) {
+		t.Fatalf("after failing pollOnce: details label = %q, want no-torrent placeholder",
+			c.generalLabel.Text)
 	}
 
 	// Reconnect: the same row must be selectable again. Without

@@ -352,7 +352,6 @@ type controller struct {
 
 	// M3 details pane (see details.go).
 	detailGen        atomic.Int64 // generation; stale detail fetches are discarded
-	detailsStatus    *widget.Label
 	generalLabel     *widget.Label
 	generalHolder    *fyne.Container
 	prioritySelect   *widget.Select
@@ -530,9 +529,6 @@ func (c *controller) clearDetailsPane() {
 	c.detailTrackers = nil
 	c.detailGeneral = nil
 	c.selectedFilePath = ""
-	if c.detailsStatus != nil {
-		c.detailsStatus.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
-	}
 	if c.generalLabel != nil {
 		c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
 	}
@@ -1143,7 +1139,6 @@ func (c *controller) buildTable() *widget.Table {
 		c.detailFiles = nil
 		c.detailTrackers = nil
 		c.detailGeneral = nil
-		c.detailsStatus.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
 		c.generalLabel.SetText(i18n.T(i18n.KeyLabelNoTorrentSelected))
 		// Only the visible tab re-lays out; the hidden tabs
 		// refresh on tab switch (OnSelected). Every plain

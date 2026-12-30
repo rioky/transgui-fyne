@@ -129,7 +129,6 @@ func TestBuildTableUpdateCellNameSetsIconSlot(t *testing.T) {
 		anchorID: 0,
 		selectedRow:     -1,
 		rowHeight:       32,
-		detailsStatus:   widget.NewLabel(""),
 		generalLabel:    widget.NewLabel(""),
 		peerTable:       widget.NewTable(func() (int, int) { return 0, 0 }, func() fyne.CanvasObject { return widget.NewLabel("") }, func(widget.TableCellID, fyne.CanvasObject) {}),
 		trackerTable:    widget.NewTable(func() (int, int) { return 0, 0 }, func() fyne.CanvasObject { return widget.NewLabel("") }, func(widget.TableCellID, fyne.CanvasObject) {}),

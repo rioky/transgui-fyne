@@ -46,7 +46,6 @@ func TestM25OverlayPageKeysMoveSelection(t *testing.T) {
 		anchorID: 0,
 		selectedRow:   -1,
 		rowHeight:     32,
-		detailsStatus: widget.NewLabel(""),
 		generalLabel:  widget.NewLabel(""),
 		peerTable:     widget.NewTable(func() (int, int) { return 0, 0 }, func() fyne.CanvasObject { return widget.NewLabel("") }, func(widget.TableCellID, fyne.CanvasObject) {}),
 		trackerTable:  widget.NewTable(func() (int, int) { return 0, 0 }, func() fyne.CanvasObject { return widget.NewLabel("") }, func(widget.TableCellID, fyne.CanvasObject) {}),
@@ -119,7 +118,6 @@ func TestM25OverlayPageKeysOnEmptyStore(t *testing.T) {
 		anchorID: 0,
 		selectedRow:   -1,
 		rowHeight:     32,
-		detailsStatus: widget.NewLabel(""),
 		client:        rpc.NewClient("http://127.0.0.1:1/transmission/rpc", "", ""),
 	}
 	table := c.buildTable()

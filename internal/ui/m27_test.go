@@ -21,12 +21,11 @@ func TestM27OnPollErrorClearsCachedState(t *testing.T) {
 	c := &controller{
 		app:             app,
 		store:           model.NewStore(),
-		selectedIDs: make(map[int64]bool),
-		anchorID: 0,
+		selectedIDs:     make(map[int64]bool),
+		anchorID:        0,
 		selectedRow:     -1,
 		statusLabel:     widget.NewLabel("connected"),
 		freeSpaceLabel:  widget.NewLabel("Free space: 12 GB"),
-		detailsStatus:   widget.NewLabel("Loaded: 1 peers"),
 		generalLabel:    widget.NewLabel("old torrent"),
 		isMobile:        false,
 		mobileConnected: true,
@@ -73,9 +72,9 @@ func TestM27OnPollErrorClearsCachedState(t *testing.T) {
 	if c.detailPeers != nil || c.detailTrackers != nil || c.detailGeneral != nil || c.detailFiles != nil || c.selectedFilePath != "" {
 		t.Fatal("details after poll error should be cleared")
 	}
-	if c.detailsStatus.Text != i18n.T(i18n.KeyLabelNoTorrentSelected) || c.generalLabel.Text != i18n.T(i18n.KeyLabelNoTorrentSelected) {
-		t.Fatalf("details labels after poll error: %q / %q, want no-torrent placeholder",
-			c.detailsStatus.Text, c.generalLabel.Text)
+	if c.generalLabel.Text != i18n.T(i18n.KeyLabelNoTorrentSelected) {
+		t.Fatalf("details label after poll error: %q, want no-torrent placeholder",
+			c.generalLabel.Text)
 	}
 	if c.serverVersion != "" || c.serverRPCVersion != 0 || c.serverDownloadDir != "" || c.locationFetchFailed || c.pollCount != 0 {
 		t.Fatalf("server metadata after poll error: %q %d %q failed=%v polls=%d, want cleared",
