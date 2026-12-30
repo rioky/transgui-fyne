@@ -820,8 +820,8 @@ func generalInfoText(g *model.GeneralInfo) string {
 	if g.AnnounceResponse != "" {
 		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenAnnounceResponse), truncate(g.AnnounceResponse, 200))
 	}
-	if g.Comment != "" {
-		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenComment), truncate(g.Comment, 200))
+	if comment := singleLineComment(g.Comment); comment != "" {
+		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenComment), truncate(comment, 200))
 	}
 	if g.PrimaryMimeType != "" {
 		fmt.Fprintf(&b, "%s: %s\n", i18n.T(i18n.KeyGenPrimaryMimeType), g.PrimaryMimeType)
@@ -1030,6 +1030,24 @@ func addGeneralPairs(grid *fyne.Container, pairs []generalPair, rowHeight func()
 	}
 }
 
+// singleLineLabel returns a non-wrapping label that clips with an
+// ellipsis instead of growing to multiple lines.
+func singleLineLabel(text string) *widget.Label {
+	lbl := widget.NewLabel(text)
+	lbl.Truncation = fyne.TextTruncateEllipsis
+	return lbl
+}
+
+// singleLineComment collapses every whitespace run (including the
+// embedded newlines a .torrent comment may carry) to a single space
+// and trims the result. The comment is shown on one line, like the
+// original app's single-line label: in practice it is a tracker URL
+// (1874/1875 on the live daemon, none with line breaks), and a
+// multi-line string needs no reserved textarea space.
+func singleLineComment(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // isHTTPURL reports whether s, trimmed, starts with http:// or https://.
 func isHTTPURL(s string) bool {
 	t := strings.TrimSpace(s)
@@ -1140,31 +1158,28 @@ func buildGeneralView(c *controller, g *model.GeneralInfo) fyne.CanvasObject {
 	torrentGrid := container.NewGridWithColumns(4)
 	addGeneralPairs(torrentGrid, torrentPairs(g), rowHeight)
 
-	commentLabel := widget.NewLabel(i18n.T(i18n.KeyGenComment))
-	commentLabel.Wrapping = fyne.TextWrapWord
-	var commentValue fyne.CanvasObject
+	// Comment: one line only, like the original app's single-line
+	// label. Embedded newlines collapse to spaces and the text is
+	// truncated; an empty comment reserves no row at all instead of
+	// a "-" placeholder.
 	comment := ""
 	if g != nil {
-		comment = strings.TrimSpace(g.Comment)
+		comment = singleLineComment(g.Comment)
 	}
 	if comment == "" {
-		lbl := widget.NewLabel("-")
-		lbl.Wrapping = fyne.TextWrapWord
-		commentValue = lbl
-	} else if isHTTPURL(comment) {
+		return container.NewVBox(transferHeader, transferGrid, torrentHeader, torrentGrid)
+	}
+	var commentValue fyne.CanvasObject
+	if isHTTPURL(comment) {
 		if parsed, err := url.Parse(comment); err == nil {
 			commentValue = newCommentLink(comment, parsed, c)
 		} else {
-			lbl := widget.NewLabel(truncate(comment, 400))
-			lbl.Wrapping = fyne.TextWrapWord
-			commentValue = lbl
+			commentValue = singleLineLabel(truncate(comment, 200))
 		}
 	} else {
-		lbl := widget.NewLabel(truncate(comment, 400))
-		lbl.Wrapping = fyne.TextWrapWord
-		commentValue = lbl
+		commentValue = singleLineLabel(truncate(comment, 200))
 	}
-	commentRow := container.NewVBox(commentLabel, commentValue)
+	commentRow := container.NewVBox(widget.NewLabel(i18n.T(i18n.KeyGenComment)), commentValue)
 
 	return container.NewVBox(transferHeader, transferGrid, torrentHeader, torrentGrid, commentRow)
 }
