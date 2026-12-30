@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -42,6 +43,19 @@ func formatBytes(n int64) string {
 	}
 	units := []string{"KiB", "MiB", "GiB", "TiB"}
 	return fmt.Sprintf("%.1f %s", float64(n)/float64(div), units[exp])
+}
+
+// displayServerVersion returns the daemon's version string for the
+// status bar, adding a "Transmission " name when the daemon's own
+// string does not carry one. Upstream returns a bare version
+// ("4.1.4 (0)"), while transmission-lt already includes its name
+// ("transmission-lt 0.2.3"), so a fixed prefix would double up.
+func displayServerVersion(v string) string {
+	lower := strings.ToLower(v)
+	if strings.Contains(lower, "transmission") || strings.HasPrefix(lower, "lt ") {
+		return v
+	}
+	return "Transmission " + v
 }
 
 // formatSpeed renders a bytes/sec rate.
