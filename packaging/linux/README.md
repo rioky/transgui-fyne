@@ -17,7 +17,7 @@ Fyne/GLFW X11/Wayland/GL libraries (see each recipe).
 
 ```sh
 ./packaging/linux/build-docker.sh          # arch + deb + rpm
-./packaging/linux/build-docker.sh deb 0.2.5
+./packaging/linux/build-docker.sh deb 0.2.6
 ```
 
 Uses `archlinux:latest`, `debian:trixie` and `fedora:41` images.

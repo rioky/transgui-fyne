@@ -1,6 +1,6 @@
 # Maintainer: Reki <reki@nekolayer.net>
 pkgname=transgui-fyne
-pkgver=0.2.5
+pkgver=0.2.6
 pkgrel=1
 pkgdesc="Go + Fyne rewrite of Transmission Remote GUI"
 arch=('x86_64' 'aarch64')

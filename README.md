@@ -128,7 +128,7 @@ setup\windows\make_installer.bat
 Output: `dist\transgui-fyne-<version>-setup_64bit.exe` (gitignored).
 The version is read from `internal/ui/version.go` automatically.
 
-## Current state (v0.2.5)
+## Current state (v0.2.6)
 
 Desktop: virtualized torrent table (thousands of torrents, delta
 sync, sortable/draggable columns, configurable row height), resizable
@@ -143,14 +143,14 @@ filters block, label-above-field settings. English/Russian UI.
 
 ## Releases
 
-Version is `Version = "0.2.5"` in `internal/ui/version.go`, shown in
+Version is `Version = "0.2.6"` in `internal/ui/version.go`, shown in
 the About dialog. To release:
 
 ```sh
 # bump Version in internal/ui/version.go, then:
 ./build.sh          # tests + desktop build (fyne package on Windows)
 ./build.sh --android  # also fyne package APK (needs fyne CLI + SDK/NDK, skipped gracefully if absent)
-git tag v0.2.5
+git tag v0.2.6
 git push --tags
 git push github --tags   # secondary GitHub mirror (see below)
 ```

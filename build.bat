@@ -7,8 +7,8 @@ rem   build.bat            desktop only
 rem   build.bat android    also build the APK (requires fyne CLI, SDK, NDK)
 rem   build.bat installer  also build the Inno Setup installer (requires ISCC)
 rem
-rem Version: internal\ui\version.go (Version = "0.2.5"). Bump it and
-rem tag the repo v0.2.5 before releasing. See README "Releases".
+rem Version: internal\ui\version.go (Version = "0.2.6"). Bump it and
+rem tag the repo v0.2.6 before releasing. See README "Releases".
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 

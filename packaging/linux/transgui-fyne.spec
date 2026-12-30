@@ -5,7 +5,7 @@
 # The binary is built with -s -w, so there is no debug info to split.
 %global debug_package %{nil}
 Name:           transgui-fyne
-Version:        0.2.5
+Version:        0.2.6
 Release:        1%{?dist}
 Summary:        Go + Fyne rewrite of Transmission Remote GUI
 
@@ -70,6 +70,15 @@ install -Dm644 icon.png \
 %doc README.md
 
 %changelog
+* Wed Dec 30 2026 Reki <reki@nekolayer.net> - 0.2.6-1
+- Desktop Settings is a full-width four-column grid with inline
+  headings; bandwidth groups are edited in the Server settings tab.
+- Status bar shows status first and the server name once.
+- Folder open checks the mapped path exists; completion
+  notifications and autostart toggles; scroll no longer jumps on
+  click; right-click activates the torrent under the cursor;
+  window position and maximized state are restored.
+
 * Tue Dec 29 2026 Reki <reki@nekolayer.net> - 0.2.5-1
 - Grid selection is stored by torrent id, so it follows the
   torrent when a poll re-sorts the view (e.g. by progress).

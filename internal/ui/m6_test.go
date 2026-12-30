@@ -57,7 +57,7 @@ func TestCompletedTorrents(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != "0.2.5" {
-		t.Fatalf("Version = %q, want 0.2.5", Version)
+	if Version != "0.2.6" {
+		t.Fatalf("Version = %q, want 0.2.6", Version)
 	}
 }
