@@ -43,7 +43,7 @@ func TestM56ScrollStaysOnClick(t *testing.T) {
 	c.detailsPane = detailsPane
 	inner := holder.Objects[0].(*container.ThemeOverride).Content.(*fyne.Container)
 	overlay := inner.Objects[1].(*tableContextOverlay)
-	w.SetContent(container.NewBorder(nil, nil, nil, nil, split))
+	w.SetContent(container.NewBorder(nil, nil, nil, nil, split.Container()))
 	w.Resize(fyne.NewSize(1200, 800))
 	table.Refresh()
 

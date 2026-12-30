@@ -23,22 +23,28 @@ import (
 // trailing pane is hidden and the leading object takes the full
 // height (see updateSelectionButtons).
 type detailsSplit struct {
-	fyne.Container
-
-	Offset   float64
-	leading  fyne.CanvasObject
-	trailing fyne.CanvasObject
-	divider  *detailsDivider
+	// cont is the actual CanvasObject placed in the root layout.
+	// The split state lives here, not in an embedded Container:
+	// Fyne's object-tree walk recognises only *fyne.Container
+	// (and fyne.Widget), so a struct embedding Container by
+	// value would have no children painted at all.
+	cont      *fyne.Container
+	Offset    float64
+	leading   fyne.CanvasObject
+	trailing  fyne.CanvasObject
+	divider   *detailsDivider
 }
 
 func newDetailsSplit(leading, trailing fyne.CanvasObject) *detailsSplit {
 	s := &detailsSplit{leading: leading, trailing: trailing}
 	s.divider = newDetailsDivider(s)
-	cont := fyne.NewContainerWithLayout(detailsSplitLayout{split: s},
+	s.cont = fyne.NewContainerWithLayout(detailsSplitLayout{split: s},
 		leading, s.divider, trailing)
-	s.Container = *cont
 	return s
 }
+
+// Container returns the CanvasObject to place in a parent layout.
+func (s *detailsSplit) Container() *fyne.Container { return s.cont }
 
 // SetOffset sets the leading fraction and re-lays out. Values
 // outside [0, 1] are clamped by the layout against the children's
@@ -48,8 +54,12 @@ func (s *detailsSplit) SetOffset(offset float64) {
 		return
 	}
 	s.Offset = offset
-	s.Refresh()
+	s.cont.Refresh()
 }
+
+func (s *detailsSplit) Size() fyne.Size      { return s.cont.Size() }
+func (s *detailsSplit) Position() fyne.Position { return s.cont.Position() }
+func (s *detailsSplit) Refresh()             { s.cont.Refresh() }
 
 type detailsSplitLayout struct {
 	split *detailsSplit

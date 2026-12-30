@@ -707,7 +707,7 @@ func (c *controller) build() fyne.CanvasObject {
 	c.rootContent = container.NewBorder(
 		toolbar,
 		statusBar, nil, nil,
-		c.detailsSplit)
+		c.detailsSplit.Container())
 	return c.rootContent
 }
 

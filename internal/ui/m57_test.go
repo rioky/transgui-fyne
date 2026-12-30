@@ -28,7 +28,7 @@ func TestM57DetailsDividerDragsOneToOne(t *testing.T) {
 	trailing := container.NewVScroll(widget.NewLabel("trailing"))
 	split := newDetailsSplit(leading, trailing)
 	split.SetOffset(0.54)
-	w.SetContent(split)
+	w.SetContent(split.Container())
 	w.Resize(fyne.NewSize(1200, 800))
 
 	if got := leading.Size().Height; got != 424.98 && got != 425.02 {

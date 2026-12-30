@@ -67,12 +67,17 @@ func setWindowPosition(w fyne.Window, x, y int) {
 	}
 }
 
+// hintArg converts the numeric GLFW attribute to the method's
+// Hint parameter type (glfw.Hint, not plain int).
+func hintArg(m reflect.Value, v int) reflect.Value {
+	return reflect.ValueOf(v).Convert(m.Type().In(0))
+}
+
 // windowMaximized reports whether the window is maximized.
 func windowMaximized(w fyne.Window) (bool, bool) {
 	if vw, ok := glfwViewport(w); ok {
-		out := vw.MethodByName("GetAttrib").Call([]reflect.Value{
-			reflect.ValueOf(glfwMaximized),
-		})
+		m := vw.MethodByName("GetAttrib")
+		out := m.Call([]reflect.Value{hintArg(m, glfwMaximized)})
 		return out[0].Int() == glfwTrue, true
 	}
 	return false, false
@@ -85,8 +90,7 @@ func setWindowMaximized(w fyne.Window, maximized bool) {
 		if maximized {
 			v = glfwTrue
 		}
-		vw.MethodByName("SetAttrib").Call([]reflect.Value{
-			reflect.ValueOf(glfwMaximized), reflect.ValueOf(v),
-		})
+		m := vw.MethodByName("SetAttrib")
+		m.Call([]reflect.Value{hintArg(m, glfwMaximized), reflect.ValueOf(v)})
 	}
 }
