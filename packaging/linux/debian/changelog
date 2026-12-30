@@ -1,3 +1,17 @@
+transgui-fyne (0.2.7-1) unstable; urgency=medium
+
+  * Right-clicking a member of a multi-selection keeps the group;
+    new Hotkeys settings tab with bindable keys (defaults from the
+    original app); main-grid sort persists between runs.
+  * Wait queues are separate filters (check/download/seeding) with
+    queue icons, not one Waiting bucket; reconnect backoff ramps
+    like the original app and retries dropped connections.
+  * Status bar shows "Transmission" before lt versions too; About
+    tab links to the original and this GitHub repo; torrent
+    comment is an ordinary General-tab grid pair.
+
+ -- Reki <reki@nekolayer.net>  Wed, 30 Dec 2026 00:00:00 +0300
+
 transgui-fyne (0.2.6-1) unstable; urgency=medium
 
   * Desktop Settings is a full-width four-column grid with inline

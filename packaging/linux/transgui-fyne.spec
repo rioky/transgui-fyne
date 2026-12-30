@@ -5,7 +5,7 @@
 # The binary is built with -s -w, so there is no debug info to split.
 %global debug_package %{nil}
 Name:           transgui-fyne
-Version:        0.2.6
+Version:        0.2.7
 Release:        1%{?dist}
 Summary:        Go + Fyne rewrite of Transmission Remote GUI
 
@@ -70,6 +70,17 @@ install -Dm644 icon.png \
 %doc README.md
 
 %changelog
+* Wed Dec 30 2026 Reki <reki@nekolayer.net> - 0.2.7-1
+- Right-clicking a member of a multi-selection keeps the group;
+  new Hotkeys settings tab with bindable keys (defaults from the
+  original app); main-grid sort persists between runs.
+- Wait queues are separate filters (check/download/seeding) with
+  queue icons, not one Waiting bucket; reconnect backoff ramps
+  like the original app and retries dropped connections.
+- Status bar shows "Transmission" before lt versions too; About
+  tab links to the original and this GitHub repo; torrent
+  comment is an ordinary General-tab grid pair.
+
 * Wed Dec 30 2026 Reki <reki@nekolayer.net> - 0.2.6-1
 - Desktop Settings is a full-width four-column grid with inline
   headings; bandwidth groups are edited in the Server settings tab.
