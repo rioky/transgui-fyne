@@ -502,7 +502,9 @@ func matchesFilter(t *Torrent, f Filter) bool {
 	case FilterError:
 		return t.IsError()
 	case FilterChecking:
-		return t.Status.IsChecking()
+		// Only actively checking (status 2): check_wait (status 1)
+		// has its own filter, so the two lists differ.
+		return t.Status == StatusChecking
 	case FilterCheckWait:
 		return t.Status == StatusCheckWait
 	case FilterDownloadWait:

@@ -22,8 +22,8 @@ func TestFilterCounts(t *testing.T) {
 	if counts[FilterActive] != 3 {
 		t.Fatalf("FilterActive = %d, want 3", counts[FilterActive])
 	}
-	if counts[FilterChecking] != 2 {
-		t.Fatalf("FilterChecking = %d, want 2", counts[FilterChecking])
+	if counts[FilterChecking] != 1 {
+		t.Fatalf("FilterChecking = %d, want 1 (checking only, not check_wait)", counts[FilterChecking])
 	}
 	if counts[FilterDownloading] != 1 {
 		t.Fatalf("FilterDownloading = %d, want 1", counts[FilterDownloading])
@@ -62,8 +62,8 @@ func TestCheckingFilterAndActiveIncludesChecking(t *testing.T) {
 		t.Fatalf("Active view len = %d, want 2 (downloading + checking)", got)
 	}
 	s.SetFilter(FilterChecking)
-	if got := s.ViewLen(); got != 2 {
-		t.Fatalf("Checking view len = %d, want 2 (check_wait + checking)", got)
+	if got := s.ViewLen(); got != 1 {
+		t.Fatalf("Checking view len = %d, want 1 (checking only, not check_wait)", got)
 	}
 	s.SetFilter(FilterCheckWait)
 	if got := s.ViewLen(); got != 1 {
