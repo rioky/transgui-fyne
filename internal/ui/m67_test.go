@@ -43,12 +43,45 @@ func TestM67LocationTreeMultipleRoots(t *testing.T) {
 	if data.ownCount != 1 {
 		t.Fatalf("data ownCount = %d, want 1 (only exact /data torrents)", data.ownCount)
 	}
+	// A single location is its own common prefix, so only its
+	// last component is shown (full path kept for filtering).
 	win := buildLocationTree([]model.LocationCount{{Dir: `C:\Users\dl`, Count: 2}})
-	if len(win) != 1 || win[0].label != "Users" || win[0].path != "C:/Users" {
-		t.Fatalf("windows roots = %+v, want Users at C:/Users", win)
+	if len(win) != 1 || win[0].label != "dl" || win[0].path != "C:/Users/dl" {
+		t.Fatalf("windows roots = %+v, want dl at C:/Users/dl", win)
 	}
-	if len(win[0].children) != 1 || win[0].children[0].path != "C:/Users/dl" {
-		t.Fatalf("windows children = %+v, want dl at C:/Users/dl", win[0].children)
+}
+
+// TestM67LocationTreeHidesCommonPrefix checks the part of the
+// path shared by every location is not shown: with torrents
+// directly in the shared dir it stays as one root node, without
+// them its children become the roots. Node paths stay full.
+func TestM67LocationTreeHidesCommonPrefix(t *testing.T) {
+	withDirect := buildLocationTree([]model.LocationCount{
+		{Dir: "/home/reki/Downloads", Count: 1},
+		{Dir: "/home/reki/Downloads/Torrents", Count: 2},
+		{Dir: "/home/reki/Downloads/Movies", Count: 1},
+	})
+	if len(withDirect) != 1 || withDirect[0].label != "Downloads" ||
+		withDirect[0].path != "/home/reki/Downloads" || withDirect[0].count != 4 {
+		t.Fatalf("with direct: roots = %+v, want single Downloads (/home/reki/Downloads, 4)", withDirect)
+	}
+	if len(withDirect[0].children) != 2 || withDirect[0].children[0].label != "Movies" ||
+		withDirect[0].children[1].label != "Torrents" {
+		t.Fatalf("with direct: children = %+v, want Movies, Torrents", withDirect[0].children)
+	}
+	if withDirect[0].children[1].path != "/home/reki/Downloads/Torrents" {
+		t.Fatalf("child path = %q, want full /home/reki/Downloads/Torrents", withDirect[0].children[1].path)
+	}
+	withoutDirect := buildLocationTree([]model.LocationCount{
+		{Dir: "/home/reki/Downloads/Torrents", Count: 2},
+		{Dir: "/home/reki/Downloads/Movies", Count: 1},
+	})
+	if len(withoutDirect) != 2 || withoutDirect[0].label != "Movies" || withoutDirect[1].label != "Torrents" {
+		t.Fatalf("without direct: roots = %+v, want Movies, Torrents (common prefix dropped)", withoutDirect)
+	}
+	single := buildLocationTree([]model.LocationCount{{Dir: "/data/Torrents", Count: 3}})
+	if len(single) != 1 || single[0].label != "Torrents" || single[0].path != "/data/Torrents" || single[0].count != 3 {
+		t.Fatalf("single: roots = %+v, want Torrents (/data/Torrents, 3)", single)
 	}
 }
 

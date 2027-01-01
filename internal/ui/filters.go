@@ -471,6 +471,7 @@ type sidebarLocationRow struct {
 	hasChildren bool
 	collapsed   bool
 	prefix      bool
+	tree        bool // built by the locations tree (arrow zone always reserved)
 	onToggle    func()
 }
 
@@ -523,19 +524,26 @@ func (r *sidebarLocationRowRenderer) Layout(size fyne.Size) {
 	r.row.bg.Resize(size)
 	r.row.bg.Move(fyne.NewPos(0, 0))
 	// Tree mode indents by depth and reserves a 16px arrow zone
-	// before the folder icon; flat rows (depth 0, no children)
-	// keep the historic x=4 icon / x=28 text layout.
+	// before the folder icon on every row (drawn only when the
+	// node has children), so a child row shifts 16px right of
+	// its parent instead of aligning with the parent's icon.
+	// Flat rows (depth 0, no children) keep the historic x=4
+	// icon / x=28 text layout.
 	indent := float32(r.row.depth) * 16
 	iconX := indent + 4
-	if r.row.hasChildren && r.row.arrow != nil {
-		const arrowSize = float32(16)
-		y := (size.Height - arrowSize) / 2
-		if y < 0 {
-			y = 0
+	if r.row.tree {
+		if r.row.hasChildren && r.row.arrow != nil {
+			const arrowSize = float32(16)
+			y := (size.Height - arrowSize) / 2
+			if y < 0 {
+				y = 0
+			}
+			r.row.arrow.Show()
+			r.row.arrow.Resize(fyne.NewSquareSize(arrowSize))
+			r.row.arrow.Move(fyne.NewPos(indent, y))
+		} else if r.row.arrow != nil {
+			r.row.arrow.Hide()
 		}
-		r.row.arrow.Show()
-		r.row.arrow.Resize(fyne.NewSquareSize(arrowSize))
-		r.row.arrow.Move(fyne.NewPos(indent, y))
 		iconX = indent + 16 + 4
 	} else if r.row.arrow != nil {
 		r.row.arrow.Hide()
