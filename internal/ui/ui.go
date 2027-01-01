@@ -5,6 +5,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -1708,6 +1709,21 @@ func (c *controller) pollOnce() {
 	// the heap near the live set without the 2x headroom of the
 	// default collector.
 	go runtime.GC()
+	// With GOGC=-1 the arena keeps idle spans for reuse, so
+	// HeapSys (and the working set) stayed at the high-water mark
+	// of startup + first polls even though HeapAlloc was flat.
+	// Returning idle pages every 12 polls (~1 minute at the
+	// desktop interval) keeps the working set near the live heap
+	// instead of creeping up for hours.
+	if c.pollCount%12 == 0 {
+		debug.FreeOSMemory()
+	}
+	if os.Getenv("TRANSGUI_DEBUG_MEM") != "" && c.pollCount%12 == 0 {
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		fmt.Fprintf(os.Stderr, "mem poll=%d HeapAlloc=%d MiB HeapSys=%d MiB HeapIdle=%d MiB HeapReleased=%d MiB HeapInuse=%d MiB NumGC=%d\n",
+			c.pollCount, m.HeapAlloc>>20, m.HeapSys>>20, m.HeapIdle>>20, m.HeapReleased>>20, m.HeapInuse>>20, m.NumGC)
+	}
 	// Capture previous state before ApplySnapshot overwrites it, so
 	// completion transitions (downloading -> seeding) can notify.
 	prevByID := make(map[int64]model.Torrent, len(torrents))
