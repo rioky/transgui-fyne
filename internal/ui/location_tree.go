@@ -234,8 +234,8 @@ func (c *controller) addLocationTreeRows(roots []*locationTreeNode, depth int) {
 	if c.store != nil {
 		current = model.NormalizeDirPath(c.store.Location())
 	}
-	var walk func(nodes []*locationTreeNode)
-	walk = func(nodes []*locationTreeNode) {
+	var walk func(nodes []*locationTreeNode, depth int)
+	walk = func(nodes []*locationTreeNode, depth int) {
 		for _, n := range nodes {
 			collapsed := c.locationTreeCollapsed[n.path]
 			row := newSidebarLocationRow(c, locationTreeRowText(n), n.path, current == n.path)
@@ -251,11 +251,11 @@ func (c *controller) addLocationTreeRows(roots []*locationTreeNode, depth int) {
 			c.sidebarLocationButtons = append(c.sidebarLocationButtons, row)
 			c.sidebarLocationBox.Add(row)
 			if len(n.children) > 0 && !collapsed {
-				walk(n.children)
+				walk(n.children, depth+1)
 			}
 		}
 	}
-	walk(roots)
+	walk(roots, depth)
 }
 
 // locationTreeRowText is the display text for a tree node:

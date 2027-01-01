@@ -116,6 +116,16 @@ func TestM67SidebarLocationsTree(t *testing.T) {
 			t.Fatalf("tree texts = %v, want %v", got, want)
 		}
 	}
+	// Rows carry their nesting depth: roots 0, Torrents 1, Anime 2.
+	if got := c.sidebarLocationButtons[2].depth; got != 0 {
+		t.Fatalf("data row depth = %d, want 0", got)
+	}
+	if got := c.sidebarLocationButtons[3].depth; got != 1 {
+		t.Fatalf("Torrents row depth = %d, want 1", got)
+	}
+	if got := c.sidebarLocationButtons[4].depth; got != 2 {
+		t.Fatalf("Anime row depth = %d, want 2", got)
+	}
 	// Arrow tap collapses /data and persists the collapsed path.
 	c.sidebarLocationButtons[2].Tapped(&fyne.PointEvent{Position: fyne.NewPos(4, 10)})
 	if !c.locationTreeCollapsed["/data"] {
