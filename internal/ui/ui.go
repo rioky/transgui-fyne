@@ -191,7 +191,8 @@ func Run() {
 		// Restore the last window size (saved on close); 1200x800
 		// when nothing was saved yet.
 		w.Resize(fyne.NewSize(float32(c.windowWidth), float32(c.windowHeight)))
-		if c.windowPositionSet && !c.windowMaximized && saneWindowPosition(c.windowX, c.windowY) {
+		if c.windowPositionSet && !c.windowMaximized &&
+			positionOnScreen(w, c.windowX, c.windowY, c.windowWidth, c.windowHeight) {
 			// Position is meaningless while maximized; restore it
 			// only for a normal window. RequestPosition defers
 			// until the native window exists.
@@ -786,20 +787,18 @@ func (c *controller) saveWindowSize() {
 		c.app.Preferences().SetInt(prefWindowHeight, int(size.Height))
 	}
 	if c.window != nil {
-		if x, y, ok := windowPosition(c.window); ok && saneWindowPosition(x, y) {
+		if minimized, ok := windowMinimized(c.window); ok && minimized {
+			// Minimized: keep the last normal position instead
+			// of saving the -32000/-32000 sentinel.
+			return
+		}
+		if x, y, ok := windowPosition(c.window); ok &&
+			positionOnScreen(c.window, x, y, int(size.Width), int(size.Height)) {
 			c.app.Preferences().SetInt(prefWindowX, x)
 			c.app.Preferences().SetInt(prefWindowY, y)
 			c.app.Preferences().SetBool(prefWindowPosition, true)
 		}
 	}
-}
-
-// saneWindowPosition reports whether a saved top-left position is
-// worth restoring. GLFW reports -32000/-32000 for a minimized window
-// on Windows, so a close while minimized used to poison every later
-// start with an off-screen window.
-func saneWindowPosition(x, y int) bool {
-	return x >= -100 && y >= -100 && x <= 10000 && y <= 10000
 }
 
 // defaultDetailsOffset is the VSplit fraction for the details pane:
