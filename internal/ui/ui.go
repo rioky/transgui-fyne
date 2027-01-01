@@ -119,20 +119,17 @@ func init() {
 }
 
 func Run() {
-	// Bound the heap: with the default GOGC=100 the heap target is
-	// 2x the live set, so RSS creeps up over a long session even
-	// though the torrent set is constant, and freed pages are not
-	// returned to the OS right away. GOGC=50 cuts the headroom to
-	// 1.5x the live set (more frequent, slightly longer GCs, but
-	// a lower steady-state RSS). No hard SetMemoryLimit: it is a
-	// soft heap cap, and if the live set ever passes it (a huge
-	// Files tree), the GC just churns at the cap instead of the
-	// heap growing past it. A fully manual GC
-	// (SetGCPercent(-1) + runtime.GC on a timer) was rejected:
-	// each poll allocates transient snapshots, so the heap would
-	// balloon between ticks; pollOnce still forces a GC every 30
-	// polls to drop big one-off allocations (file trees, details).
-	debug.SetGCPercent(50)
+	// Manual GC: the automatic collector is off (GOGC=-1) and
+	// pollOnce forces runtime.GC() after every successful poll.
+	// With the default GOGC=100 the heap target was 2x the live
+	// set, so RSS crept up over a long session even though the
+	// torrent set is constant. Between polls the only growth is
+	// one transient snapshot (JSON decode + prevByID + view
+	// copy), which the next poll's GC collects, so the heap
+	// stays close to the live set instead of doubling. No hard
+	// SetMemoryLimit: a huge Files tree would just make the
+	// collector churn at the cap.
+	debug.SetGCPercent(-1)
 	// Create the app first: isMobileDevice() reads
 	// fyne.CurrentDevice(), which needs the current app, and the
 	// single-instance probe below is desktop-only. Creating the
@@ -1689,14 +1686,6 @@ func (c *controller) onPollError(err error) {
 	})
 }
 
-// periodicGCInterval is how often pollOnce forces a GC, in polls
-// (30 polls = ~2.5 minutes at the 5s desktop interval).
-const periodicGCInterval = 30
-
-func shouldPeriodicGC(pollCount int) bool {
-	return pollCount > 0 && pollCount%periodicGCInterval == 0
-}
-
 func (c *controller) pollOnce() {
 	c.mu.Lock()
 	client := c.client
@@ -1714,12 +1703,11 @@ func (c *controller) pollOnce() {
 	c.pollFailures.Store(0)
 	c.mobileConnected = true
 	c.pollCount++
-	if shouldPeriodicGC(c.pollCount) {
-		// Drop freed pages after big one-off allocations (file
-		// trees, detail fetches); the GOGC=50 setting in Run()
-		// keeps the steady state bounded.
-		go runtime.GC()
-	}
+	// Manual GC (Run() set GOGC=-1): collect the previous poll's
+	// transient snapshot in the background. One GC per poll keeps
+	// the heap near the live set without the 2x headroom of the
+	// default collector.
+	go runtime.GC()
 	// Capture previous state before ApplySnapshot overwrites it, so
 	// completion transitions (downloading -> seeding) can notify.
 	prevByID := make(map[int64]model.Torrent, len(torrents))
