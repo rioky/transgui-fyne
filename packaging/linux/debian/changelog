@@ -1,3 +1,11 @@
+transgui-fyne (0.2.8-1) unstable; urgency=medium
+
+  * Manual GC (GOGC=-1, runtime.GC() per poll) with arena trim
+    every 12 polls; locations tree with common-prefix hiding;
+    Shift+arrow range selection; details header line removed.
+
+ -- Reki <reki@nekolayer.net>  Fri, 02 Jan 2027 00:00:00 +0300
+
 transgui-fyne (0.2.7-1) unstable; urgency=medium
 
   * Right-clicking a member of a multi-selection keeps the group;

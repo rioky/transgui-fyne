@@ -5,7 +5,7 @@
 # The binary is built with -s -w, so there is no debug info to split.
 %global debug_package %{nil}
 Name:           transgui-fyne
-Version:        0.2.7
+Version:        0.2.8
 Release:        1%{?dist}
 Summary:        Go + Fyne rewrite of Transmission Remote GUI
 
@@ -70,6 +70,11 @@ install -Dm644 icon.png \
 %doc README.md
 
 %changelog
+* Fri Jan 02 2027 Reki <reki@nekolayer.net> - 0.2.8-1
+- Manual GC (GOGC=-1, runtime.GC() per poll) with arena trim
+  every 12 polls; locations tree with common-prefix hiding;
+  Shift+arrow range selection; details header line removed.
+
 * Wed Dec 30 2026 Reki <reki@nekolayer.net> - 0.2.7-1
 - Right-clicking a member of a multi-selection keeps the group;
   new Hotkeys settings tab with bindable keys (defaults from the
