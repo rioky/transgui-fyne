@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"runtime/debug"
@@ -25,34 +26,36 @@ import (
 )
 
 const (
-	prefRPCURL          = "rpc.url"
-	prefUsername        = "rpc.username"
-	prefPassword        = "rpc.password"
-	prefProfiles        = "rpc.profiles"
-	prefActiveProfile   = "rpc.activeProfile"
-	prefTimeoutSeconds  = "rpc.timeoutSeconds"
-	prefPathMappings    = "pathMappings"
-	prefInterval        = "poll.intervalSeconds"
-	prefVisibleColumns  = "ui.visibleColumns"
-	prefColumnWidths    = "ui.columnWidths"
-	prefThemeVariant    = "ui.themeVariant"
-	prefLanguage        = "ui.language"
-	prefRowHeight       = "ui.rowHeight"
-	prefShowFilters     = "ui.showFilters"
-	prefFontScale       = "ui.fontScale"
-	prefDetailsOffset   = "ui.detailsOffset"   // VSplit fraction for the details pane (1.0 = pane at min size)
-	prefWindowWidth     = "ui.windowWidth"     // desktop window width in px, restored on startup
-	prefWindowHeight    = "ui.windowHeight"    // desktop window height in px, restored on startup
-	prefWindowX         = "ui.windowX"         // desktop window top-left X, restored on startup
-	prefWindowY         = "ui.windowY"         // desktop window top-left Y, restored on startup
-	prefWindowPosition  = "ui.windowPosition"  // a position was saved (X/Y are meaningful)
-	prefWindowMaximized = "ui.windowMaximized" // restore maximized on startup
-	prefNotifications   = "ui.notifications"   // desktop completion popups (default true)
-	prefAutostart       = "ui.autostart"       // start hidden at login (default false)
-	prefSortField       = "ui.sortField"       // main-grid sort field (model.SortField), restored on startup
-	prefSortDesc        = "ui.sortDesc"        // main-grid sort direction, restored on startup
-	prefHotkeys         = "ui.hotkeys"         // JSON map of hotkey action id -> binding string
-	defaultInterval     = 5                    // desktop default poll interval (seconds)
+	prefRPCURL                = "rpc.url"
+	prefUsername              = "rpc.username"
+	prefPassword              = "rpc.password"
+	prefProfiles              = "rpc.profiles"
+	prefActiveProfile         = "rpc.activeProfile"
+	prefTimeoutSeconds        = "rpc.timeoutSeconds"
+	prefPathMappings          = "pathMappings"
+	prefInterval              = "poll.intervalSeconds"
+	prefVisibleColumns        = "ui.visibleColumns"
+	prefColumnWidths          = "ui.columnWidths"
+	prefThemeVariant          = "ui.themeVariant"
+	prefLanguage              = "ui.language"
+	prefRowHeight             = "ui.rowHeight"
+	prefShowFilters           = "ui.showFilters"
+	prefFontScale             = "ui.fontScale"
+	prefDetailsOffset         = "ui.detailsOffset"         // VSplit fraction for the details pane (1.0 = pane at min size)
+	prefWindowWidth           = "ui.windowWidth"           // desktop window width in px, restored on startup
+	prefWindowHeight          = "ui.windowHeight"          // desktop window height in px, restored on startup
+	prefWindowX               = "ui.windowX"               // desktop window top-left X, restored on startup
+	prefWindowY               = "ui.windowY"               // desktop window top-left Y, restored on startup
+	prefWindowPosition        = "ui.windowPosition"        // a position was saved (X/Y are meaningful)
+	prefWindowMaximized       = "ui.windowMaximized"       // restore maximized on startup
+	prefNotifications         = "ui.notifications"         // desktop completion popups (default true)
+	prefAutostart             = "ui.autostart"             // start hidden at login (default false)
+	prefLocationsTree         = "ui.locationsTree"         // desktop sidebar locations as a collapsible tree (default false)
+	prefLocationTreeCollapsed = "ui.locationTreeCollapsed" // JSON map of collapsed tree node paths
+	prefSortField             = "ui.sortField"             // main-grid sort field (model.SortField), restored on startup
+	prefSortDesc              = "ui.sortDesc"              // main-grid sort direction, restored on startup
+	prefHotkeys               = "ui.hotkeys"               // JSON map of hotkey action id -> binding string
+	defaultInterval           = 5                          // desktop default poll interval (seconds)
 	// mobileDefaultInterval is the first-run poll interval on mobile:
 	// background polling is cheaper / less chatty than on desktop
 	// (SPEC section 6: 15-30s in background). Users can still change it
@@ -261,6 +264,8 @@ type controller struct {
 	sidebarLocationScroll  *container.Scroll                  // Shared Scroll around the status+location sections (spacer sizing)
 	sidebarLocationButtons []*sidebarLocationRow              // current desktop sidebar location rows
 	sidebarLocationsSig    string                             // last rebuilt location list signature
+	locationsTree          bool                               // sidebar locations shown as a tree (ui.locationsTree)
+	locationTreeCollapsed  map[string]bool                    // collapsed tree node paths, normalized (ui.locationTreeCollapsed)
 	sidebarGroupBox        *fyne.Container                    // VBox of desktop sidebar group rows
 	sidebarGroupButtons    []*sidebarGroupRow                 // current desktop sidebar group rows
 	sidebarGroupsSig       string                             // last rebuilt group list signature
@@ -523,6 +528,16 @@ func (c *controller) loadSettings() {
 		}
 	}
 	c.hotkeys = loadHotkeys(p.String(prefHotkeys))
+	c.locationsTree = p.BoolWithFallback(prefLocationsTree, false)
+	c.locationTreeCollapsed = map[string]bool{}
+	if raw := p.String(prefLocationTreeCollapsed); raw != "" {
+		var collapsed map[string]bool
+		if err := json.Unmarshal([]byte(raw), &collapsed); err == nil && collapsed != nil {
+			for path := range collapsed {
+				c.locationTreeCollapsed[model.NormalizeDirPath(path)] = true
+			}
+		}
+	}
 }
 
 // setSort applies a main-grid sort and persists it, so the column

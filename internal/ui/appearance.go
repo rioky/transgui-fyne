@@ -245,9 +245,10 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 	if c.app.Preferences().BoolWithFallback(prefAddDeleteTorrentFile, false) {
 		deleteTorrentFileCheck.SetChecked(true)
 	}
-	// Desktop-only behaviour toggles: completion popups and the
-	// login autostart entry (which starts hidden, in the tray).
-	var notificationsCheck, autostartCheck *widget.Check
+	// Desktop-only behaviour toggles: completion popups, the login
+	// autostart entry (which starts hidden, in the tray) and the
+	// sidebar locations tree (collapsible, collapsed state saved).
+	var notificationsCheck, autostartCheck, locationsTreeCheck *widget.Check
 	if !c.isMobile {
 		notificationsCheck = widget.NewCheck(i18n.T(i18n.KeyLabelNotifications), nil)
 		if c.app.Preferences().BoolWithFallback(prefNotifications, true) {
@@ -256,6 +257,10 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 		autostartCheck = widget.NewCheck(i18n.T(i18n.KeyLabelAutostart), nil)
 		if c.app.Preferences().BoolWithFallback(prefAutostart, false) {
 			autostartCheck.SetChecked(true)
+		}
+		locationsTreeCheck = widget.NewCheck(i18n.T(i18n.KeyLabelLocationsTree), nil)
+		if c.app.Preferences().BoolWithFallback(prefLocationsTree, false) {
+			locationsTreeCheck.SetChecked(true)
 		}
 	}
 	fields := []formField{
@@ -268,6 +273,7 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 		fields = append(fields,
 			formField{label: "", widget: notificationsCheck},
 			formField{label: "", widget: autostartCheck},
+			formField{label: "", widget: locationsTreeCheck},
 		)
 	}
 	form := c.makeForm(fields)
@@ -287,6 +293,15 @@ func (c *controller) buildAppearanceContent() fyne.CanvasObject {
 			c.app.Preferences().SetBool(prefAutostart, autostartCheck.Checked)
 			if err := setAutostart(autostartCheck.Checked); err != nil && c.window != nil {
 				dialog.ShowError(err, c.window)
+			}
+			c.locationsTree = locationsTreeCheck.Checked
+			c.app.Preferences().SetBool(prefLocationsTree, c.locationsTree)
+			if c.sidebarLocationBox != nil {
+				// Rebuild immediately: the signature carries
+				// the tree flag, so a stale flat list would
+				// otherwise linger until the next poll.
+				c.sidebarLocationsSig = ""
+				c.rebuildSidebarLocations()
 			}
 		}
 		applyThemeScaled(c.app, variant, float32(size))

@@ -96,6 +96,7 @@ const (
 	KeyLabelPassword               = "label.password"
 	KeyLabelRefreshInterval        = "label.refresh_interval"
 	KeyLabelAllLocations           = "label.all_locations"
+	KeyLabelLocationsTree          = "label.locations_tree"
 	KeyLabelUnknownLocation        = "label.unknown_location"
 	KeyLabelAllGroups              = "label.all_groups"
 	KeyLabelNoGroup                = "label.no_group"
@@ -450,6 +451,7 @@ var translations = map[string]map[string]string{
 		KeyLabelPassword:                "Password",
 		KeyLabelRefreshInterval:         "Refresh interval (seconds)",
 		KeyLabelAllLocations:            "All locations",
+		KeyLabelLocationsTree:           "Locations as a tree",
 		KeyLabelUnknownLocation:         "Unknown",
 		KeyLabelAllGroups:                "All groups",
 		KeyLabelNoGroup:                  "No group",
@@ -788,6 +790,7 @@ var translations = map[string]map[string]string{
 		KeyLabelPassword:                "Пароль",
 		KeyLabelRefreshInterval:         "Интервал обновления (секунды)",
 		KeyLabelAllLocations:            "Все расположения",
+		KeyLabelLocationsTree:           "Расположения в виде дерева",
 		KeyLabelUnknownLocation:         "Неизвестно",
 		KeyLabelAllGroups:                "Все группы",
 		KeyLabelNoGroup:                  "Без группы",

@@ -103,11 +103,18 @@ type tableContextOverlay struct {
 	// of the press: on a HiDPI screen a fixed few logical pixels
 	// of wobble is nothing, but half a row still means the press
 	// and release are on the same row.
-	pressPos      fyne.Position
-	pressAbs      fyne.Position
-	pressButton   desktop.MouseButton
-	dragging      bool
-	dragMaxY      float32
+	pressPos    fyne.Position
+	pressAbs    fyne.Position
+	pressButton desktop.MouseButton
+	dragging    bool
+	dragMaxY    float32
+	// shiftHeld/ctrlHeld track the modifier keys via KeyDown/KeyUp:
+	// fyne.KeyEvent carries no modifier, and Shift-only combos never
+	// become a CustomShortcut (the driver keeps them as plain keys),
+	// so without this a Shift+arrow range extension looked like a
+	// plain arrow and the selection collapsed to one row.
+	shiftHeld bool
+	ctrlHeld  bool
 }
 
 var (
@@ -117,6 +124,7 @@ var (
 	_ fyne.Focusable    = (*tableContextOverlay)(nil)
 	_ fyne.Shortcutable = (*tableContextOverlay)(nil)
 	_ fyne.Draggable    = (*tableContextOverlay)(nil)
+	_ desktop.Keyable   = (*tableContextOverlay)(nil)
 )
 
 // zeroPaddingTheme delegates to the current app theme but reports
@@ -413,13 +421,70 @@ func (o *tableContextOverlay) MouseOut() {
 	}
 }
 
-// FocusGained/FocusLost are no-ops: the overlay takes focus so its
-// TypedKey can handle PageUp/PageDown/Home/End (stock Table.TypedKey
-// only knows arrows and Space) and its TypedShortcut can handle
-// Ctrl+A, delegating every other key to the table. The whole-row selection is the overlay/controller's own
-// state, not Table's focus marker, so losing Table focus is free.
+// FocusGained is a no-op: the overlay takes focus so its TypedKey
+// can handle PageUp/PageDown/Home/End (stock Table.TypedKey only
+// knows arrows and Space) and its TypedShortcut can handle Ctrl+A,
+// delegating every other key to the table. The whole-row selection
+// is the overlay/controller's own state, not Table's focus marker,
+// so losing Table focus is free. FocusLost clears the tracked
+// modifier keys, which may have been released while focus was away.
 func (o *tableContextOverlay) FocusGained() {}
-func (o *tableContextOverlay) FocusLost()   {}
+func (o *tableContextOverlay) FocusLost() {
+	o.shiftHeld = false
+	o.ctrlHeld = false
+}
+
+// KeyDown/KeyUp track Shift/Ctrl so TypedKey can tell a Shift+arrow
+// range extension from a plain arrow (see shiftHeld above).
+func (o *tableContextOverlay) KeyDown(ev *fyne.KeyEvent) {
+	if ev == nil {
+		return
+	}
+	switch ev.Name {
+	case desktop.KeyShiftLeft, desktop.KeyShiftRight:
+		o.shiftHeld = true
+	case desktop.KeyControlLeft, desktop.KeyControlRight:
+		o.ctrlHeld = true
+	}
+}
+
+func (o *tableContextOverlay) KeyUp(ev *fyne.KeyEvent) {
+	if ev == nil {
+		return
+	}
+	switch ev.Name {
+	case desktop.KeyShiftLeft, desktop.KeyShiftRight:
+		o.shiftHeld = false
+	case desktop.KeyControlLeft, desktop.KeyControlRight:
+		o.ctrlHeld = false
+	}
+}
+
+// heldModifiers returns the modifier bits currently held, for
+// pendingModifiers before a table key is delegated.
+func (o *tableContextOverlay) heldModifiers() fyne.KeyModifier {
+	var m fyne.KeyModifier
+	if o.shiftHeld {
+		m |= fyne.KeyModifierShift
+	}
+	if o.ctrlHeld {
+		m |= fyne.KeyModifierControl
+	}
+	return m
+}
+
+// setPendingModifiers publishes the held modifiers to both the
+// overlay (MouseDown parity) and the controller (read by
+// OnUnselected/OnSelected). Arrow/page keys call it unconditionally
+// so a stale Shift from a previous move never leaks into a plain
+// arrow press.
+func (o *tableContextOverlay) setPendingModifiers() {
+	m := o.heldModifiers()
+	o.pendingModifiers = m
+	if o.ctrl != nil {
+		o.ctrl.pendingModifiers = m
+	}
+}
 
 func (o *tableContextOverlay) TypedRune(r rune) {
 	if o.table != nil {
@@ -450,17 +515,27 @@ func (o *tableContextOverlay) TypedKey(ev *fyne.KeyEvent) {
 	}
 	switch ev.Name {
 	case fyne.KeyPageDown:
+		o.setPendingModifiers()
 		o.pageRow(1)
 	case fyne.KeyPageUp:
+		o.setPendingModifiers()
 		o.pageRow(-1)
 	case fyne.KeyHome:
+		o.setPendingModifiers()
 		o.gotoRow(0)
 	case fyne.KeyEnd:
 		if o.table.Length != nil {
 			if rows, _ := o.table.Length(); rows > 0 {
+				o.setPendingModifiers()
 				o.gotoRow(rows - 1)
 			}
 		}
+	case fyne.KeyUp, fyne.KeyDown, fyne.KeyLeft, fyne.KeyRight:
+		// Shift/Ctrl+arrow: publish the held modifiers so
+		// OnHighlighted's OnUnselected/OnSelected extend the
+		// range instead of collapsing to one row.
+		o.setPendingModifiers()
+		o.table.TypedKey(ev)
 	case fyne.KeyA:
 		// Ctrl+A never reaches TypedKey: fyne.KeyEvent carries no
 		// modifier, and the driver turns Ctrl+A into a
@@ -479,6 +554,23 @@ func (o *tableContextOverlay) TypedKey(ev *fyne.KeyEvent) {
 func (o *tableContextOverlay) TypedShortcut(s fyne.Shortcut) {
 	if o.ctrl != nil {
 		if b, ok := shortcutToBinding(s); ok && o.ctrl.runHotkey(b) {
+			return
+		}
+	}
+	if cs, ok := s.(*desktop.CustomShortcut); ok {
+		// Modifier+arrow (Ctrl/Alt/Shift combos the driver turns
+		// into a CustomShortcut): move the highlight through the
+		// table with the shortcut's modifiers published, so
+		// OnHighlighted extends the selection the same way as a
+		// mouse Shift/Ctrl-click. Plain Shift+arrows never reach
+		// here (see KeyDown); they arrive as TypedKey.
+		switch cs.KeyName {
+		case fyne.KeyUp, fyne.KeyDown, fyne.KeyLeft, fyne.KeyRight:
+			o.pendingModifiers = cs.Modifier
+			if o.ctrl != nil {
+				o.ctrl.pendingModifiers = cs.Modifier
+			}
+			o.table.TypedKey(&fyne.KeyEvent{Name: cs.KeyName})
 			return
 		}
 	}

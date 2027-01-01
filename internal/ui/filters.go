@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image/color"
+	"sort"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -460,7 +461,17 @@ type sidebarLocationRow struct {
 	selected bool
 	bg       *canvas.Rectangle
 	icon     *widget.Icon
+	arrow    *widget.Icon // expand/collapse arrow, tree mode only (hasChildren)
 	textObj  *canvas.Text
+	// Tree mode: depth indents the row; a tap on the arrow zone
+	// (x < depth*16+16) toggles expansion, a tap elsewhere filters
+	// by the node's path prefix (the whole subtree) when prefix
+	// is set, exactly like a flat row otherwise.
+	depth       int
+	hasChildren bool
+	collapsed   bool
+	prefix      bool
+	onToggle    func()
 }
 
 var _ fyne.Tappable = (*sidebarLocationRow)(nil)
@@ -469,6 +480,7 @@ func newSidebarLocationRow(ctrl *controller, text, loc string, selected bool) *s
 	r := &sidebarLocationRow{ctrl: ctrl, text: text, loc: loc, selected: selected}
 	r.bg = canvas.NewRectangle(theme.Color(theme.ColorNameBackground))
 	r.icon = widget.NewIcon(theme.FolderIcon())
+	r.arrow = widget.NewIcon(theme.NavigateNextIcon())
 	r.textObj = canvas.NewText(text, headerTextColor())
 	r.textObj.TextSize = headerTextSize()
 	r.textObj.Alignment = fyne.TextAlignLeading
@@ -476,11 +488,21 @@ func newSidebarLocationRow(ctrl *controller, text, loc string, selected bool) *s
 	return r
 }
 
-func (r *sidebarLocationRow) Tapped(*fyne.PointEvent) {
+func (r *sidebarLocationRow) Tapped(e *fyne.PointEvent) {
 	if r.ctrl == nil || r.ctrl.store == nil {
 		return
 	}
-	r.ctrl.store.SetLocation(r.loc)
+	if r.hasChildren && e != nil && e.Position.X < float32(r.depth)*16+16 {
+		if r.onToggle != nil {
+			r.onToggle()
+		}
+		return
+	}
+	if r.prefix {
+		r.ctrl.store.SetLocationPrefix(r.loc)
+	} else {
+		r.ctrl.store.SetLocation(r.loc)
+	}
 	r.ctrl.clearMultiSelection()
 	r.ctrl.resetTableScroll()
 	if r.ctrl.table != nil {
@@ -500,6 +522,24 @@ type sidebarLocationRowRenderer struct {
 func (r *sidebarLocationRowRenderer) Layout(size fyne.Size) {
 	r.row.bg.Resize(size)
 	r.row.bg.Move(fyne.NewPos(0, 0))
+	// Tree mode indents by depth and reserves a 16px arrow zone
+	// before the folder icon; flat rows (depth 0, no children)
+	// keep the historic x=4 icon / x=28 text layout.
+	indent := float32(r.row.depth) * 16
+	iconX := indent + 4
+	if r.row.hasChildren && r.row.arrow != nil {
+		const arrowSize = float32(16)
+		y := (size.Height - arrowSize) / 2
+		if y < 0 {
+			y = 0
+		}
+		r.row.arrow.Show()
+		r.row.arrow.Resize(fyne.NewSquareSize(arrowSize))
+		r.row.arrow.Move(fyne.NewPos(indent, y))
+		iconX = indent + 16 + 4
+	} else if r.row.arrow != nil {
+		r.row.arrow.Hide()
+	}
 	if r.row.icon != nil {
 		const iconSize = float32(20)
 		y := (size.Height - iconSize) / 2
@@ -507,9 +547,9 @@ func (r *sidebarLocationRowRenderer) Layout(size fyne.Size) {
 			y = 0
 		}
 		r.row.icon.Resize(fyne.NewSquareSize(iconSize))
-		r.row.icon.Move(fyne.NewPos(4, y))
+		r.row.icon.Move(fyne.NewPos(iconX, y))
 	}
-	const textX = float32(28)
+	textX := iconX + 24
 	textH := headerTextHeight(r.row.textObj)
 	if textH > size.Height {
 		textH = size.Height
@@ -554,14 +594,26 @@ func (r *sidebarLocationRowRenderer) Refresh() {
 	if r.row.icon != nil {
 		r.row.icon.Refresh()
 	}
+	if r.row.arrow != nil {
+		if r.row.collapsed {
+			r.row.arrow.SetResource(theme.NavigateNextIcon())
+		} else {
+			r.row.arrow.SetResource(theme.MenuDropDownIcon())
+		}
+		r.row.arrow.Refresh()
+	}
 	r.row.bg.Refresh()
 }
 
 func (r *sidebarLocationRowRenderer) Objects() []fyne.CanvasObject {
-	if r.row.icon != nil {
-		return []fyne.CanvasObject{r.row.bg, r.row.icon, r.row.textObj}
+	objs := []fyne.CanvasObject{r.row.bg}
+	if r.row.arrow != nil {
+		objs = append(objs, r.row.arrow)
 	}
-	return []fyne.CanvasObject{r.row.bg, r.row.textObj}
+	if r.row.icon != nil {
+		objs = append(objs, r.row.icon)
+	}
+	return append(objs, r.row.textObj)
 }
 
 // sidebarGroupRow is a left-aligned, tappable group-filter row,
@@ -820,11 +872,29 @@ func (c *controller) sidebarLocationsSignature() string {
 		return "nostore"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "known=%v server=%q loc=%q", c.store.DownloadDirsKnown(), c.serverDownloadDir, c.store.Location())
+	fmt.Fprintf(&b, "known=%v server=%q loc=%q tree=%v", c.store.DownloadDirsKnown(), c.serverDownloadDir, c.store.Location(), c.locationsTree)
+	if c.locationsTree {
+		// Collapsed state changes the visible rows without
+		// changing counts, so it belongs in the signature too.
+		for _, path := range sortedCollapsedPaths(c.locationTreeCollapsed) {
+			fmt.Fprintf(&b, "|collapsed:%q", path)
+		}
+	}
 	for _, lc := range c.store.LocationCounts() {
 		fmt.Fprintf(&b, "|%q:%d", lc.Dir, lc.Count)
 	}
 	return b.String()
+}
+
+// sortedCollapsedPaths returns the collapsed node paths in sorted
+// order for a stable signature.
+func sortedCollapsedPaths(collapsed map[string]bool) []string {
+	out := make([]string, 0, len(collapsed))
+	for path := range collapsed {
+		out = append(out, path)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (c *controller) rebuildSidebarLocations() {
@@ -849,12 +919,25 @@ func (c *controller) rebuildSidebarLocations() {
 	}
 	addRow(i18n.T(i18n.KeyLabelAllLocations), "")
 	if c.store != nil && c.store.DownloadDirsKnown() {
-		for _, lc := range c.store.LocationCounts() {
-			loc := lc.Dir
-			if loc == "" {
-				loc = model.LocationUnknown
+		if c.locationsTree {
+			// Tree mode: the unknown (empty) dir stays a flat
+			// row above the forest; every real path becomes a
+			// collapsible node, with multiple roots when
+			// downloads live outside one top directory.
+			for _, lc := range c.store.LocationCounts() {
+				if lc.Dir == "" {
+					addRow(sidebarLocationButtonText(lc.Dir, lc.Count, c.serverDownloadDir), model.LocationUnknown)
+				}
 			}
-			addRow(sidebarLocationButtonText(lc.Dir, lc.Count, c.serverDownloadDir), loc)
+			c.addLocationTreeRows(buildLocationTree(c.store.LocationCounts()), 0)
+		} else {
+			for _, lc := range c.store.LocationCounts() {
+				loc := lc.Dir
+				if loc == "" {
+					loc = model.LocationUnknown
+				}
+				addRow(sidebarLocationButtonText(lc.Dir, lc.Count, c.serverDownloadDir), loc)
+			}
 		}
 	}
 	// The spacer is sized against the whole shared scroll content
@@ -911,6 +994,14 @@ func (c *controller) refreshFilterSidebar() {
 					want = model.LocationUnknown
 				}
 				if want == current {
+					found = true
+					break
+				}
+				// Tree (prefix) selection: an intermediate
+				// directory may have no torrents of its own,
+				// so it is still present when a descendant
+				// directory has torrents.
+				if c.store.LocationPrefix() && model.PathWithinDir(lc.Dir, current) {
 					found = true
 					break
 				}

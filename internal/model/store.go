@@ -115,6 +115,7 @@ type Store struct {
 	order             []int64 // ids in last snapshot order
 	filter            Filter
 	location          string // "" = all locations, LocationUnknown, or a downloadDir
+	locationPrefix    bool   // location matches downloadDir prefixes (tree view), not exact equality
 	group             string // "" = all groups, GroupNone, or a group name
 	downloadDirsKnown bool
 	query             string
@@ -143,6 +144,7 @@ func (s *Store) Reset() {
 	s.order = nil
 	s.filter = FilterAll
 	s.location = ""
+	s.locationPrefix = false
 	s.group = ""
 	s.downloadDirsKnown = false
 	s.query = ""
@@ -180,11 +182,58 @@ func (s *Store) Filter() Filter {
 func (s *Store) SetLocation(loc string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.location == loc {
+	if s.location == loc && !s.locationPrefix {
 		return
 	}
 	s.location = loc
+	s.locationPrefix = false
 	s.refreshViewLocked()
+}
+
+// SetLocationPrefix sets the downloadDir filter to a directory prefix:
+// torrents in that directory or any subdirectory match. Used by the
+// sidebar locations tree, where a parent node covers its whole subtree.
+func (s *Store) SetLocationPrefix(loc string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.location == loc && s.locationPrefix {
+		return
+	}
+	s.location = loc
+	s.locationPrefix = true
+	s.refreshViewLocked()
+}
+
+// LocationPrefix reports whether the location filter matches directory
+// prefixes (SetLocationPrefix) rather than exact directories.
+func (s *Store) LocationPrefix() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.locationPrefix
+}
+
+// NormalizeDirPath canonicalizes a daemon downloadDir for comparison:
+// backslashes become slashes and trailing slashes are dropped, so
+// "C:\dl\" and "/dl/" compare equal to "C:/dl" and "/dl". Case is
+// preserved (the daemon reports the real case).
+func NormalizeDirPath(dir string) string {
+	dir = strings.ReplaceAll(dir, "\\", "/")
+	for len(dir) > 1 && strings.HasSuffix(dir, "/") {
+		dir = dir[:len(dir)-1]
+	}
+	return dir
+}
+
+// PathWithinDir reports whether dir is prefix itself or lies inside
+// prefix (a subdirectory), compared on normalized paths. A prefix of
+// "" matches everything; a prefix of "/" matches every absolute path.
+func PathWithinDir(dir, prefix string) bool {
+	dir = NormalizeDirPath(dir)
+	prefix = NormalizeDirPath(prefix)
+	if prefix == "" || prefix == "/" {
+		return true
+	}
+	return dir == prefix || strings.HasPrefix(dir, prefix+"/")
 }
 
 // Location returns the current location filter ("" = all).
@@ -466,6 +515,10 @@ func (s *Store) refreshViewLocked() {
 		}
 		if s.location == LocationUnknown {
 			if t.DownloadDir != "" {
+				continue
+			}
+		} else if s.location != "" && s.locationPrefix {
+			if !PathWithinDir(t.DownloadDir, s.location) {
 				continue
 			}
 		} else if s.location != "" && t.DownloadDir != s.location {
