@@ -46,6 +46,8 @@ func sortFieldForColumn(id string) (model.SortField, bool) {
 		return model.SortByQueue, true
 	case colIDPriority:
 		return model.SortByPriority, true
+	case colIDDownloadDir:
+		return model.SortByDownloadDir, true
 	default:
 		return model.SortByName, false
 	}
@@ -83,9 +85,9 @@ type headerCell struct {
 }
 
 var (
-	_ fyne.Widget       = (*headerCell)(nil)
-	_ desktop.Hoverable = (*headerCell)(nil)
-	_ desktop.Mouseable = (*headerCell)(nil)
+	_ fyne.Widget        = (*headerCell)(nil)
+	_ desktop.Hoverable  = (*headerCell)(nil)
+	_ desktop.Mouseable  = (*headerCell)(nil)
 	_ desktop.Cursorable = (*headerCell)(nil)
 )
 

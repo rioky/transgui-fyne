@@ -72,6 +72,9 @@ const (
 	SortByUploaded
 	SortByQueue
 	SortByPriority
+	// SortByDownloadDir is appended last so persisted sortField
+	// values for the earlier fields keep their numbering.
+	SortByDownloadDir
 )
 
 // Diff describes what changed in one ApplySnapshot call.
@@ -570,6 +573,21 @@ func matchesFilter(t *Torrent, f Filter) bool {
 }
 
 func sortView(view []Torrent, field SortField, desc bool) {
+	if field == SortByDownloadDir {
+		// Unknown (empty) dirs stay last in both directions, so
+		// they cannot ride the generic desc reversal below.
+		sort.SliceStable(view, func(i, j int) bool {
+			a, b := view[i], view[j]
+			if a.DownloadDir == "" || b.DownloadDir == "" {
+				return a.DownloadDir != "" && b.DownloadDir == ""
+			}
+			if desc {
+				return strings.ToLower(a.DownloadDir) > strings.ToLower(b.DownloadDir)
+			}
+			return strings.ToLower(a.DownloadDir) < strings.ToLower(b.DownloadDir)
+		})
+		return
+	}
 	less := func(a, b Torrent) bool {
 		switch field {
 		case SortByName:

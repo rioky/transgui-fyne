@@ -521,7 +521,7 @@ func (c *controller) loadSettings() {
 	// Restore the main-grid sort (field + direction). Out-of-range
 	// saved values fall back to the store default (name, ascending).
 	if c.store != nil {
-		if field := p.IntWithFallback(prefSortField, int(model.SortByName)); field >= int(model.SortByName) && field <= int(model.SortByPriority) {
+		if field := p.IntWithFallback(prefSortField, int(model.SortByName)); field >= int(model.SortByName) && field <= int(model.SortByDownloadDir) {
 			c.store.SetSort(model.SortField(field), p.BoolWithFallback(prefSortDesc, false))
 		}
 	}
@@ -1964,6 +1964,8 @@ func sortFieldLabel(field model.SortField) string {
 		return i18n.T(i18n.KeyColQueue)
 	case model.SortByPriority:
 		return i18n.T(i18n.KeyColPriority)
+	case model.SortByDownloadDir:
+		return i18n.T(i18n.KeyColDownloadDir)
 	default:
 		return i18n.T(i18n.KeySortName)
 	}
@@ -2149,6 +2151,8 @@ func sortFieldFor(s string) model.SortField {
 		return model.SortByQueue
 	case i18n.T(i18n.KeyColPriority), "Priority":
 		return model.SortByPriority
+	case i18n.T(i18n.KeyColDownloadDir), "Download dir":
+		return model.SortByDownloadDir
 	default:
 		return model.SortByName
 	}

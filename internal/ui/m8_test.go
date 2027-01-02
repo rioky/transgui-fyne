@@ -102,9 +102,6 @@ func TestSortFieldForColumn(t *testing.T) {
 	if _, ok := sortFieldForColumn(colIDLabels); ok {
 		t.Fatal("labels should be non-sortable")
 	}
-	if _, ok := sortFieldForColumn(colIDDownloadDir); ok {
-		t.Fatal("downloadDir should be non-sortable")
-	}
 	if _, ok := sortFieldForColumn(colIDPeers); ok {
 		t.Fatal("peers should be non-sortable")
 	}
@@ -114,7 +111,7 @@ func TestSortFieldForColumn(t *testing.T) {
 	if _, ok := sortFieldForColumn(colIDSeedsPeers); ok {
 		t.Fatal("seedsPeers should be non-sortable")
 	}
-	for _, id := range []string{colIDStatus, colIDProgress, colIDDown, colIDUp, colIDETA, colIDSize, colIDAdded, colIDDone, colIDLastActivity, colIDRatio, colIDDownloaded, colIDUploaded, colIDQueue, colIDPriority} {
+	for _, id := range []string{colIDStatus, colIDProgress, colIDDown, colIDUp, colIDETA, colIDSize, colIDAdded, colIDDone, colIDLastActivity, colIDRatio, colIDDownloaded, colIDUploaded, colIDQueue, colIDPriority, colIDDownloadDir} {
 		if _, ok := sortFieldForColumn(id); !ok {
 			t.Fatalf("%s should be sortable", id)
 		}
